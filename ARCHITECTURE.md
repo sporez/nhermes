@@ -309,8 +309,8 @@ has one (`federation/notify.ts`), one hop at most.
   out from that machine. Another machine reaches them by delegating to such a bot, so the work stays
   untrusted there and its approvals come back to the chat that started it; there is no second path.
 - **Signing members in (`src/federation/logins.ts`, `docs/LOGINS.md`):** when a gateway's owner allows it
-  (its own switch), other members' panels and `nhermes auth --machine` call `/federation/logins/*` over the
-  pair secret. The login runs in that gateway's `core/logins.ts`; codes and prompts travel, credentials do not.
+  (its own switch), other members' panels, their apps (`logins.*` with `node`) and `nhermes auth --machine`
+  call `/federation/logins/*` over the pair secret. The login runs in that gateway's `core/logins.ts`; codes and prompts travel, credentials do not.
 - **Private bots:** `private: true` leaves a bot out of the other bots' roster and makes `delegate`
   answer as if it did not exist; it is not shared with members either. It can still delegate to others
   and is still listed on its own gateway.
@@ -363,7 +363,7 @@ with an id (`attachments`); a message names them by id, and `src/core/attachment
 Secrets come from `secrets.env` (provider keys, Pushover, gateway token) or Pi's `auth.json`;
 they are never in prompts, transcripts or logs (the logger redacts known secret values).
 Provider sign-ins (`src/core/logins.ts`) run Pi's own login flows inside the gateway, which is the only writer of
-`auth.json`; the sessions are in memory, the CLI and panel only relay a flow's prompts and answers, and tokens never leave
+`auth.json`; the sessions are in memory, the CLI, panel and client API only relay a flow's prompts and answers, and tokens never leave
 the machine.
 
 Backup: `nhermes backup` asks the running service (over its admin API) for consistent copies

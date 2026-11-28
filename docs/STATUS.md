@@ -157,6 +157,11 @@ member, through Pi's own login flows (`docs/LOGINS.md`):
   - OAuth refresh failures are recorded per provider, with one notification per episode (not repeated
     after a restart). Bots are marked in the panel state, and the mark clears on a working call or a new
     sign-in (`test/core/signin-failure.test.ts`).
+  - Sign-ins on the client API, with fake providers: list, start, answer, cancel and sign out, their error
+    codes, `logins.changed`, the `signIn` mark on bots, and a member's machine through its switch and offline.
+    A member can call none of it and sees no mark (`test/api/logins.test.ts`). The "needs signing in" push to a
+    fake Apple service, and a forwarded one naming the member as the machine (`test/notify/apns.test.ts`,
+    `test/federation/notify.test.ts`).
 - In panel-dev: the Logins tab, with fake providers on this machine and on a member, walked headless in
   light and dark. That covered device code to done, the paste step, cancel, sign out, resume after
   reload, and the switch-off message.
@@ -167,6 +172,7 @@ member, through Pi's own login flows (`docs/LOGINS.md`):
   - a callback provider's paste step
   - `nhermes auth` in a terminal
   - a real expired token
+  - sign-ins driven from the nHermes app, and the push on a real device
 
 ## Attachments from Vory
 

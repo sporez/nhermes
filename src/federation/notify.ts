@@ -34,7 +34,7 @@ export class NetworkNotifier implements OptionalNotifier {
 		const rank = (m: { node_id: string; reachable: boolean }) => (m.node_id === this.lastGood ? 0 : m.reachable ? 1 : 2);
 		const order = [...list].sort((a, b) => rank(a) - rank(b));
 		// A member's session ids mean nothing on another gateway.
-		const body = { title: redact(n.title), message: redact(n.message), priority: n.priority, url: n.url, urlTitle: n.urlTitle, bot: n.bot };
+		const body = { title: redact(n.title), message: redact(n.message), priority: n.priority, url: n.url, urlTitle: n.urlTitle, bot: n.bot, signIn: n.signIn ? { provider: n.signIn.provider } : undefined };
 		const tried: string[] = [];
 		for (const view of order) {
 			const row = members.get(view.node_id);

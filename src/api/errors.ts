@@ -3,6 +3,7 @@
 // place, so every route and socket answers the same way.
 import { AttachmentError } from "../core/attachments.ts";
 import { UnknownBot } from "../core/bots.ts";
+import { LoginError } from "../core/logins.ts";
 import { RoomError } from "../core/rooms.ts";
 import { JobError } from "../core/scheduler.ts";
 import { SecretError } from "../core/secrets.ts";
@@ -63,7 +64,8 @@ function codeOfStatus(status: number): ErrorCode {
 	if (status === 401) return "unauthorized";
 	if (status === 403) return "not_allowed";
 	if (status === 404) return "not_found";
-	if (status === 409) return "conflict";
+	// 429: too many of something are open here (sign-ins), so the current state does not allow another.
+	if (status === 409 || status === 429) return "conflict";
 	if (status === 413) return "too_large";
 	if (status === 415) return "unsupported_media";
 	if (status === 502 || status === 504) return "member_offline";
@@ -77,7 +79,7 @@ export function apiError(error: unknown): ApiError | undefined {
 	if (error instanceof UnknownSession) return new ApiError("session_not_found", `No chat with id ${error.sessionId}.`);
 	if (error instanceof UnknownBot) return new ApiError("bot_not_found", error.message);
 	if (error instanceof ConfigError) return new ApiError("invalid_params", error.message);
-	if (error instanceof HttpError || error instanceof JobError || error instanceof SecretError || error instanceof UpdateError) return new ApiError(codeOfStatus(error.status), error.message);
+	if (error instanceof HttpError || error instanceof JobError || error instanceof SecretError || error instanceof UpdateError || error instanceof LoginError) return new ApiError(codeOfStatus(error.status), error.message);
 	if (error instanceof FederationError) return new ApiError(error.status === 401 ? "member_offline" : codeOfStatus(error.status), error.message);
 	if (error instanceof UnknownSkill) return new ApiError("not_found", error.message);
 	if (error instanceof UnknownMcpServer) return new ApiError("not_found", error.message);

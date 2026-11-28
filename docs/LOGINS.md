@@ -187,7 +187,7 @@ L4 notes:
   notification. Signing in, logging out, or a working call removes it.
 - The bot mark is `signIn: { provider, name, reason }` on the panel state's own bots (reason "needs
   signing in again" or "not signed in"). Members' bots are not marked: the roster carries only the model
-  name. The client API's `bots.list` and `models.list` (`docs/API.md`) are unchanged by it.
+  name. The client API's `bots.list` and `bots.get` carry the same mark for the owner (see Later).
 
 ### Acceptance
 
@@ -218,8 +218,16 @@ L4 notes:
 1. Remote logins get their own switch, separate from "Let other machines edit this machine's bots".
 2. Logins get a tab of their own in the panel.
 3. Vory is left alone: the owner ran stock Vory then, and nothing here changed what Vory saw or called. (Vory
-   and the Hermes API are since gone; the nHermes app uses the client API in `docs/API.md`, which these logins do
-   not change. Logins have no client API operation: they are the panel's and the CLI's.)
+   and the Hermes API are since gone; the nHermes app uses the client API in `docs/API.md`, which got sign-ins
+   later: see below.)
+
+## Later: sign-ins in the nHermes app
+
+The client API (`docs/API.md`, "Provider sign-ins") has `logins.*` operations over the same `core/logins.ts`
+sessions, owner only, with `node` forwarded over the member link under the same switch (decisions 1 to 4 and
+10 hold). It adds the `signIn` mark on `bots.list` and `bots.get`, a `logins.changed` event, and a push of
+kind `signin` naming the provider and the machine; a member without a push transport forwards it, and the
+receiving gateway names the machine from the member link, not from what was sent.
 
 ## Progress
 

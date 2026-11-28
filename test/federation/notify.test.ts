@@ -55,6 +55,23 @@ test("a gateway with no transport forwards to a member that has one", async () =
 	}
 });
 
+test("a forwarded sign-in notice names the member it came from as the machine to sign in", async () => {
+	const { dir, cleanup } = await tempDir();
+	const a = await gateway(dir, "alpha", "main", true);
+	const b = await gateway(dir, "beta", "chamber", false);
+	try {
+		await pair(a, b);
+		await b.core.notifier.send({ title: "xAI needs signing in", message: "again", signIn: { provider: "xai", node: "someone-else" } });
+		assert.deepEqual(a.sent[0]!.signIn, { provider: "xai", node: "beta" });
+		await b.core.notifier.send({ title: "Done", message: "all good" });
+		assert.equal(a.sent[1]!.signIn, undefined);
+	} finally {
+		await a.server.close();
+		await b.server.close();
+		await cleanup();
+	}
+});
+
 test("members with no transport answer 409 and the send fails without looping", async () => {
 	const { dir, cleanup } = await tempDir();
 	const a = await gateway(dir, "alpha", "main", false);

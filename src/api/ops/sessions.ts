@@ -105,8 +105,8 @@ async function update(p: Params, cx: OpContext) {
 }
 
 export const sessionOps: Op[] = [
-	{ name: "bots.list", http: "GET /bots", members: true, handle: (_p, cx) => ({ items: visibleBots(cx).map((b) => botJson(cx.core, b)) }) },
-	{ name: "bots.get", http: "GET /bots/:id", members: true, handle: (p, cx) => ({ bot: botJson(cx.core, botOf(cx, p.str("id"))) }) },
+	{ name: "bots.list", http: "GET /bots", members: true, handle: (_p, cx) => ({ items: visibleBots(cx).map((b) => botJson(cx.core, b, cx.caller)) }) },
+	{ name: "bots.get", http: "GET /bots/:id", members: true, handle: (p, cx) => ({ bot: botJson(cx.core, botOf(cx, p.str("id")), cx.caller) }) },
 	{ name: "sessions.list", http: "GET /sessions", handle: list },
 	{ name: "sessions.get", http: "GET /sessions/:id", members: true, handle: async (p, cx) => ({ session: await sessionJson(cx.core, sessionOf(cx, p.str("id"))) }) },
 	{ name: "sessions.create", http: "POST /sessions", members: true, handle: create },

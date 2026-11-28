@@ -245,7 +245,8 @@ sessions, memory and approvals.
   is the member's word, the same trust the switch already gives it.
 - Provider sign-ins on a member (`/federation/logins`, `src/federation/logins.ts`) are opt-in on the
   machine being signed in ("Let other machines sign this machine in to model providers", off by default,
-  its own switch). Only the flow's device codes, links and prompts travel; the credential is saved by that
+  its own switch). It covers the other member's panel, its command line and the apps connected to it. Only the
+  flow's device codes, links and prompts travel; the credential is saved by that
   machine's own store and never sent back. Calls are logged with the member's name and refused on a replaced
   key.
 - Member secrets never reach prompts, logs or tool environments (the existing secret scrubbing and

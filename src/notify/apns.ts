@@ -22,7 +22,7 @@ const MAX_PAYLOAD = 4096;
 const GONE = new Set(["BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"]);
 
 /** The notification categories the app registers (its actions: Approve once and Deny on an approval; a question has none). */
-export const CATEGORY: Record<PushKind, string> = { approval: "NH_APPROVAL", question: "NH_QUESTION", settled: "NH_INFO", turn: "NH_TURN", error: "NH_ERROR", cron: "NH_TURN", notice: "NH_TURN", test: "NH_INFO" };
+export const CATEGORY: Record<PushKind, string> = { approval: "NH_APPROVAL", question: "NH_QUESTION", settled: "NH_INFO", turn: "NH_TURN", error: "NH_ERROR", cron: "NH_TURN", notice: "NH_TURN", signin: "NH_SIGNIN", test: "NH_INFO" };
 
 export type ApnsOptions = {
 	config: ApnsConfig | undefined;
@@ -87,6 +87,8 @@ export class ApnsTransport implements PushTransport {
 				...(m.sessionId ? { sessionId: m.sessionId } : {}),
 				...(m.botId ? { botId: m.botId } : {}),
 				...(m.approvalId ? { approvalId: m.approvalId } : {}),
+				...(m.provider ? { provider: m.provider } : {}),
+				...(m.node ? { node: m.node } : {}),
 			},
 		};
 		let body = JSON.stringify(payload);

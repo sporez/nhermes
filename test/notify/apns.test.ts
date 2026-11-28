@@ -124,6 +124,18 @@ test("a token Apple calls gone is removed; scheduled results and the notify tool
 	assert.equal((await api()<{ items: unknown[] }>("GET /devices")).items.length, 0);
 });
 
+test("a provider that needs signing in again is pushed with the provider and the machine to open", async () => {
+	await api()("POST /devices", { token: TOKEN_A, platform: "ios", environment: "development", bundleId: "com.example.nhermes" });
+	core.logins.recordFailure("faux", "OAuth refresh failed for faux");
+	const push = await apple.next((s) => s.body.nh.kind === "signin");
+	const node = core.members.self().name;
+	assert.deepEqual(push.body.nh, { kind: "signin", gateway: core.members.self().id, provider: "faux", node });
+	assert.equal(push.body.aps.category, "NH_SIGNIN");
+	assert.equal(push.body.aps.alert.title, "faux needs signing in");
+	assert.equal(push.body.aps.alert.body, `faux on ${node} needs signing in again. Sign in from the app, or the panel's Logins tab.`);
+	assert.equal(push.headers["apns-collapse-id"], `signin-${node}-faux`);
+});
+
 test("Vory's old notification registrations are removed when the gateway starts", async () => {
 	const t = await tempDir();
 	const config = testConfig(t.dir);

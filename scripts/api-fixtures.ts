@@ -10,7 +10,10 @@
 // card the bot built;
 // `events-question.jsonl` and `turns-question.json` a turn that asks the owner a question and carries on with
 // the answer (`approvals-question.json`, `subscribe-question.json` while it waits), and `submit-answered.json` a
-// typed reply taken as a question's answer.
+// typed reply taken as a question's answer. Provider sign-ins, from a third gateway with fake providers:
+// `logins.json` (signed in with an expiry, a key, not signed in, a last failure and one open sign-in),
+// `login-device.json`, `login-prompt.json` (a choice), `login-paste.json` (a link and a pasted address),
+// `login-done.json`, `event-logins-changed.json`, and `bot-signin.json` (a bot whose provider needs signing in).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, Type } from "@earendil-works/pi-ai";
@@ -22,6 +25,7 @@ import { setLogLevel } from "../src/log.ts";
 import { startServer } from "../src/server.ts";
 import type { CuaRun } from "../src/spaces/cua.ts";
 import { ApiSocketClient, http } from "../test/api/client.ts";
+import { fakeLogins } from "../test/api/fake-logins.ts";
 import { pngBytes, TOKEN, tempDir, testConfig } from "../test/helpers.ts";
 
 const out = resolve(process.argv[2] ?? "");
@@ -69,10 +73,13 @@ const gateway = async (name: string, bots: Parameters<typeof testConfig>[1]) => 
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1", reasoning: true }, { id: "faux-2" }], tokensPerSecond: 400 });
 	const models = createModels();
 	models.setProvider(faux.provider);
+	// Fake sign-in providers, which also say the faux provider is set up (so its bots carry no `signIn`).
+	const fake = fakeLogins(models);
 	const d = join(dir, name);
-	const core = await createCore(testConfig(d, bots, { node: { name } }), { models, renderPdf: async () => [pngBytes(10, 14)], spaces: { run: cua }, features: () => [{ groups: new Map([["reminders", [reminders, screenshot]]]) }] });
+	const config = testConfig(d, bots, { node: { name } });
+	const core = await createCore(config, { models: fake.models, renderPdf: async () => [pngBytes(10, 14)], spaces: { run: cua }, features: () => [{ groups: new Map([["reminders", [reminders, screenshot]]]) }] });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0 });
-	return { core, server, faux, api: http(server.port) };
+	return { core, server, config, faux, fake, api: http(server.port) };
 };
 
 const a = await gateway("alpha", [
@@ -80,6 +87,8 @@ const a = await gateway("alpha", [
 	{ name: "ops", displayName: "Ops", description: "Runs the servers", instructions: "You are the ops test bot.", trusted: true },
 ]);
 const b = await gateway("beta", [{ name: "nasbot", displayName: "Nasbot", default: true, description: "Runs on the NAS" }]);
+// Its own gateway, so the bot that needs a sign-in appears only in the sign-in fixtures.
+const c = await gateway("gamma", [{ name: "main", displayName: "Main", default: true }, { name: "coder", displayName: "Coder", description: "Writes code", model: "dev/dev-1" }]);
 try {
 	const { code } = a.core.members.invite();
 	await b.core.members.join(code);
@@ -248,9 +257,27 @@ try {
 	save("software.json", await a.api("GET /software"));
 	save("usage.json", await a.api("GET /gateway/usage", { days: 7 }));
 	await app.close();
+
+	// Provider sign-ins: one provider signed in, one that needs signing in again, and flows in each kind of state.
+	const owner = await ApiSocketClient.connect(c.server.port);
+	writeFileSync(c.config.pi.authPath, JSON.stringify({ paste: { type: "oauth", expires: 1793125639000 }, ask: { type: "oauth", expires: 1793039239000 } }));
+	c.fake.signedIn.add("paste").add("ask");
+	c.core.logins.modelOutcome({ provider: "ask", stopReason: "error", errorMessage: "OAuth refresh failed for ask" });
+	save("event-logins-changed.json", await owner.waitEvent("logins.changed"));
+	save("bot-signin.json", await c.api("GET /bots/coder"));
+	const device = await c.api<{ login: { id: string } }>("POST /logins", { provider: "dev" });
+	save("login-device.json", await c.api(`GET /logins/${device.login.id}`));
+	save("logins.json", await c.api("GET /logins"));
+	c.fake.approve();
+	save("login-done.json", await c.api(`GET /logins/${device.login.id}`));
+	const choice = await c.api<{ login: { id: string } }>("POST /logins", { provider: "ask" });
+	save("login-prompt.json", await c.api(`GET /logins/${choice.login.id}`));
+	const paste = await c.api<{ login: { id: string } }>("POST /logins", { provider: "paste" });
+	save("login-paste.json", await c.api(`GET /logins/${paste.login.id}`));
+	await owner.close();
 	console.log(`fixtures written to ${out}`);
 } finally {
-	for (const g of [a, b]) {
+	for (const g of [a, b, c]) {
 		await g.server.close();
 		await g.core.close();
 	}

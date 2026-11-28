@@ -77,7 +77,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -87,8 +87,8 @@ person can read; `details` is optional. Codes, with their HTTP status:
   anything it kept in memory about live state is stale.
 - `caller` is `{"kind": "owner"}` or, for a network member, `{"kind": "member", "node": {"id", "name"}}`.
 - `features` lists optional capabilities by name: `events.replay` (see Following a chat), `cards` (see
-  Cards), `questions` (see Questions), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `push.apns` (see Push
-  notifications).
+  Cards), `questions` (see Questions), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
+  Provider sign-ins), `push.apns` (see Push notifications).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -172,6 +172,12 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `keys.list` | `GET /keys` | | `{items: [{name, set, description, usedBy, hint}]}`. Never a value |
 | `keys.set` | `PUT /keys/:name` | | `value`. `{key, restartNeeded}`. The gateway's own token answers `not_allowed` |
 | `keys.delete` | `DELETE /keys/:name` | | `{key, restartNeeded}` |
+| `logins.list` | `GET /logins` | | `node?`. `{providers: [LoginProvider]}`. See Provider sign-ins |
+| `logins.start` | `POST /logins` | | `provider`, `node?`. `{login}`: a new sign-in. `invalid_params` for a provider that only takes a key; `conflict` when one is already open for it, or four are open on that machine |
+| `logins.get` | `GET /logins/:id` | | `node?`. `{login}` |
+| `logins.answer` | `POST /logins/:id/answer` | | `value` (text, may be empty), `node?`. `{login}`. `conflict` when it is not waiting for an answer; `invalid_params` for a choice that was not offered |
+| `logins.cancel` | `DELETE /logins/:id` | | `node?`. `{login}`; one that has already ended is answered unchanged |
+| `logins.logout` | `DELETE /logins/providers/:provider` | | `node?`. Removes the stored sign-in and cancels an open one. `{loggedOut: true}` |
 | `jobs.list` | `GET /jobs` | | `botId?`. `{items: [Job]}` |
 | `jobs.get` | `GET /jobs/:id` | | `{job}` |
 | `jobs.create` | `POST /jobs` | | `name`, `prompt`, `schedule` (`every 1h`, cron, `at …`), `botId?`, `timezone?`, `notify?`, `deliver?`, `context?`, `approvals?`, `model?`, `skills?`, `enabled?`. `{job}` |
@@ -223,6 +229,13 @@ description that starts with `from <machine>:`. Uploads into such a chat are kep
 `kind` is `local` (this gateway's), `member` (a network member's, `node` set) or `peer` (a configured
 `peer:` agent; not listed today). `toolGroups` and `skillCount` are a local bot's. `thinking` is one of
 `off`, `minimal`, `low`, `medium`, `high`, `xhigh`. `avatar` is reserved.
+
+With feature `logins`, a local bot whose model's provider needs signing in also has
+`signIn: {provider, name, reason}` (absent otherwise): `provider` and `name` are the provider's id and name,
+`reason` is `needs signing in again` (a renewal or a sign-in failed) or `not signed in` (no sign-in and no
+key). A provider that only takes a key (`oauth: null` in `logins.list`) is fixed under Keys. The owner's
+answers only: a network member never gets the field, and members' bots are not marked (ask that machine with
+`logins.list` and its `node`).
 
 ## Sessions
 
@@ -537,6 +550,7 @@ Every owner socket also gets, without subscribing:
 | `approval.resolved` | `{id, sessionId, choice, reason}`: `reason` is `answered` (on any device), `timeout` or `cancelled` (interrupt); a question's `choice` is `answer` or `dismiss` |
 | `jobs.changed` | `{}` |
 | `bots.changed` | `{}`: bots' settings changed, or a member machine's list of bots did; list them again |
+| `logins.changed` | `{provider}`: a provider's sign-in on this gateway changed (signed in or out, a sign-in or renewal failed, or it works again); list sign-ins and bots again (their `signIn`). Not sent for a member's sign-ins, or when a key changes (feature `logins`) |
 | `room.updated` | `{room}`: a group chat was created or disbanded |
 | `room.event` | `{roomId, event}`: a group chat filed an event in its log |
 
@@ -623,6 +637,71 @@ machine" switch (`not_allowed` until it is on); its answer, `restartNeeded` incl
 it applies at once). `restartNeeded` names the settings that take effect only after a restart (time zone,
 approval timeout); until then the answer shows the values in force.
 
+## Provider sign-ins
+
+With feature `logins`, the owner signs a machine in to its model providers with the providers' own sign-in
+flows (OAuth). A sign-in runs on the machine that will use it and its credential is saved there; only codes,
+links, prompts and answers cross the API.
+
+**Machines.** Every `logins.*` operation takes `node?`, a network member's name; without it, or with this
+gateway's own name, it is about this gateway. A member refuses (`not_allowed`, with a message to show) until
+its "Let other machines sign this machine in to model providers" switch is on; `member_offline` when it
+cannot be reached; `not_found` for a name that is not in the network. A sign-in lives on its machine: pass the
+same `node` to `logins.get`, `logins.answer` and `logins.cancel`.
+
+**Providers.** `logins.list` answers every provider that can be signed in to or takes a key, in no particular
+order:
+
+```json
+{"id": "xai", "name": "xAI", "oauth": {"label": "Sign in with SuperGrok or X Premium", "subscription": true},
+ "apiKey": true, "status": {"kind": "oauth", "expires": 1793125639000}, "lastError": "…", "open": "6f1c…"}
+```
+
+- `oauth` is `null` for a provider that only takes a key (set it under Keys); only one with `oauth` can be
+  started. `label` may be absent. `apiKey`: it also takes a key.
+- `status.kind`: `oauth` (a stored sign-in), `key` (set by a key; `source` says from where) or `none`.
+  `expires` is when the stored access token runs out; the gateway renews it by itself, so it is not when the
+  owner has to sign in again, and a time near or past is no problem by itself. Absent when unknown, or when the
+  sign-in never runs out.
+- `lastError` (absent otherwise): why the last renewal or sign-in failed, in words. While there is one, bots
+  on the provider say `needs signing in again`. Signing in, signing out or a working model call clears it; a
+  restart forgets it until the next failure.
+- `open` (absent otherwise): the id of a sign-in going on now, started here or from the panel, the command line
+  or another device; a client may show it instead of starting one.
+
+**A sign-in** (`login`) is:
+
+```json
+{"id": "6f1c…", "provider": "xai", "state": "waiting",
+ "events": [{"at": 1761139200100, "type": "device_code", "userCode": "ABCD-1234",
+             "verificationUri": "https://example.com/device", "expiresInSeconds": 900}],
+ "startedAt": 1761139200000}
+```
+
+- `state`: `waiting` (the flow is working or waiting for the owner elsewhere), `prompt` (it needs an answer;
+  `prompt` is set), and the ends `done`, `failed` and `cancelled`, which have `finishedAt` and `message`
+  (words to show).
+- `events` is everything the flow has shown so far, oldest first, each with `at` and a `type`:
+  - `info`: `message`, `links?: [{url, label?}]`.
+  - `auth_url`: `url` to open, `instructions?`.
+  - `device_code`: `userCode` to enter at `verificationUri`, `expiresInSeconds?` (counted from `at`).
+  - `progress`: `message`.
+- `prompt`: `{type, message, placeholder?, options?}`. `type`: `text`; `secret` (hide what is typed);
+  `select` (answer with one of `options`' `id`; each `{id, label, description?}`); `manual_code` (the address,
+  or code, the sign-in page ends on: when the browser lands on a `127.0.0.1` page that does not load, the owner
+  copies that address and pastes it). Answer with `logins.answer`. Some `text` prompts take an empty answer for
+  their default. An answer is never kept in the sign-in or sent back. A flow may withdraw a prompt it no longer
+  needs (the sign-in finished in the browser); the state moves on without an answer.
+- **Following it:** there is no event for a sign-in's progress. While it is open (`waiting` or `prompt`), call
+  `logins.get` about once a second. The answer to `logins.answer` may still say `waiting`; the next prompt or
+  the end shows in a later `logins.get`.
+- **Ends:** a sign-in not finished 10 minutes after starting fails ("Timed out waiting for the sign-in to
+  finish"); a device code that says how long it lasts moves that to 30 seconds after the code runs out. Closing
+  the app does not cancel a sign-in. An ended one stays readable for 10 minutes, then answers `not_found`; a
+  gateway restart drops them all.
+- Later versions may add event and prompt types: show an unknown event's `message` if it has one, and treat
+  an unknown prompt type as `text`.
+
 ## Scheduled tasks
 
 A job: `{id, name, botId, prompt, schedule, scheduleDetail: {kind, timezone}, timezone, deliver, notify,
@@ -644,12 +723,17 @@ registered with `devices.register` (register again on every connection: tokens c
 never comes back. A token Apple says is gone is removed.
 
 Each notification carries `aps` (alert, sound, `category`, `thread-id`: the chat, `interruption-level`) and
-`nh: {kind, gateway, sessionId?, botId?, approvalId?}`. `kind`: `approval` (category `NH_APPROVAL`, for
+`nh: {kind, gateway, sessionId?, botId?, approvalId?, provider?, node?}`. `kind`: `approval` (category
+`NH_APPROVAL`, for
 actions Approve once and Deny, answered with `approvals.answer`), `settled` (the same approval answered, timed
 out or withdrawn: it replaces the approval's notification quietly, `NH_INFO`), `turn` and `notice`
 (`NH_TURN`), `error` (`NH_ERROR`), `cron` (a scheduled task's result), `test`, `question` (a bot's question,
 `NH_QUESTION`, time-sensitive and without actions: tapping it opens the chat at the question; a `settled`
-replaces it the same way). An approval's notification has
+replaces it the same way), `signin` (`NH_SIGNIN`: a provider's sign-in can no longer be renewed, sent once
+until it works again). A `signin` notification has no chat: `provider` is the provider's id and `node` the name of the
+machine to sign in (the sending gateway's own name, or a member's when its notification was forwarded), as the
+`logins.*` operations take it, so tapping it opens that sign-in; its collapse id is `signin-<node>-<provider>`.
+An approval's notification has
 the collapse id `approval-<id>`, so a client's own notification for it with that identifier is replaced
 rather than doubled. A chat another network member started here is that member's to notify.
 

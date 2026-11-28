@@ -75,6 +75,8 @@ export type LoginsOptions = {
 	keepMs?: number;
 	/** Called once per failure episode when a provider's sign-in can no longer be refreshed. */
 	onNeedsSignIn?: (provider: { id: string; name: string }) => void;
+	/** Called when a provider's sign-in changes here: signed in or out, a failure recorded or cleared. */
+	onChange?: (providerId: string) => void;
 };
 
 /**
@@ -114,6 +116,7 @@ export class Logins {
 	private readonly timeoutMs: number;
 	private readonly keepMs: number;
 	private readonly onNeedsSignIn?: (provider: { id: string; name: string }) => void;
+	private readonly onChange?: (providerId: string) => void;
 	private readonly entries = new Map<string, Entry>();
 	private readonly lastErrors = new Map<string, string>();
 
@@ -131,6 +134,7 @@ export class Logins {
 		this.timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 		this.keepMs = o.keepMs ?? DEFAULT_KEEP_MS;
 		this.onNeedsSignIn = o.onNeedsSignIn;
+		this.onChange = o.onChange;
 	}
 
 	/** What a finished model call says about its provider's sign-in: a refresh failure is recorded, a success clears it. */
@@ -141,12 +145,15 @@ export class Logins {
 			if (match) this.recordFailure(m.provider, m.errorMessage!);
 		} else if (m.stopReason !== "aborted" && this.lastErrors.has(m.provider)) {
 			this.clearFailure(m.provider);
+			this.changed(m.provider);
 		}
 	}
 
 	/** Records that a provider needs signing in again; the owner is told once until it is cleared. */
 	recordFailure(providerId: string, message: string): void {
+		const known = this.lastErrors.has(providerId);
 		this.lastErrors.set(providerId, text(message).slice(0, 300) || "sign-in needed");
+		if (!known) this.changed(providerId);
 		if (this.db.get("SELECT 1 FROM settings WHERE key = ?", NOTIFIED_KEY + providerId)) return;
 		this.db.run("INSERT INTO settings (key, value) VALUES (?, '1') ON CONFLICT(key) DO NOTHING", NOTIFIED_KEY + providerId);
 		const name = this.models.getProvider(providerId)?.name ?? providerId;
@@ -161,6 +168,14 @@ export class Logins {
 	private clearFailure(providerId: string): void {
 		this.lastErrors.delete(providerId);
 		this.db.run("DELETE FROM settings WHERE key = ?", NOTIFIED_KEY + providerId);
+	}
+
+	private changed(providerId: string): void {
+		try {
+			this.onChange?.(providerId);
+		} catch (error) {
+			log.warn("sign-in change not announced", { error: String(error).slice(0, 200) });
+		}
 	}
 
 	/** Whether a provider that can be signed in to has no working sign-in (no credential, no key, or a failed refresh). No network. */
@@ -209,7 +224,8 @@ export class Logins {
 		try {
 			const file = JSON.parse(readFileSync(this.authPath, "utf8")) as Record<string, { type?: unknown; expires?: unknown }>;
 			const c = file[providerId];
-			return c?.type === "oauth" && typeof c.expires === "number" ? c.expires : undefined;
+			// Pi writes the largest safe integer for a sign-in that never runs out (OpenRouter's).
+			return c?.type === "oauth" && typeof c.expires === "number" && c.expires < Number.MAX_SAFE_INTEGER ? c.expires : undefined;
 		} catch {
 			return undefined;
 		}
@@ -239,7 +255,7 @@ export class Logins {
 		for (const [id, e] of this.entries) if (e.session.finishedAt !== undefined && e.session.finishedAt <= cutoff) this.entries.delete(id);
 	}
 
-	/** Starts a login in the background. `by`: "panel", "cli" or "member:<name>". */
+	/** Starts a login in the background. `by`: "app", "panel", "cli" or "member:<name>". */
 	start(provider: string, by: string): LoginSession {
 		this.sweep();
 		const p = this.models.getProviders().find((x) => x.id === provider);
@@ -262,6 +278,7 @@ export class Logins {
 			() => {
 				this.clearFailure(provider);
 				this.finish(entry, "done", `Signed in to ${text(p.name)}`);
+				this.changed(provider);
 				log.info("login finished", { provider, by, outcome: "done" });
 			},
 			(error: unknown) => {
@@ -273,6 +290,7 @@ export class Logins {
 				const message = text(error instanceof Error ? error.message : String(error)) || "sign-in failed";
 				this.lastErrors.set(provider, message);
 				this.finish(entry, "failed", message);
+				this.changed(provider);
 				log.warn("login finished", { provider, by, outcome: "failed", error: message });
 			},
 		);
@@ -319,6 +337,7 @@ export class Logins {
 		if (open) this.stop(open, "cancelled", "Cancelled");
 		await this.models.logout(provider);
 		this.clearFailure(provider);
+		this.changed(provider);
 		log.info("logout", { provider, by });
 		return { ok: true };
 	}

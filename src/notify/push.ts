@@ -13,7 +13,7 @@ import type { Notification, OptionalNotifier } from "./notifier.ts";
 
 const log = logger("push");
 
-export type PushKind = "approval" | "question" | "settled" | "turn" | "error" | "cron" | "notice" | "test";
+export type PushKind = "approval" | "question" | "settled" | "turn" | "error" | "cron" | "notice" | "signin" | "test";
 
 /** One notification, before a transport shapes it for its devices. Text is redacted by the transport. */
 export type PushMessage = {
@@ -24,6 +24,9 @@ export type PushMessage = {
 	sessionId?: string;
 	botId?: string;
 	approvalId?: string;
+	/** A provider that needs signing in again, and the machine it needs it on (tapping it opens that sign-in). */
+	provider?: string;
+	node?: string;
 	/** The longer text, for a client that shows more than the banner. */
 	text?: string;
 	/** Notifications with the same key replace each other on a device. */
@@ -80,7 +83,7 @@ export class Push implements OptionalNotifier {
 		const row = n.sessionId ? this.o.sessions()?.get(n.sessionId) : undefined;
 		const botId = n.bot ?? row?.bot;
 		const bot = botId ? (this.o.bots.get(botId)?.displayName ?? botId) : undefined;
-		const kind: PushKind = n.priority === 1 ? "error" : row?.kind === "job" ? "cron" : "notice";
+		const kind: PushKind = n.signIn ? "signin" : n.priority === 1 ? "error" : row?.kind === "job" ? "cron" : "notice";
 		const reached = await this.pushAll({
 			kind,
 			title: bot ? `${bot} · ${n.title}` : n.title,
@@ -88,6 +91,7 @@ export class Push implements OptionalNotifier {
 			text: n.message.slice(0, 1200),
 			...(n.sessionId ? { sessionId: n.sessionId } : {}),
 			...(botId ? { botId } : {}),
+			...(n.signIn ? { provider: n.signIn.provider, node: n.signIn.node, collapse: `signin-${n.signIn.node}-${n.signIn.provider}` } : {}),
 		});
 		if (count(reached) === 0) throw new Error("no device accepted the notification");
 	}

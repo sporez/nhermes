@@ -1,11 +1,13 @@
-// Which bot or chat a call names, as the caller may see it: the owner sees every bot this gateway lists
-// (its own and the members'), a network member only this machine's shareable bots and the chats it started.
+// Which bot, chat or network machine a call names. Bots and chats are as the caller may see them: the owner
+// sees every bot this gateway lists (its own and the members'), a network member only this machine's
+// shareable bots and the chats it started.
 import type { Bot } from "../core/bots.ts";
 import type { SessionRow } from "../core/sessions.ts";
 import { shareable } from "../federation/roster.ts";
 import { ApiError } from "./errors.ts";
 import { memberSource } from "../federation/members.ts";
 import type { Caller, OpContext } from "./ops.ts";
+import type { Params } from "./params.ts";
 
 /** Whether a member may see this chat: one it started (or the owner's, relayed from it). */
 export function memberOwns(row: SessionRow | undefined, caller: Caller): boolean {
@@ -17,6 +19,14 @@ export function memberOwns(row: SessionRow | undefined, caller: Caller): boolean
 export function visibleBots(cx: OpContext): Bot[] {
 	const all = cx.core.bots.list();
 	return cx.caller.kind === "member" ? shareable(all) : all.filter((b) => !b.isPeer || b.remote);
+}
+
+/** The network member a call names with `node`; none (or this gateway's own name) is this gateway. */
+export function networkNode(p: Params, cx: OpContext): string | undefined {
+	const node = p.optStr("node")?.trim();
+	if (!node || node === cx.core.members.self().name) return undefined;
+	if (!cx.core.members.byName(node)) throw new ApiError("not_found", `There is no machine named ${node} in this gateway's network.`);
+	return node;
 }
 
 /** The bot an id names, or the default bot when none is given. */

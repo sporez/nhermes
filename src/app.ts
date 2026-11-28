@@ -201,8 +201,11 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		models,
 		db,
 		authPath: config.pi.authPath,
-		onNeedsSignIn: (p) =>
-			void tellOwner?.({ title: `${p.name} needs signing in`, message: `${p.name} on ${members.self().name} needs signing in again. Open the panel's Logins tab.` }).catch(() => {}),
+		onNeedsSignIn: (p) => {
+			const node = members.self().name;
+			void tellOwner?.({ title: `${p.name} needs signing in`, message: `${p.name} on ${node} needs signing in again. Sign in from the app, or the panel's Logins tab.`, signIn: { provider: p.id, node } }).catch(() => {});
+		},
+		onChange: (provider) => hub.publishGlobal({ type: "logins.changed", provider }),
 	});
 	const secrets = new Secrets(config, db, catalogs.keys());
 	secrets.registerEnvironment();

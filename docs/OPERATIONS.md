@@ -207,7 +207,10 @@ on those whose panel allows "Accept keys from other machines" (off by default).
 ## Signing in to model providers
 
 For providers that use a subscription or account login (xAI/Grok, ChatGPT, OpenAI Codex, GitHub Copilot,
-Kimi, Anthropic and others), sign in without the `pi` CLI:
+Kimi, Anthropic and others), sign in without the `pi` CLI: from the panel's Logins tab, from the nHermes app
+(Sign-ins in its settings), or from the command line. The app uses the client API (`docs/API.md`, "Provider
+sign-ins"), signs in this gateway or a member (under the same switch as below), marks the bots that need a
+sign-in, and opens the right sign-in when its "needs signing in" notification is tapped.
 
 - `nhermes auth list` shows the providers, whether each is signed in, set by a key, or neither, and the
   last sign-in failure if there was one.
@@ -231,11 +234,13 @@ Keys (`nhermes secret set`), not here. Plan: `docs/LOGINS.md`.
 When a provider's sign-in can no longer be refreshed (the token was revoked or expired for good), a model
 call on it fails with "OAuth refresh failed". The gateway then:
 
-- shows the failure as the provider's last error in `nhermes auth list` and the Logins tab;
-- sends one notification, "<Provider> on <machine> needs signing in again. Open the panel's Logins tab."
+- shows the failure as the provider's last error in `nhermes auth list`, the Logins tab and the app;
+- sends one notification, "<Provider> on <machine> needs signing in again. Sign in from the app, or the
+  panel's Logins tab."
   (through the usual notifier, so a machine with no transport forwards it to a member that has one). It
   does not repeat until the provider has worked again or been signed in again, even across a restart;
-- marks the bots that use that provider in the Bots tab ("Needs sign-in: <provider>", linking to Logins).
+- marks the bots that use that provider in the Bots tab ("Needs sign-in: <provider>", linking to Logins)
+  and in the app.
   The mark also shows for a provider that has no sign-in and no key at all. Both are read without the
   network. Members' bots are not marked.
 
@@ -394,8 +399,8 @@ Every machine runs the same gateway; together they form one network of equals (`
   exactly these under the switch. Hosts, workspaces, SOUL files, key names, the address and port stay
   editable only here, and the built-in ground rules come with the software.
 - "Let other machines sign this machine in to model providers" (Network tab, off by default) lets the other
-  members' panels and `nhermes auth --machine` start, answer and cancel provider sign-ins here, and sign
-  this machine out (`docs/LOGINS.md`). The sign-in is saved on this machine; no token is sent to them.
+  members' panels, the apps connected to them and `nhermes auth --machine` start, answer and cancel provider
+  sign-ins here, and sign this machine out (`docs/LOGINS.md`). The sign-in is saved on this machine; no token is sent to them.
 
 ## Data
 

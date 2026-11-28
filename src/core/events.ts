@@ -72,6 +72,8 @@ export type GlobalEvent =
 	| { type: "cron.changed" }
 	/** Bots' settings changed, or a member's list of bots did. */
 	| { type: "bots.changed" }
+	/** A provider's sign-in on this machine changed (src/core/logins.ts). */
+	| { type: "logins.changed"; provider: string }
 	/** A group chat was created, or filed events in its log (src/core/rooms.ts). */
 	| { type: "rooms.changed"; roomId: string; events: RoomEvent[] };
 

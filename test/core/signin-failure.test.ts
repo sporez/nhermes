@@ -96,7 +96,8 @@ test("a model call that fails to refresh notifies once, names the machine, and m
 			await c.until((e) => e.type === "run.finished" && c.events.filter((x) => x.type === "run.finished").length === i + 1);
 		}
 		assert.equal(notifier.sent.length, 1);
-		assert.equal(notifier.sent[0]!.message, `Faux on ${core.members.self().name} needs signing in again. Open the panel's Logins tab.`);
+		assert.equal(notifier.sent[0]!.message, `Faux on ${core.members.self().name} needs signing in again. Sign in from the app, or the panel's Logins tab.`);
+		assert.deepEqual(notifier.sent[0]!.signIn, { provider: "faux", node: core.members.self().name });
 		const marked = await state();
 		assert.deepEqual(marked.map((b) => b.signIn), [{ provider: "faux", name: "Faux", reason: "needs signing in again" }, { provider: "faux", name: "Faux", reason: "needs signing in again" }]);
 

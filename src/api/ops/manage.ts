@@ -17,7 +17,7 @@ import { manageCall } from "../../federation/manage-client.ts";
 import { RawBody } from "../../http.ts";
 import { recentLogs } from "../../log.ts";
 import { ApiError } from "../errors.ts";
-import { botOf, localSession } from "../lookup.ts";
+import { botOf, localSession, networkNode } from "../lookup.ts";
 import type { Op, OpContext } from "../ops.ts";
 import type { Params } from "../params.ts";
 import { actionJson, gatewaySettingsJson, keyJson, softwareJson } from "../shapes/manage.ts";
@@ -35,14 +35,6 @@ const owner = (fn: (p: Params, cx: OpContext) => unknown | Promise<unknown>) => 
 };
 
 // ---- Settings ----
-
-/** The network member a settings call names with `node`; none (or this gateway's own name) is this gateway. */
-function settingsNode(p: Params, cx: OpContext): string | undefined {
-	const node = p.optStr("node")?.trim();
-	if (!node || node === cx.core.members.self().name) return undefined;
-	if (!cx.core.members.byName(node)) throw new ApiError("not_found", `There is no machine named ${node} in this gateway's network.`);
-	return node;
-}
 
 /** A settings change as the client API sends it, checked against this gateway (a member's runs it on its own). */
 export function settingsPatch(p: Params, core: Core): GatewayPatch {
@@ -213,7 +205,7 @@ export const manageOps: Op[] = [
 		name: "gateway.settings",
 		http: "GET /gateway/settings",
 		handle: owner(async (p, cx) => {
-			const node = settingsNode(p, cx);
+			const node = networkNode(p, cx);
 			if (node) return manageCall(cx.core, node, "GET", "/federation/manage/settings", undefined, 10_000);
 			return gatewaySettingsJson(cx.core);
 		}),
@@ -222,7 +214,7 @@ export const manageOps: Op[] = [
 		name: "gateway.updateSettings",
 		http: "PATCH /gateway/settings",
 		handle: owner(async (p, cx) => {
-			const node = settingsNode(p, cx);
+			const node = networkNode(p, cx);
 			if (node) {
 				const { node: _n, ...body } = p.raw;
 				return manageCall(cx.core, node, "PATCH", "/federation/manage/settings", body);

@@ -11,7 +11,7 @@ import { MEMBER_BOT_KEYS } from "../../federation/manage.ts";
 import { mcpAction, mcpDetail, mcpList, mcpPatch, mcpServerView, setBotMcp } from "../../mcp/manage.ts";
 import { editorView, promptView, skillsView } from "../../panel/views.ts";
 import { ApiError } from "../errors.ts";
-import { botOf } from "../lookup.ts";
+import { botOf, networkNode } from "../lookup.ts";
 import type { Op, OpContext } from "../ops.ts";
 import type { Params } from "../params.ts";
 import { botJson } from "../shapes/chat.ts";
@@ -61,21 +61,13 @@ function refreshed(cx: OpContext, bot: Bot) {
 	return botJson(cx.core, cx.core.bots.get(bot.name) ?? bot);
 }
 
-/** The network member a call names with `node`; none (or this gateway's own name) is this gateway. */
-function memberNode(p: Params, cx: OpContext): string | undefined {
-	const node = p.optStr("node")?.trim();
-	if (!node || node === cx.core.members.self().name) return undefined;
-	if (!cx.core.members.byName(node)) throw new ApiError("not_found", `There is no machine named ${node} in this gateway's network.`);
-	return node;
-}
-
 /** This gateway and its network members, for choosing where a new bot runs. */
 function machinesOf(cx: OpContext) {
 	return [{ name: cx.core.members.self().name, self: true, online: true }, ...cx.core.members.list().map((m) => ({ name: m.name, self: false, online: m.reachable }))];
 }
 
 async function choices(p: Params, cx: OpContext) {
-	const node = memberNode(p, cx);
+	const node = networkNode(p, cx);
 	if (node) {
 		const r = await manageCall<Parameters<typeof choicesJson>[2]>(cx.core, node, "GET", "/federation/manage", undefined, 10_000);
 		return choicesJson(node, machinesOf(cx), r, [...MEMBER_BOT_KEYS]);
@@ -99,7 +91,7 @@ async function createOnMember(p: Params, cx: OpContext, node: string, name: stri
 async function create(p: Params, cx: OpContext) {
 	const name = p.str("name").trim();
 	if (!BOT_NAME.test(name)) throw new ApiError("invalid_params", `name: ${BOT_NAME_RULE}.`);
-	const node = memberNode(p, cx);
+	const node = networkNode(p, cx);
 	if (node) return createOnMember(p, cx, node, name);
 	let entry: BotConfig = { name };
 	const from = p.optStr("cloneFrom");

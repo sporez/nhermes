@@ -8,14 +8,17 @@ import type { SessionRow } from "../../core/sessions.ts";
 import { type ContentBlock, redactJson, type Turn, type TurnItem } from "../../core/turns.ts";
 import { redact } from "../../log.ts";
 import { LIMITS } from "../ops/gateway.ts";
+import type { Caller } from "../ops.ts";
 
 /** Structured tool results bigger than this are left out (the text still arrives). */
 const MAX_JSON_CHARS = 256 * 1024;
 
 const ms = (seconds: number | null | undefined): number | null => (seconds ? Math.round(seconds * 1000) : null);
 
-export function botJson(core: Core, bot: Bot) {
+export function botJson(core: Core, bot: Bot, caller?: Caller) {
 	const local = !bot.remote && !bot.isPeer;
+	// For the owner only: which providers this machine is signed in to is not a network member's to know.
+	const signIn = local && caller?.kind !== "member" ? core.logins.signInNeeded(bot.model.provider) : undefined;
 	return {
 		id: bot.name,
 		name: bot.remote?.bot ?? bot.name,
@@ -32,6 +35,7 @@ export function botJson(core: Core, bot: Bot) {
 		private: bot.private,
 		trusted: bot.trusted,
 		avatar: null,
+		...(signIn ? { signIn } : {}),
 	};
 }
 
