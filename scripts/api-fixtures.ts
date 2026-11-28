@@ -14,6 +14,8 @@
 // `logins.json` (signed in with an expiry, a key, not signed in, a last failure and one open sign-in),
 // `login-device.json`, `login-prompt.json` (a choice), `login-paste.json` (a link and a pasted address),
 // `login-done.json`, `event-logins-changed.json`, and `bot-signin.json` (a bot whose provider needs signing in).
+// Memory: `memory-spaces.json`, `memory.json` (a bot's items, pinned first), `memory-search.json`,
+// `memory-item.json` (one added), `memory-shared.json` (a shared space's) and `memory-delete.json`.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, Type } from "@earendil-works/pi-ai";
@@ -83,8 +85,8 @@ const gateway = async (name: string, bots: Parameters<typeof testConfig>[1]) => 
 };
 
 const a = await gateway("alpha", [
-	{ name: "main", displayName: "Main", default: true, description: "The everyday bot", instructions: "You are the main test bot.", tools: [...DEFAULT_TOOL_GROUPS, "reminders", "spaces"] },
-	{ name: "ops", displayName: "Ops", description: "Runs the servers", instructions: "You are the ops test bot.", trusted: true },
+	{ name: "main", displayName: "Main", default: true, description: "The everyday bot", instructions: "You are the main test bot.", tools: [...DEFAULT_TOOL_GROUPS, "reminders", "spaces"], sharedMemory: ["house"] },
+	{ name: "ops", displayName: "Ops", description: "Runs the servers", instructions: "You are the ops test bot.", trusted: true, sharedMemory: ["house"] },
 ]);
 const b = await gateway("beta", [{ name: "nasbot", displayName: "Nasbot", default: true, description: "Runs on the NAS" }]);
 // Its own gateway, so the bot that needs a sign-in appears only in the sign-in fixtures.
@@ -256,6 +258,17 @@ try {
 	save("bot-settings.json", await a.api("GET /bots/main/settings"));
 	save("software.json", await a.api("GET /software"));
 	save("usage.json", await a.api("GET /gateway/usage", { days: 7 }));
+
+	// Memory.
+	save("memory-item.json", await a.api("POST /memory", { owner: "main", title: "Router", body: "The router is in the hall cupboard." }));
+	await a.api("POST /memory", { owner: "main", body: "Answer in metric units.", pinned: true });
+	a.core.memory.add({ name: "main", sharedMemory: [] }, { title: "Printer", body: "The office printer needs the 2.4 GHz network.", kind: "note", tags: ["office", "network"], source: `session:${session.id}` });
+	const bins = await a.api<{ memory: { id: number } }>("POST /memory", { owner: "shared:house", body: "Bins go out on Tuesday." });
+	save("memory-spaces.json", await a.api("GET /memory/spaces"));
+	save("memory.json", await a.api("GET /memory", { owner: "main" }));
+	save("memory-search.json", await a.api("GET /memory", { owner: "main", q: "printer network" }));
+	save("memory-shared.json", await a.api("GET /memory", { owner: "shared:house" }));
+	save("memory-delete.json", await a.api(`DELETE /memory/${bins.memory.id}`, { owner: "shared:house" }));
 	await app.close();
 
 	// Provider sign-ins: one provider signed in, one that needs signing in again, and flows in each kind of state.

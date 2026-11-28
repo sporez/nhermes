@@ -16,6 +16,7 @@ import { deviceOps } from "./ops/devices.ts";
 import { gatewayOps } from "./ops/gateway.ts";
 import { loginOps } from "./ops/logins.ts";
 import { manageOps } from "./ops/manage.ts";
+import { memoryOps } from "./ops/memory.ts";
 import { modelOps } from "./ops/models.ts";
 import { roomOps } from "./ops/rooms.ts";
 import { sessionOps } from "./ops/sessions.ts";
@@ -52,6 +53,7 @@ export class ClientApi {
 			...roomOps,
 			...deviceOps,
 			...loginOps,
+			...memoryOps,
 		]);
 		this.feeds = new ChatFeeds(core);
 		this.globalFeed = globalFeed(core);

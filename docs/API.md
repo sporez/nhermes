@@ -77,7 +77,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -88,7 +88,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
 - `caller` is `{"kind": "owner"}` or, for a network member, `{"kind": "member", "node": {"id", "name"}}`.
 - `features` lists optional capabilities by name: `events.replay` (see Following a chat), `cards` (see
   Cards), `questions` (see Questions), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
-  Provider sign-ins), `push.apns` (see Push notifications).
+  Provider sign-ins), `memory` (see Memory), `push.apns` (see Push notifications).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -172,6 +172,11 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `keys.list` | `GET /keys` | | `{items: [{name, set, description, usedBy, hint}]}`. Never a value |
 | `keys.set` | `PUT /keys/:name` | | `value`. `{key, restartNeeded}`. The gateway's own token answers `not_allowed` |
 | `keys.delete` | `DELETE /keys/:name` | | `{key, restartNeeded}` |
+| `memory.list` | `GET /memory` | | `owner` (a bot's id, or `shared:<space>`), `q?` (search), `limit?` (at most 500). `{items: [Memory], nextCursor}`. See Memory |
+| `memory.spaces` | `GET /memory/spaces` | | `{items: [{name, bots}], nextCursor}`: the shared spaces, each with the ids of this gateway's bots that use it |
+| `memory.create` | `POST /memory` | | `owner`, `body`, `title?`, `pinned?`. `{memory}` |
+| `memory.update` | `PATCH /memory/:id` | | `owner`, and any of `body`, `title`, `pinned`. `{memory}` |
+| `memory.delete` | `DELETE /memory/:id` | | `owner`. `{deleted: true, id}` |
 | `logins.list` | `GET /logins` | | `node?`. `{providers: [LoginProvider]}`. See Provider sign-ins |
 | `logins.start` | `POST /logins` | | `provider`, `node?`. `{login}`: a new sign-in. `invalid_params` for a provider that only takes a key; `conflict` when one is already open for it, or four are open on that machine |
 | `logins.get` | `GET /logins/:id` | | `node?`. `{login}` |
@@ -636,6 +641,32 @@ change a network member's settings instead, which needs that machine's "Let othe
 machine" switch (`not_allowed` until it is on); its answer, `restartNeeded` included, is that machine's. `questionTimeoutS` is how long a bot's question waits (a day by default;
 it applies at once). `restartNeeded` names the settings that take effect only after a restart (time zone,
 approval timeout); until then the answer shows the values in force.
+
+## Memory
+
+With feature `memory`, the owner reads and edits what this gateway's bots remember. Each item belongs to one
+owner: a local bot (`owner` is its id) or a shared space (`owner` is `shared:<space>`), which the bots that list
+it can all read and write. A bot's list holds its own items only, not its spaces'. An item:
+
+```json
+{"id": 12, "owner": "main", "kind": "fact", "title": "Router", "body": "The router is in the hall.",
+ "tags": ["home"], "source": "owner", "pinned": false, "createdAt": 1761139200000, "updatedAt": 1761139200000}
+```
+
+- `id` is a number. `kind` is `fact` or `note`; `title` and `tags` may be empty. `source` says where it came
+  from: `owner` (added here or in the panel), `session:<chat id>` (the bot saved it in that chat) or empty.
+  Pinned items are kept in front of the bot in every chat. Items added here are `fact`s with no tags.
+- `memory.list` answers pinned items first, then the newest changed, at most 300 (`limit` up to 500). With `q`
+  it searches instead and answers the best matches first, at most 50. There are no further pages
+  (`nextCursor` is `null`).
+- `memory.update` changes only what it is given. `body` cannot be blank; `title` can be emptied.
+- Naming the `owner` is required for every change, and another owner's item answers `not_found`.
+- `memory.spaces` lists the spaces this gateway's bots name, and any that still hold items though no bot lists
+  them (`bots: []`). An `owner` for a space not listed there answers `not_found`.
+- A network member's bot keeps its memory on its own machine: `not_available` (connect to that machine).
+  `bot_not_found` for an unknown bot.
+- A key the gateway knows is shown as `[redacted]`.
+- There is no event when memory changes: list again.
 
 ## Provider sign-ins
 

@@ -24,6 +24,18 @@ export class MemoryAccessError extends Error {
 
 export const sharedOwner = (space: string) => `shared:${space}`;
 
+/**
+ * What the owner's own screens (the panel, the client API) may touch for one memory owner, a bot's name or
+ * `shared:<space>`: that bot's own items, or that one space. The caller checks that the bot or space exists.
+ */
+export function ownerScope(owner: string): { scope: { name: string; sharedMemory: string[] }; space?: string } {
+	if (owner.startsWith("shared:")) {
+		const space = owner.slice(7);
+		return { scope: { name: "(panel)", sharedMemory: [space] }, space };
+	}
+	return { scope: { name: owner, sharedMemory: [] } };
+}
+
 /** Turns free text into an FTS5 query: each word as a prefix term, OR-ed, so partial matches still rank. */
 export function ftsQuery(text: string): string {
 	const words = text
@@ -122,6 +134,11 @@ export class MemoryStore {
 			...owners,
 			Math.min(opts.limit ?? 50, 500),
 		);
+	}
+
+	/** The shared spaces that hold at least one item, whether or not a bot still lists them. */
+	spacesInUse(): string[] {
+		return this.db.all<{ owner: string }>("SELECT DISTINCT owner FROM memories WHERE owner LIKE 'shared:%'").map((r) => r.owner.slice(7));
 	}
 
 	count(bot: { name: string; sharedMemory: string[] }): number {

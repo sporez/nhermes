@@ -48,6 +48,10 @@ keys (never returned), scheduled tasks, logs, usage, files, software and actions
 member's client reads a shared bot's skills, prompt and MCP servers without the edit switch, never a private
 bot's (`test/api/bots.test.ts`, `test/federation/mcp.test.ts`).
 
+What the panel does that the app could not is added as client API operations, automated with the faux model:
+memory listed, searched, added, changed and removed per bot and shared space, one owner kept from another's
+items, a member's bot answering `not_available`, known keys redacted (`test/api/memory.test.ts`).
+
 The nHermes app uses it (app repository): against the isolated test gateways, with recorded fixtures from
 `scripts/api-fixtures.ts`, and live since 2026-10-23 on the owner's three gateways (two Debian VMs and a
 Mac, one network), all updated to the client API that day after a backup. Live on the main gateway: a chat

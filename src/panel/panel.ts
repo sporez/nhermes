@@ -25,7 +25,7 @@ import { RemoteError } from "../remote/api-client.ts";
 import { FederationError } from "../federation/members.ts";
 import { HttpError, obj, readJson, Router, sendJson } from "../http.ts";
 import { logger } from "../log.ts";
-import { MemoryAccessError } from "../memory/memory.ts";
+import { MemoryAccessError, ownerScope } from "../memory/memory.ts";
 import { mcpAction, mcpDetail, mcpEdit, mcpList, mcpPatch } from "../mcp/manage.ts";
 import { PanelAuth } from "./auth.ts";
 import { modelChoices, promptView, skillsView } from "./views.ts";
@@ -160,14 +160,12 @@ export class Panel {
 	}
 
 	/** Who a memory belongs to: a local bot, or a shared space ("shared:<space>"). */
-	private memoryScope(owner: string): { scope: { name: string; sharedMemory: string[] }; space?: string } {
-		if (owner.startsWith("shared:")) {
-			const space = owner.slice(7);
-			return { scope: { name: "(panel)", sharedMemory: [space] }, space };
+	private memoryScope(owner: string): ReturnType<typeof ownerScope> {
+		if (!owner.startsWith("shared:")) {
+			const bot = this.bot(owner);
+			if (bot.remote) throw new HttpError(409, `${bot.displayName}'s memory is on ${bot.remote.node}`);
 		}
-		const bot = this.bot(owner);
-		if (bot.remote) throw new HttpError(409, `${bot.displayName}'s memory is on ${bot.remote.node}`);
-		return { scope: { name: bot.name, sharedMemory: [] } };
+		return ownerScope(owner);
 	}
 
 	private routes(): Router {
