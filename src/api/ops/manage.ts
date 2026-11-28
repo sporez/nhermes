@@ -7,7 +7,8 @@ import type { Core } from "../../app.ts";
 import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { THINKING_LEVELS, type ThinkingLevel } from "../../config.ts";
-import { loadAction, pruneActions, runCheck, runRestart, runUpdate, startDoctor } from "../../core/actions.ts";
+import { loadAction, pruneActions, runCheck, runRestart, runRollback, runUpdate, startDoctor } from "../../core/actions.ts";
+import { clientAddresses, gatewayToken } from "../../core/connect.ts";
 import type { GatewayPatch } from "../../core/settings.ts";
 import { jobJson, ms, runJson } from "../../core/job-shapes.ts";
 import { type JobInput, type NotifyPolicy } from "../../core/scheduler.ts";
@@ -99,7 +100,7 @@ export function settingsPatch(p: Params, core: Core): GatewayPatch {
 
 function keyName(cx: OpContext, p: Params): string {
 	const name = p.str("name");
-	if (name === cx.core.config.tokenEnv) throw new ApiError("not_allowed", "The gateway's own token is changed in the panel's Keys tab or with nhermes, not from the app (it would lose its connection).");
+	if (name === cx.core.config.tokenEnv) throw new ApiError("not_allowed", "The gateway's own token isn't set like a key (clients would lose their connection). Make a new one with New Gateway Token under Gateway, or in the panel's Keys tab.");
 	return name;
 }
 
@@ -186,7 +187,8 @@ function fileAnswer(cx: OpContext, path: string, botName?: string) {
 
 // ---- Actions ----
 
-const ACTION_KINDS = ["check", "update", "restart", "doctor"] as const;
+const ACTION_KINDS = ["check", "update", "rollback", "restart", "doctor"] as const;
+const RUN = { check: runCheck, update: runUpdate, rollback: runRollback, restart: runRestart } as const;
 
 function startAction(p: Params, cx: OpContext) {
 	const kind = p.optEnum("kind", ACTION_KINDS);
@@ -198,8 +200,7 @@ function startAction(p: Params, cx: OpContext) {
 		const { record } = startDoctor(cx.core, name, kind);
 		return { action: actionJson(id, record) };
 	}
-	const record = kind === "check" ? runCheck(cx.core, name, kind) : kind === "update" ? runUpdate(cx.core, name, kind) : runRestart(cx.core, name, kind);
-	return { action: actionJson(id, record) };
+	return { action: actionJson(id, RUN[kind](cx.core, name, kind)) };
 }
 
 export const manageOps: Op[] = [
@@ -223,6 +224,19 @@ export const manageOps: Op[] = [
 			}
 			const { restartNeeded } = cx.core.settings.setGateway(settingsPatch(p, cx.core));
 			return { settings: gatewaySettingsJson(cx.core), restartNeeded };
+		}),
+	},
+	// Re-reads config.yaml; the settings that need a restart are named, and keep their old values until one.
+	{ name: "gateway.reload", http: "POST /gateway/reload", handle: owner((_p, cx) => cx.core.settings.reload()) },
+	{ name: "gateway.connect", http: "GET /gateway/connect", handle: owner((_p, cx) => ({ addresses: clientAddresses(cx.core), tokenEnv: cx.core.config.tokenEnv })) },
+	{ name: "gateway.token", http: "POST /gateway/token", handle: owner((_p, cx) => gatewayToken(cx.core)) },
+	{
+		// The gateway keeps accepting the old token until it restarts, so the app saves this one for then.
+		name: "gateway.newToken",
+		http: "POST /gateway/token/new",
+		handle: owner((_p, cx) => {
+			const t = cx.core.secrets.newToken();
+			return { token: t.value, tokenEnv: t.name, restartNeeded: true };
 		}),
 	},
 	{

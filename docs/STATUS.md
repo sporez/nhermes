@@ -56,7 +56,10 @@ unreachable member shown as such, a member removed and the network left (`test/a
 key set on other machines and sent to them later with each one's answer, its hint, and a key from the service's
 environment marked and left alone, no value ever answered (`test/api/keys.test.ts`); every bot's open spaces
 listed, viewed and closed from one place, and the permission reviews filtered with the last day's totals
-(`test/api/status.test.ts`).
+(`test/api/status.test.ts`); a rollback run like an update (`test/api/manage.test.ts`), the configuration
+reloaded with a broken file refused, the connection addresses and token, and a new token that takes over only
+at the restart and is never logged (`test/api/gateway-admin.test.ts`). None of these has been run against a
+deployed gateway.
 
 The nHermes app uses it (app repository): against the isolated test gateways, with recorded fixtures from
 `scripts/api-fixtures.ts`, and live since 2026-10-23 on the owner's three gateways (two Debian VMs and a

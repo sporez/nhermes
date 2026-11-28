@@ -77,7 +77,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -89,7 +89,8 @@ person can read; `details` is optional. Codes, with their HTTP status:
 - `features` lists optional capabilities by name: `events.replay` (see Following a chat), `cards` (see
   Cards), `questions` (see Questions), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
   Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
-  Every bot's spaces), `reviews` (see Permission reviews), `push.apns` (see Push notifications).
+  Every bot's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `push.apns`
+  (see Push notifications).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -172,6 +173,10 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `mcp.setForBot` | `PUT /mcp/servers/:name/bots/:botId` | | `enabled`: gives the bot the server's tools or takes them away. `{server}` |
 | `gateway.settings` | `GET /gateway/settings` | | `node?`. See Gateway settings |
 | `gateway.updateSettings` | `PATCH /gateway/settings` | | `node?`, the same fields (but `node`, `builtInGroundRules`, `keySet`), all optional. `{settings, restartNeeded}` |
+| `gateway.reload` | `POST /gateway/reload` | | Re-reads config.yaml. `{added, removed, changed, restartNeeded}`. See Gateway upkeep |
+| `gateway.connect` | `GET /gateway/connect` | | `{addresses: [{label, url}], tokenEnv}`: where another device can reach this gateway |
+| `gateway.token` | `POST /gateway/token` | | `{token, newTokenAfterRestart}`: the token in force |
+| `gateway.newToken` | `POST /gateway/token/new` | | `{token, tokenEnv, restartNeeded: true}`: a new token, in force after the next restart |
 | `gateway.logs` | `GET /gateway/logs` | | `lines?` (200, at most 500). `{lines}`: what this process logged |
 | `gateway.usage` | `GET /gateway/usage` | | `days?` (30, at most 366), `botId?`. See Usage analytics |
 | `keys.list` | `GET /keys` | | `{items: [{name, set, source, description, usedBy, hint}]}`. Never a value. See Keys |
@@ -210,9 +215,9 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `files.list` | `GET /files` | | `path?` (absolute; none: one entry per bot's workspace). `{path, parent, items: [{name, path, isDirectory, size, modifiedAt, mime, botId?}]}`. Read-only, inside the workspaces only |
 | `files.content` | `GET /files/content` | | `path`. The bytes (base64 `{name, mime, data}` over the socket); at most 50 MB |
 | `sessions.file` | `GET /sessions/:id/files/content` | yes | `path`, relative to the chat's bot's workspace or absolute inside it: a picture a reply names, also for a chat with a member's bot |
-| `software.status` | `GET /software` | | `{version, commit, branch, behind, commits, lastCheck, canUpdate, canRestart, reason, running}` |
-| `actions.start` | `POST /actions` | | `kind`: `check`, `update`, `restart`, `doctor`. `{action}` |
-| `actions.get` | `GET /actions/:id` | | `{action}`: `{id, kind, status: "running" \| "done" \| "failed", startedAt, finishedAt, exitCode, lines}`. An update or restart stays `running` until the restarted gateway answers |
+| `software.status` | `GET /software` | | `{version, commit, branch, behind, commits, lastCheck, previous, canUpdate, canRestart, reason, running}`. See Gateway upkeep |
+| `actions.start` | `POST /actions` | | `kind`: `check`, `update`, `rollback`, `restart`, `doctor`. `{action}` |
+| `actions.get` | `GET /actions/:id` | | `{action}`: `{id, kind, status: "running" \| "done" \| "failed", startedAt, finishedAt, exitCode, lines}`. An update, rollback or restart stays `running` until the restarted gateway answers |
 | `devices.register` | `POST /devices` | | `token` (the APNs device token, hex), `platform` (`ios`, `macos`), `environment` (`development`, `production`: the build's `aps-environment`), `bundleId`, `name?`. The same token again is the same device. `{device, pushEnabled}` |
 | `devices.list` | `GET /devices` | | `{items: [Device], pushEnabled}` |
 | `devices.delete` | `DELETE /devices/:id` | | `{deleted: true}` |
@@ -690,6 +695,44 @@ change a network member's settings instead, which needs that machine's "Let othe
 machine" switch (`not_allowed` until it is on); its answer, `restartNeeded` included, is that machine's. `questionTimeoutS` is how long a bot's question waits (a day by default;
 it applies at once). `restartNeeded` names the settings that take effect only after a restart (time zone,
 approval timeout); until then the answer shows the values in force.
+
+## Gateway upkeep
+
+With feature `gateway.upkeep`: rolling back, reloading the configuration and connecting devices.
+
+**Versions.** `software.status`'s `previous` (`{hash, subject, date}`, or `null` when none is recorded) is what
+`actions.start` with `kind: "rollback"` goes back to: the version before the last update or rollback. So after
+a rollback, `previous` is the version just left, and rolling back again returns to it. It is `conflict` with no
+earlier version, with local changes in the checkout, or when that version needs a newer Node. Offer it when
+`previous` is set, ask the owner first (the gateway restarts, and `running` chats pause), and say that it changes
+only the code: settings, chats and the database stay as the newer version left them, and an older version may
+lack features (read the hello's `features` again) or, if it is old enough, this API.
+
+An update or rollback runs while the call waits, including reinstalling packages, which can take minutes during
+which the gateway answers nothing: allow the call a long timeout (five minutes or more). It then restarts
+(when `canRestart`), and the action stays `running` until the new process answers `actions.get`; otherwise it
+is `done` at once and its lines say to restart the gateway on its machine.
+
+**Configuration.** `gateway.reload` re-reads `config.yaml`: `added`, `removed` and `changed` are bot ids, and
+`restartNeeded` names the changed settings that wait for a restart (empty when all applied). A file that does not
+load answers `invalid_params` with why, and the running configuration stays.
+
+**Connecting a device.** `gateway.connect` lists the addresses to use, most useful first, each with a `label` to
+show; `tokenEnv` is the token's name in `secrets.env`. `gateway.token` answers the token in force: show it only
+when the owner asks, and never keep or log it elsewhere than the device's keychain. `newTokenAfterRestart` is
+`true` when a newer one waits for the restart.
+
+**A new token.** `gateway.newToken` writes a new random token to `secrets.env` and answers it once. The gateway
+keeps accepting **only the old token until it restarts**, and from then on only the new one. A client:
+
+- saves the new `token` for this gateway beside the old one before anything else, keeps using the old one, and
+  switches when the old one is refused (`unauthorized`) or after a restart it asked for (`actions.start`,
+  `restart`, when `canRestart`; the call itself does not restart anything);
+- tells the owner that every other device, the `nhermes` command and anything else using this gateway need the
+  new token after the restart.
+
+If the answer is lost, ask again while the old token still works: each call replaces the one waiting. The call
+is `conflict` when the service's own environment sets the token (change it there).
 
 ## Keys
 

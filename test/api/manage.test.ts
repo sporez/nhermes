@@ -328,10 +328,23 @@ test("software and actions: status, check, update and restart (running until a n
 		assert.equal(typeof done.finishedAt, "number");
 		await assert.rejects(g.call("POST /actions", { kind: "update" }), (e: { code: string }) => e.code === "conflict", "already up to date");
 
+		// Rolling back goes to the version before the update, and runs like one.
+		assert.equal((await g.call<Obj>("GET /software")).previous.subject, "first");
+		const back = (await g.call<{ action: Obj }>("POST /actions", { kind: "rollback" })).action;
+		assert.deepEqual([back.kind, back.status, back.finishedAt], ["rollback", "running", null]);
+		await new Promise((r) => setTimeout(r, 700));
+		assert.equal(g.restarts(), 2);
+		g.core.db.run("UPDATE settings SET value = json_set(value, '$.boot', 'earlier') WHERE key = ?", `actions.run.${back.id}`);
+		const rolled = (await g.call<{ action: Obj }>("GET /actions/" + back.id)).action;
+		assert.deepEqual([rolled.status, rolled.exitCode], ["done", 0]);
+		assert.match(rolled.lines.join("\n"), /Rolled back .* → .* \(first\)[\s\S]*Back up/);
+		const software = await g.call<Obj>("GET /software");
+		assert.deepEqual([software.commit.subject, software.previous.subject, software.behind], ["first", "second", 1], "rolling back again returns");
+
 		const restart = (await g.call<{ action: Obj }>("POST /actions", { kind: "restart" })).action;
 		assert.equal(restart.status, "running");
 		await new Promise((r) => setTimeout(r, 700));
-		assert.equal(g.restarts(), 2);
+		assert.equal(g.restarts(), 3);
 
 		const doctor = (await g.call<{ action: Obj }>("POST /actions", { kind: "doctor" })).action;
 		assert.equal(doctor.kind, "doctor");
@@ -343,7 +356,7 @@ test("software and actions: status, check, update and restart (running until a n
 		assert.notEqual(seen.status, "running");
 		assert.match(seen.lines.join("\n"), /✓ config\.yaml loads/);
 
-		await assert.rejects(g.call("POST /actions", { kind: "rollback" }), (e: { code: string }) => e.code === "invalid_params");
+		await assert.rejects(g.call("POST /actions", { kind: "reinstall" }), (e: { code: string }) => e.code === "invalid_params");
 		await assert.rejects(g.call("POST /actions", {}), (e: { code: string }) => e.code === "invalid_params");
 		await assert.rejects(g.call("GET /actions/nope"), (e: { code: string }) => e.code === "not_found");
 	} finally {
@@ -358,6 +371,16 @@ test("software: a gateway no service manager restarts says why", async () => {
 		assert.deepEqual([s.canUpdate, s.canRestart], [true, false]);
 		assert.match(s.reason, /systemd or launchd/);
 		await assert.rejects(g.call("POST /actions", { kind: "restart" }), (e: { code: string }) => e.code === "conflict");
+		await assert.rejects(g.call("POST /actions", { kind: "rollback" }), (e: { code: string; message: string }) => e.code === "conflict" && /no earlier version/.test(e.message));
+		assert.equal(s.previous, null);
+		await g.call("POST /actions", { kind: "check" });
+		const up = (await g.call<{ action: Obj }>("POST /actions", { kind: "update" })).action;
+		const back = (await g.call<{ action: Obj }>("POST /actions", { kind: "rollback" })).action;
+		for (const a of [up, back]) {
+			assert.equal(a.status, "done", "nothing restarts it, so it is finished");
+			assert.match(a.lines.join("\n"), /Restart the gateway on its machine/);
+		}
+		assert.equal(g.restarts(), 0);
 	} finally {
 		await g.close();
 	}

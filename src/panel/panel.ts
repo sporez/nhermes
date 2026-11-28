@@ -4,15 +4,14 @@
 // Either way, every change must come from the panel's own page: a custom header that cross-site pages
 // cannot send without a CORS preflight (never granted), a matching Origin, and a Host that is an address
 // or a local name (so a public DNS name pointed at this machine cannot reach it from a browser).
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { hostname, networkInterfaces } from "node:os";
+import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join } from "node:path";
 import { configView } from "../admin.ts";
 import type { Core } from "../app.ts";
 import { type BotConfig, ConfigError } from "../config.ts";
 import type { Bot } from "../core/bots.ts";
+import { clientAddresses, gatewayToken } from "../core/connect.ts";
 import { describeSpec } from "../core/schedule.ts";
 import { specOf } from "../core/scheduler.ts";
 import type { SessionSpend } from "../core/sessions.ts";
@@ -291,11 +290,7 @@ export class Panel {
 
 		// Connecting a client (the nHermes app): the addresses to use, and the gateway token shown on request.
 		r.on("GET", "/panel/api/connect", () => ({ addresses: clientAddresses(c), tokenEnv: c.config.tokenEnv }));
-		r.on("POST", "/panel/api/connect/token", () => ({
-			token: c.config.token,
-			// A token generated in the Keys tab replaces this one at the next restart.
-			newTokenAfterRestart: (process.env[c.config.tokenEnv] ?? c.config.token) !== c.config.token,
-		}));
+		r.on("POST", "/panel/api/connect/token", () => gatewayToken(c));
 
 		// Software: version, what is new on GitHub, update (restarts the gateway) and going back.
 		r.on("GET", "/panel/api/software", () => ({ ...c.updates.status(), running: c.sessions.runningCount() }));
@@ -486,48 +481,6 @@ export class Panel {
 		r.on("DELETE", "/panel/api/jobs/:id", (q) => ({ deleted: c.scheduler.delete(q.params.id!) }));
 		return r;
 	}
-}
-
-/** The URLs a client on the LAN or the tailnet can reach this gateway at, most useful first. */
-export function clientAddresses(c: Core): { label: string; url: string }[] {
-	const { host, port } = c.config.server;
-	const out: { label: string; url: string }[] = [];
-	const add = (label: string, h: string) => {
-		const url = `http://${h.includes(":") ? `[${h}]` : h}:${port}`;
-		if (!out.some((a) => a.url === url)) out.push({ label, url });
-	};
-	if (c.config.node.url) out.push({ label: "Configured address (node.url)", url: c.config.node.url.replace(/\/$/, "") });
-	if (host === "127.0.0.1" || host === "localhost" || host === "::1") {
-		add("This machine only (server.host is local)", "127.0.0.1");
-		return out;
-	}
-	if (host !== "0.0.0.0" && host !== "::") {
-		add("Listening address", host);
-		return out;
-	}
-	const ipv4 = Object.values(networkInterfaces()).flatMap((l) => l ?? []).filter((i) => i.family === "IPv4" && !i.internal).map((i) => i.address);
-	for (const a of ipv4.filter((a) => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a))) add("Home network", a);
-	// A .local name answers only where an mDNS responder runs: always on macOS, Avahi on Linux.
-	const name = hostname().split(".")[0];
-	if (name && (process.platform === "darwin" || existsSync("/run/avahi-daemon/pid"))) add("Home network, by name", `${name}.local`);
-	for (const a of ipv4.filter((a) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a))) add("Tailscale (away from home)", a);
-	const magic = tailscaleName();
-	if (magic) add("Tailscale, by name", magic);
-	return out;
-}
-
-/** This machine's Tailscale MagicDNS name, when the tailscale command is there to ask. */
-function tailscaleName(): string | undefined {
-	for (const bin of ["tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]) {
-		try {
-			const s = JSON.parse(execFileSync(bin, ["status", "--json"], { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] })) as { Self?: { DNSName?: string } };
-			const n = s.Self?.DNSName?.replace(/\.$/, "");
-			if (n) return n;
-		} catch {
-			// Not installed or not running.
-		}
-	}
-	return undefined;
 }
 
 function translate(error: unknown): { status: number; message: string } {

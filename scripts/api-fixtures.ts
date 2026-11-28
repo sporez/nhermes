@@ -21,7 +21,11 @@
 // code) and `network-offline.json` (beta switched off). Keys: `keys.json`, `key-set.json` (set here and on
 // beta), `key-send-refused.json` (beta not accepting keys), `key-send.json` (one machine unknown) and
 // `key-hint.json`. Every bot's spaces: `spaces-all.json`, `spaces-all-view.json` and `spaces-close.json`;
-// permission reviews: `reviews.json`.
+// permission reviews: `reviews.json`. Upkeep, from a gateway running from files on disk with a throwaway
+// checkout: `gateway-connect.json`, `gateway-token.json`, `gateway-new-token.json` (the token replaced by a
+// stand-in), `gateway-token-pending.json` (one waiting for the restart), `gateway-reload.json`,
+// `software-previous.json`, `action-rollback.json` (running) and `action-rollback-done.json`.
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, Type } from "@earendil-works/pi-ai";
@@ -29,6 +33,7 @@ import { defineTool } from "@earendil-works/pi-durable";
 import { createCore } from "../src/app.ts";
 import { DEFAULT_TOOL_GROUPS } from "../src/core/bots.ts";
 import { cardableLine, cardHandle, pictureLine } from "../src/core/cards.ts";
+import { loadConfig } from "../src/config.ts";
 import { encodeInvite } from "../src/federation/members.ts";
 import { setLogLevel } from "../src/log.ts";
 import { startServer } from "../src/server.ts";
@@ -80,6 +85,63 @@ const cua: CuaRun = async (args) => {
 };
 
 const { dir, cleanup } = await tempDir();
+
+/**
+ * A gateway as installed (config.yaml and secrets.env on disk) whose software is a throwaway checkout with a
+ * newer commit upstream, so rolling back moves only that. Nothing restarts it.
+ */
+async function upkeep(): Promise<void> {
+	const d = join(dir, "delta");
+	const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=nHermes", "-c", "user.email=nhermes@example.com", ...args], { cwd, stdio: "pipe" });
+	const origin = join(d, "origin.git");
+	const dev = join(d, "dev");
+	const code = join(d, "code");
+	mkdirSync(dev, { recursive: true });
+	const commit = (text: string, message: string) => {
+		writeFileSync(join(dev, "README.md"), text);
+		git(dev, "add", "README.md");
+		git(dev, "commit", "-q", "-m", message);
+		git(dev, "push", "-q", "origin", "main");
+	};
+	git(d, "init", "-q", "--bare", "-b", "main", origin);
+	git(dev, "init", "-q", "-b", "main");
+	git(dev, "remote", "add", "origin", origin);
+	commit("one", "feat: the first version");
+	git(d, "clone", "-q", origin, code);
+	commit("two", "feat: a newer version");
+
+	const configPath = join(d, "config.yaml");
+	const yaml = (bots: string, extra = "") => `server:\n  host: 127.0.0.1\n  port: 9119\nnode:\n  name: delta\n  url: http://delta.example.com:9119\ndataDir: data\npi:\n  authPath: auth.json\n  modelsPath: models.json\nspaces:\n  cua: ./no-such-cua\ndefaults:\n  model: faux/faux-1\n${extra}bots:\n${bots}`;
+	writeFileSync(configPath, yaml("  - name: main\n    default: true\n"));
+	writeFileSync(join(d, "secrets.env"), `NHERMES_TOKEN=${TOKEN}\n`);
+	mkdirSync(join(d, "data"));
+	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+	const models = createModels();
+	models.setProvider(faux.provider);
+	const core = await createCore(loadConfig(configPath), { models, updates: { codeDir: code, installPackages: () => {}, restart: () => {}, managed: true } });
+	const server = await startServer(core, { host: "127.0.0.1", port: 0, federationPort: null });
+	const api = http(server.port);
+	try {
+		save("gateway-connect.json", await api("GET /gateway/connect"));
+		save("gateway-token.json", await api("POST /gateway/token"));
+		const made = await api<{ token: string }>("POST /gateway/token/new");
+		save("gateway-new-token.json", { ...made, token: "fixture-new-token-0123456789abcd" });
+		save("gateway-token-pending.json", await api("POST /gateway/token"));
+		writeFileSync(configPath, yaml("  - name: main\n    default: true\n    description: The everyday bot\n  - name: helper\n", "timezone: Europe/Lisbon\n"));
+		save("gateway-reload.json", await api("POST /gateway/reload"));
+		await api("POST /actions", { kind: "check" });
+		await api("POST /actions", { kind: "update" });
+		save("software-previous.json", await api("GET /software"));
+		const back = await api<{ action: { id: string } }>("POST /actions", { kind: "rollback" });
+		save("action-rollback.json", back);
+		// As the restarted gateway finds it: begun by an earlier process.
+		core.db.run("UPDATE settings SET value = json_set(value, '$.boot', 'earlier') WHERE key = ?", `actions.run.${back.action.id}`);
+		save("action-rollback-done.json", await api(`GET /actions/${back.action.id}`));
+	} finally {
+		await server.close();
+		await core.close();
+	}
+}
 const gateway = async (name: string, bots: Parameters<typeof testConfig>[1]) => {
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1", reasoning: true }, { id: "faux-2" }], tokensPerSecond: 400 });
 	const models = createModels();
@@ -324,6 +386,8 @@ try {
 	const paste = await c.api<{ login: { id: string } }>("POST /logins", { provider: "paste" });
 	save("login-paste.json", await c.api(`GET /logins/${paste.login.id}`));
 	await owner.close();
+
+	await upkeep();
 
 	// Last, because it takes beta off the network's reach.
 	await b.server.close();

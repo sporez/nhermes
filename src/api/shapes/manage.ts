@@ -45,6 +45,7 @@ export function softwareJson(core: Core, s: SoftwareStatus) {
 		behind: s.available.length,
 		commits: s.available.map((c) => ({ hash: c.hash, subject: c.subject, date: ms(c.date) })),
 		lastCheck: ms(s.lastCheck),
+		previous: s.previous ? { hash: s.previous.hash, subject: s.previous.subject, date: ms(s.previous.date) } : null,
 		canUpdate: s.updatable,
 		canRestart: core.updates.canRestart,
 		reason: (!s.updatable ? s.reason : restartReason) ?? null,

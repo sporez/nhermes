@@ -1,4 +1,4 @@
-// Gateway upkeep actions (check, update, restart, doctor) and the record of their progress, for the client
+// Gateway upkeep actions (check, update, rollback, restart, doctor) and the record of their progress, for the client
 // API. A record lives in app.sqlite under a key; one that restarts the
 // gateway stays "running" while the process that started it lives and is done once a new process answers.
 import { randomUUID } from "node:crypto";
@@ -11,7 +11,7 @@ const BOOT = randomUUID();
 
 export type ActionRecord = {
 	boot: string;
-	/** "check" | "update" | "restart" | "doctor" */
+	/** "check" | "update" | "rollback" | "restart" | "doctor" */
 	kind?: string;
 	/** Unix seconds. */
 	startedAt: number;
@@ -50,15 +50,21 @@ export function loadAction(core: Core, name: string): ActionRecord | undefined {
 /** Whether a record is still going (only ever true for this process's own). */
 export const isRunning = (a: ActionRecord): boolean => a.finishedAt === undefined;
 
-/** Updates the software; the gateway restarts after it when a service manager can start it again. */
-export function runUpdate(core: Core, name: string, kind?: string): ActionRecord {
+/** A change of the running code's version; the gateway restarts after it when a service manager can start it again. */
+function runChange(core: Core, name: string, kind: string | undefined, did: string, change: () => ReturnType<Core["updates"]["update"]>): ActionRecord {
 	const started = Date.now() / 1000;
-	const u = core.updates.update();
-	const lines = [`Updated ${u.from.hash} → ${u.to.hash} (${u.to.subject}).`, u.packagesReinstalled ? "Packages reinstalled." : "", u.restarting ? "Restarting…" : "Restart the gateway on its machine to run the new version."].filter(Boolean);
+	const u = change();
+	const lines = [`${did} ${u.from.hash} → ${u.to.hash} (${u.to.subject}).`, u.packagesReinstalled ? "Packages reinstalled." : "", u.restarting ? "Restarting…" : "Restart the gateway on its machine to run this version."].filter(Boolean);
 	const a: ActionRecord = { boot: BOOT, ...(kind ? { kind } : {}), startedAt: started, lines, restarting: u.restarting, ...(u.restarting ? {} : { finishedAt: Date.now() / 1000, exitCode: 0 }) };
 	saveAction(core, name, a);
 	return a;
 }
+
+/** Updates the software to the latest version. */
+export const runUpdate = (core: Core, name: string, kind?: string): ActionRecord => runChange(core, name, kind, "Updated", () => core.updates.update());
+
+/** Goes back to the version before the last update (or rollback). */
+export const runRollback = (core: Core, name: string, kind?: string): ActionRecord => runChange(core, name, kind, "Rolled back", () => core.updates.rollback());
 
 export function runRestart(core: Core, name: string, kind?: string): ActionRecord {
 	core.updates.restart();

@@ -6,7 +6,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, 
 import { dirname } from "node:path";
 import { type Document, isMap, isSeq, parseDocument, type YAMLMap } from "yaml";
 import { type ApprovalMode, type BotConfig, type Config, ConfigError, loadConfig, MCP_SERVER_NAME, type McpServerConfig, type ThinkingLevel } from "../config.ts";
-import { logger } from "../log.ts";
+import { logger, redact } from "../log.ts";
 import type { Bots, BotOverrides } from "./bots.ts";
 
 const log = logger("settings");
@@ -102,7 +102,14 @@ export class Settings {
 
 	/** Re-reads config.yaml. A file that does not load leaves the running configuration as it was. */
 	reload(): ReloadResult {
-		const next = loadConfig(this.d.config.configPath);
+		let next: Config;
+		try {
+			next = loadConfig(this.d.config.configPath);
+		} catch (error) {
+			if (error instanceof ConfigError) throw error;
+			// Not valid YAML: say so as a configuration problem, with the parser's line and column.
+			throw new ConfigError(`config.yaml does not load: ${redact(error instanceof Error ? error.message : String(error))}`);
+		}
 		this.check(next);
 		return this.apply(next);
 	}

@@ -169,9 +169,11 @@ configuration stays. The admin API (`/admin/config`, `/admin/bots`, `/admin/gate
 and keeps the file's comments.
 Through the client API (`docs/API.md`) a client can edit a bot's instructions, description, default model,
 reasoning, approval mode, "always allowed" rules, tool groups, skills and scheduled tasks; create and
-remove bots; manage MCP servers; set and clear keys (not the gateway token); check for updates, update and
-restart the gateway; run the doctor and read recent logs; see usage analytics; and browse the bots'
-workspaces read-only. The nHermes app has screens for some of these so far (scheduled tasks, MCP servers);
+remove bots; manage MCP servers; sign machines in to model providers; see and edit memory; manage the
+network and its switches; set and clear keys (also on other machines); see open spaces and the permission
+reviews; check for updates, update, roll back, restart and reload the configuration; show the addresses and
+token to connect a device with, and make a new gateway token; run the doctor and read recent logs; see usage
+analytics; and browse the bots' workspaces read-only. The nHermes app has screens for some of these so far (scheduled tasks, MCP servers);
 the panel covers most of the rest.
 
 Bots with the `self` tool group can make these edits too, each one shown to you as an approval card with
