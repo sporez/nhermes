@@ -77,7 +77,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -88,7 +88,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
 - `caller` is `{"kind": "owner"}` or, for a network member, `{"kind": "member", "node": {"id", "name"}}`.
 - `features` lists optional capabilities by name: `events.replay` (see Following a chat), `cards` (see
   Cards), `questions` (see Questions), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
-  Provider sign-ins), `memory` (see Memory), `push.apns` (see Push notifications).
+  Provider sign-ins), `memory` (see Memory), `network` (see Network), `push.apns` (see Push notifications).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -177,6 +177,15 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `memory.create` | `POST /memory` | | `owner`, `body`, `title?`, `pinned?`. `{memory}` |
 | `memory.update` | `PATCH /memory/:id` | | `owner`, and any of `body`, `title`, `pinned`. `{memory}` |
 | `memory.delete` | `DELETE /memory/:id` | | `owner`. `{deleted: true, id}` |
+| `network.get` | `GET /network` | | `{Network}`: this gateway, its members and the three switches. See Network |
+| `network.update` | `PATCH /network` | | Any of `acceptKeys`, `acceptBotEdits`, `acceptLogins`. `{Network}` |
+| `network.invite` | `POST /network/invite` | | `url?`. `{code, expiresAt}`: a single-use join code, good for ten minutes |
+| `network.preview` | `POST /network/preview` | | `code`. `{preview: {name, url, machines}}`: where a join code leads |
+| `network.join` | `POST /network/join` | | `code`. `{Network}` |
+| `network.leave` | `POST /network/leave` | | `{Network}` |
+| `network.remove` | `DELETE /network/members/:name` | | `{Network}` |
+| `network.rotate` | `POST /network/members/:name/rotate` | | A new pair key with that member. `{Network}` |
+| `network.refresh` | `POST /network/refresh` | | Delivers what waits for members and asks each for its bots. `{Network}` |
 | `logins.list` | `GET /logins` | | `node?`. `{providers: [LoginProvider]}`. See Provider sign-ins |
 | `logins.start` | `POST /logins` | | `provider`, `node?`. `{login}`: a new sign-in. `invalid_params` for a provider that only takes a key; `conflict` when one is already open for it, or four are open on that machine |
 | `logins.get` | `GET /logins/:id` | | `node?`. `{login}` |
@@ -667,6 +676,50 @@ it can all read and write. A bot's list holds its own items only, not its spaces
   `bot_not_found` for an unknown bot.
 - A key the gateway knows is shown as `[redacted]`.
 - There is no event when memory changes: list again.
+
+## Network
+
+With feature `network`, the owner manages the network of machines this gateway is in. Every operation but
+`network.invite` and `network.preview` answers the network as it is afterwards:
+
+```json
+{"self": {"id": "4f0c…", "name": "studio", "url": "http://192.0.2.10:9119"}, "federationPort": 10119,
+ "members": [{"id": "9b2e…", "name": "nas", "url": "http://192.0.2.11:9119", "federationPort": 10119,
+   "joinedAt": 1761139200000, "lastSeenAt": 1761139260000, "reachable": true, "encrypted": true,
+   "lastError": null}],
+ "acceptKeys": false, "acceptBotEdits": false, "acceptLogins": false}
+```
+
+- `self.url` is the address other machines are told to use. `federationPort` is the encrypted port members
+  talk on; `null` when this gateway could not open one, and then it cannot invite or join.
+- `reachable`: the last exchange with the member worked (`false` also before the first one, with
+  `lastSeenAt` `null`). `lastError` says why the last one failed. It is the state as last seen:
+  `network.refresh` asks every member now, which can take a few seconds per unreachable one.
+  `encrypted: false` is a member joined by an old version: it cannot be reached until it is removed and joined
+  again. Members' versions are not known.
+- **The switches** are off until the owner turns them on, and are about this gateway only: what *other*
+  machines may do *here*. `acceptKeys`: set keys in its secrets.env. `acceptBotEdits`: create, edit and
+  remove its bots (private ones too), switch skills, read their system prompts, add, edit, remove and test
+  its MCP servers, change its gateway settings, and let its bots change their own settings in the owner's chats
+  from another machine's app. Hosts, workspaces, SOUL files, key names and its address and port stay local.
+  `acceptLogins`: start and answer sign-ins to model providers here (no token leaves this machine).
+- **Joining.** `network.invite` on one machine makes a code (`url`: the address the new machine should use for
+  this one, when `self.url` is not it). On the new machine, `network.preview` says whose network it is
+  (`machines` in it), and `network.join` joins; every member is told. The code is a secret until it is used or
+  expires (`expiresAt`, ten minutes): show or copy it, never keep or log it. A gateway already in a network
+  answers `conflict` until it leaves; a wrong, used or expired code `not_allowed`; text that is no code
+  `invalid_params`; an inviter that cannot be reached `member_offline`.
+- **Leaving** (`network.leave`) forgets every member here and tells each one it can reach. A member that is
+  off at that moment is not told later: it keeps listing this machine until it is removed there. Joining again
+  needs a new code. Chats with the members' bots stay in the list but can no longer be answered.
+- **Removing** (`network.remove`) takes a member out of the whole network. The others are told, now or when
+  they are next reachable; the removed machine only if it is reachable now (otherwise it keeps its list until
+  its owner leaves there). It has to join again with a new code.
+- **Replacing a key** (`network.rotate`) makes a new secret between the two machines; the member must be
+  reachable (`member_offline` otherwise, and this side keeps the old key). The old one keeps open links alive
+  for ten minutes. If the member took the new key but its answer was lost, the link stops working after those
+  ten minutes: remove the machine and join it again.
+- Errors: `not_found` for a name that is not a member. A membership change also sends `bots.changed`.
 
 ## Provider sign-ins
 

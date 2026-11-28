@@ -37,7 +37,8 @@ export async function gateways(names: string[], opts: GatewayOptions & { join?: 
 		list,
 		close: async () => {
 			for (const g of list) {
-				await g.server.close();
+				// A test may have taken a gateway offline already.
+				await g.server.close().catch(() => {});
 				await g.core.close();
 			}
 			await cleanup();

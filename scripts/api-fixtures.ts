@@ -16,6 +16,9 @@
 // `login-done.json`, `event-logins-changed.json`, and `bot-signin.json` (a bot whose provider needs signing in).
 // Memory: `memory-spaces.json`, `memory.json` (a bot's items, pinned first), `memory-search.json`,
 // `memory-item.json` (one added), `memory-shared.json` (a shared space's) and `memory-delete.json`.
+// Network, from alpha with beta: `network.json`, `network-update.json` (a switch turned on),
+// `network-invite.json` (its code replaced by a stand-in), `network-preview.json` (gamma looking at alpha's
+// code) and `network-offline.json` (beta switched off).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, Type } from "@earendil-works/pi-ai";
@@ -23,6 +26,7 @@ import { defineTool } from "@earendil-works/pi-durable";
 import { createCore } from "../src/app.ts";
 import { DEFAULT_TOOL_GROUPS } from "../src/core/bots.ts";
 import { cardableLine, cardHandle, pictureLine } from "../src/core/cards.ts";
+import { encodeInvite } from "../src/federation/members.ts";
 import { setLogLevel } from "../src/log.ts";
 import { startServer } from "../src/server.ts";
 import type { CuaRun } from "../src/spaces/cua.ts";
@@ -269,6 +273,14 @@ try {
 	save("memory-search.json", await a.api("GET /memory", { owner: "main", q: "printer network" }));
 	save("memory-shared.json", await a.api("GET /memory", { owner: "shared:house" }));
 	save("memory-delete.json", await a.api(`DELETE /memory/${bins.memory.id}`, { owner: "shared:house" }));
+
+	// The network.
+	save("network.json", await a.api("POST /network/refresh"));
+	save("network-update.json", await a.api("PATCH /network", { acceptBotEdits: true }));
+	const joinCode = await a.api<{ code: string; expiresAt: number }>("POST /network/invite");
+	save("network-preview.json", await c.api("POST /network/preview", { code: joinCode.code }));
+	// A real code carries a (throwaway) secret; the fixture has the shape of one for a documentation address.
+	save("network-invite.json", { ...joinCode, code: encodeInvite({ url: "http://192.0.2.10:9119", secret: "fixture-join-secret", pskPort: 10119 }) });
 	await app.close();
 
 	// Provider sign-ins: one provider signed in, one that needs signing in again, and flows in each kind of state.
@@ -288,10 +300,15 @@ try {
 	const paste = await c.api<{ login: { id: string } }>("POST /logins", { provider: "paste" });
 	save("login-paste.json", await c.api(`GET /logins/${paste.login.id}`));
 	await owner.close();
+
+	// Last, because it takes beta off the network's reach.
+	await b.server.close();
+	save("network-offline.json", await a.api("POST /network/refresh"));
 	console.log(`fixtures written to ${out}`);
 } finally {
 	for (const g of [a, b, c]) {
-		await g.server.close();
+		// Beta's server is closed already when everything above ran.
+		await g.server.close().catch(() => {});
 		await g.core.close();
 	}
 	await cleanup();
