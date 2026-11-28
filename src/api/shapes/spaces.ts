@@ -7,3 +7,8 @@ export type SpaceJson = { id: string; openedAt: number; watching: number; contro
 export function spaceJson(s: SpaceInfo): SpaceJson {
 	return { id: s.id, openedAt: s.createdAt, watching: s.watching, controlling: s.controlling };
 }
+
+/** A space in the owner's list of every bot's: also whose it is and when it was last used (what the idle limit counts from). */
+export function ownerSpaceJson(s: SpaceInfo) {
+	return { ...spaceJson(s), botId: s.bot, lastUsedAt: s.lastUsed };
+}

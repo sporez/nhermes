@@ -77,7 +77,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -88,8 +88,8 @@ person can read; `details` is optional. Codes, with their HTTP status:
 - `caller` is `{"kind": "owner"}` or, for a network member, `{"kind": "member", "node": {"id", "name"}}`.
 - `features` lists optional capabilities by name: `events.replay` (see Following a chat), `cards` (see
   Cards), `questions` (see Questions), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
-  Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `push.apns` (see
-  Push notifications).
+  Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
+  Every bot's spaces), `reviews` (see Permission reviews), `push.apns` (see Push notifications).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -140,6 +140,10 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `sessions.spaces` | `GET /sessions/:id/spaces` | yes | `{spaces: [space]}`: the chat's bot's open spaces, oldest first. See Watching a space |
 | `sessions.closeSpace` | `DELETE /sessions/:id/spaces/:space` | yes | `{}`: closes one of the chat's bot's spaces. See Watching a space |
 | `sessions.viewSpace` | `POST /sessions/:id/spaces/:space/view` | yes | `control?` (boolean, default false). `{view: {path, expiresAt}}`. See Watching a space |
+| `spaces.list` | `GET /spaces` | | `{spaces: [space & {botId, lastUsedAt}], idleMinutes}`: every open space of this gateway's bots, oldest first. See Every bot's spaces |
+| `spaces.close` | `DELETE /spaces/:id` | | `{}` |
+| `spaces.view` | `POST /spaces/:id/view` | | `control?`. `{view: {path, expiresAt}}`, as `sessions.viewSpace` |
+| `reviews.list` | `GET /reviews` | | `outcome?`, `limit?` (100, at most 500). `{items: [Review], lastDay, active}`. See Permission reviews |
 | `attachments.content` | `GET /sessions/:id/attachments/:attachmentId/content` | yes | The file's bytes with its type. Over the socket: `{name, mime, data}` (base64) |
 | `rooms.list` | `GET /rooms` | | `includeDisbanded?`, `limit?`, `cursor?`. `{items: [Room], nextCursor}`, most recently active first |
 | `rooms.create` | `POST /rooms` | | `name`, `members: [{botId, handle?, displayName?, id?}]` (2-6 bots, this gateway's or members'), `id?` (the same id again is the same room). `{room}` |
@@ -466,6 +470,39 @@ space's id makes a view of it and answers `{view: {path, expiresAt}}`:
   or reach the gateway's other routes. A client that embeds it should not give it any other access either.
 - Errors: `not_found` (the space is closed, or is not the chat's bot's), `not_available` (spaces are not set up on
   the machine that runs the bot), `member_offline`.
+
+### Every bot's spaces
+
+With feature `spaces.all` (`spaces.list` above is the chat's list), the owner sees the open spaces of all of
+this gateway's bots at once, without a chat: `spaces.list` answers `{spaces, idleMinutes}`, each space as above
+with `botId` and `lastUsedAt` (milliseconds). A space unused for `idleMinutes` is deleted, unless something
+runs in it or a view of it is open. `spaces.close` and `spaces.view` take the space's `id` and work as
+`sessions.closeSpace` and `sessions.viewSpace` do (ask the owner before closing; `not_found` once it is closed,
+`not_available` when spaces are not set up here). A member's bots' spaces are on its machine and are not listed
+here. There is no event for this list: ask again while it is shown (a followed chat of the bot still gets
+`spaces.changed`).
+
+## Permission reviews
+
+With feature `reviews`, `reviews.list` answers what the permission review (Jev) decided about calls the
+approval guard would have asked the owner about, on this gateway:
+
+```json
+{"items": [{"id": 41, "at": 1761139200000, "sessionId": "…", "callSessionId": "…", "botId": "ops",
+   "tool": "bash", "command": "rm -r /tmp/build", "reasons": "recursive delete", "outcome": "asked",
+   "pAllow": 0.21, "pDeny": 0.79, "confidence": 0.7, "detail": "…", "elapsedMs": 900,
+   "ownerChoice": "deny"}],
+ "lastDay": {"autoAllowed": 12, "asked": 2, "unavailable": 0}, "active": true}
+```
+
+- Newest first. `outcome`: `auto_allowed` (it ran without asking), `asked` (sent to the owner) or
+  `unavailable` (no answer from the review, so the owner was asked). The `outcome` parameter keeps only one.
+- `sessionId` is the chat where the owner answers (as on an approval), `callSessionId` the session the call ran
+  in; either may since have been deleted. `reasons` is why the guard would have asked, `detail` the review's own
+  line. `pAllow`, `pDeny` and `confidence` are `null` when it gave none. `ownerChoice` (`once`, `session`,
+  `always`, `deny`) is `null` until the owner answered, and always for `auto_allowed`.
+- `lastDay` counts the last 24 hours. `active` is whether the review runs now (turned on and its key set; see
+  Gateway settings, `review`).
 
 ## Questions
 

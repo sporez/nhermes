@@ -1,5 +1,5 @@
 // The gateway's own settings and upkeep (docs/API.md "Gateway"): settings, keys, scheduled tasks, logs,
-// usage, the bots' files, and software updates, restart and doctor. The owner only, except that a chat's
+// usage, permission reviews, the bots' files, and software updates, restart and doctor. The owner only, except that a chat's
 // bot's files (sessions.file) open for the member that started the chat. Keys never come back: a value goes
 // in, and only whether it is set and its last characters come out.
 import { randomUUID } from "node:crypto";
@@ -21,9 +21,10 @@ import { ApiError } from "../errors.ts";
 import { botOf, localSession, networkNode } from "../lookup.ts";
 import type { Op, OpContext } from "../ops.ts";
 import type { Params } from "../params.ts";
-import { actionJson, gatewaySettingsJson, keyJson, softwareJson } from "../shapes/manage.ts";
+import { actionJson, gatewaySettingsJson, keyJson, reviewJson, softwareJson } from "../shapes/manage.ts";
 
 const APPROVALS = ["manual", "smart", "off"] as const;
+const REVIEW_OUTCOMES = ["auto_allowed", "asked", "unavailable"] as const;
 
 function ownerOnly(cx: OpContext): void {
 	if (cx.caller.kind === "member") throw new ApiError("not_allowed", "Only the gateway's owner can do that.");
@@ -270,6 +271,19 @@ export const manageOps: Op[] = [
 			const name = keyName(cx, p);
 			const { restartNeeded } = cx.core.secrets.remove(name);
 			return { key: keyOf(cx, name), restartNeeded };
+		}),
+	},
+	{
+		name: "reviews.list",
+		http: "GET /reviews",
+		handle: owner((p, cx) => {
+			const rows = cx.core.reviewLog.list({ outcome: p.optEnum("outcome", REVIEW_OUTCOMES), limit: p.optInt("limit", { min: 1, max: 500 }) ?? 100 });
+			const day = cx.core.reviewLog.counts(Date.now() / 1000 - 86_400);
+			return {
+				items: rows.map(reviewJson),
+				lastDay: { autoAllowed: day.auto_allowed ?? 0, asked: day.asked ?? 0, unavailable: day.unavailable ?? 0 },
+				active: cx.core.reviewer.active(),
+			};
 		}),
 	},
 	{

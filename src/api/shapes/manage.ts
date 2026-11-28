@@ -5,8 +5,10 @@ import { builtInGroundRules } from "../../agent/extensions.ts";
 import type { Core } from "../../app.ts";
 import type { ActionRecord } from "../../core/actions.ts";
 import { ms } from "../../core/job-shapes.ts";
+import type { ReviewRow } from "../../core/review.ts";
 import type { SecretInfo } from "../../core/secrets.ts";
 import type { SoftwareStatus } from "../../core/updates.ts";
+import { redact } from "../../log.ts";
 import { VERSION } from "../../version.ts";
 
 export function gatewaySettingsJson(core: Core) {
@@ -47,6 +49,27 @@ export function softwareJson(core: Core, s: SoftwareStatus) {
 		canRestart: core.updates.canRestart,
 		reason: (!s.updatable ? s.reason : restartReason) ?? null,
 		running: core.sessions.runningCount(),
+	};
+}
+
+/** A permission review. `sessionId` is where the owner answers (as on an approval), `callSessionId` where the call ran. */
+export function reviewJson(r: ReviewRow) {
+	return {
+		id: r.id,
+		at: ms(r.at),
+		sessionId: r.attention_id,
+		callSessionId: r.session_id,
+		botId: r.bot,
+		tool: r.tool,
+		command: redact(r.command),
+		reasons: r.reasons,
+		outcome: r.outcome,
+		pAllow: r.p_allow,
+		pDeny: r.p_deny,
+		confidence: r.confidence,
+		detail: redact(r.detail),
+		elapsedMs: r.elapsed_ms,
+		ownerChoice: r.owner_choice,
 	};
 }
 

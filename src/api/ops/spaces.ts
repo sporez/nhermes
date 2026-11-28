@@ -2,14 +2,45 @@
 // with the bot (`spaces.changed` keeps it current), and the link behind a `space` card, made when the owner opens
 // it; the owner can also close one. A member's bot's space is viewed through this gateway too: the member makes the
 // view for this gateway and it is served here (src/spaces/viewer.ts), so the app only ever talks to the gateway it
-// is connected to.
-import { SpaceGone } from "../../spaces/spaces.ts";
+// is connected to. The owner also has every bot's open spaces on this gateway in one list (`spaces.*`).
+import { SpaceGone, type SpaceInfo } from "../../spaces/spaces.ts";
 import { ApiError } from "../errors.ts";
 import { localSession } from "../lookup.ts";
-import type { Op } from "../ops.ts";
-import { spaceJson } from "../shapes/spaces.ts";
+import type { Op, OpContext } from "../ops.ts";
+import type { Params } from "../params.ts";
+import { ownerSpaceJson, spaceJson } from "../shapes/spaces.ts";
+
+/** The open space on this gateway a call names, whichever bot's it is. */
+function openSpace(p: Params, cx: OpContext): SpaceInfo {
+	const id = p.str("id");
+	const space = cx.core.spaces.list().find((s) => s.id === id);
+	if (!space) throw new SpaceGone(`Space ${id} is closed.`);
+	return space;
+}
 
 export const spaceOps: Op[] = [
+	{
+		name: "spaces.list",
+		http: "GET /spaces",
+		handle: (_p, cx) => ({ spaces: cx.core.spaces.list().map(ownerSpaceJson), idleMinutes: cx.core.config.spaces.idleMinutes }),
+	},
+	{
+		name: "spaces.close",
+		http: "DELETE /spaces/:id",
+		handle: async (p, cx) => {
+			const space = openSpace(p, cx);
+			await cx.core.spaces.close(space.bot, space.id, { byOwner: true });
+			return {};
+		},
+	},
+	{
+		name: "spaces.view",
+		http: "POST /spaces/:id/view",
+		handle: async (p, cx) => {
+			const space = openSpace(p, cx);
+			return { view: await cx.core.viewer.open(space.bot, space.id, { control: p.optBool("control") ?? false }) };
+		},
+	},
 	{
 		name: "sessions.spaces",
 		http: "GET /sessions/:id/spaces",

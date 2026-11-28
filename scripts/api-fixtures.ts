@@ -20,7 +20,8 @@
 // `network-invite.json` (its code replaced by a stand-in), `network-preview.json` (gamma looking at alpha's
 // code) and `network-offline.json` (beta switched off). Keys: `keys.json`, `key-set.json` (set here and on
 // beta), `key-send-refused.json` (beta not accepting keys), `key-send.json` (one machine unknown) and
-// `key-hint.json`.
+// `key-hint.json`. Every bot's spaces: `spaces-all.json`, `spaces-all-view.json` and `spaces-close.json`;
+// permission reviews: `reviews.json`.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, Type } from "@earendil-works/pi-ai";
@@ -218,6 +219,19 @@ try {
 	save("space-view.json", await a.api(`POST /sessions/${cardChat.id}/spaces/${space}/view`));
 	save("spaces.json", await a.api(`GET /sessions/${cardChat.id}/spaces`));
 	save("event-spaces-changed.json", app.eventsOf("spaces.changed", cardChat.id)[0]);
+	// Every bot's spaces in one list, a view from it, and one closed.
+	const { id: opsSpace } = await a.core.spaces.open("ops");
+	save("spaces-all.json", await a.api("GET /spaces"));
+	save("spaces-all-view.json", await a.api(`POST /spaces/${opsSpace}/view`, { control: true }));
+	save("spaces-close.json", await a.api(`DELETE /spaces/${opsSpace}`));
+	// Permission reviews, as the approval guard records them.
+	const review = (command: string, outcome: Parameters<typeof a.core.reviewLog.record>[0]["outcome"]) =>
+		a.core.reviewLog.record({ sessionId: cardChat.id, attentionId: cardChat.id, bot: "ops", tool: "bash", command, reasons: "recursive delete", outcome });
+	review("rm -r ./build", { kind: "allow", reason: "Removes a build folder the owner asked to rebuild.", elapsedMs: 840, probabilities: { allow: 0.93, deny: 0.07 }, confidence: 0.86 });
+	const asked = review("rm -rf /srv/photos", { kind: "ask", reason: "Deletes data the owner did not ask about.", elapsedMs: 910, probabilities: { allow: 0.08, deny: 0.92 }, confidence: 0.84 });
+	a.core.reviewLog.ownerAnswered(asked, "deny");
+	review("rm -r ./cache", { kind: "ask", reason: "Jev review unavailable (no answer within 3 s)", error: "no answer within 3 s", elapsedMs: 3000 });
+	save("reviews.json", await a.api("GET /reviews", { limit: 10 }));
 
 	// A turn that asks the owner a question, waits for the answer, and carries on with it.
 	const questions = [
