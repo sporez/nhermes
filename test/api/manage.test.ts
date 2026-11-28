@@ -126,7 +126,7 @@ test("keys: listed without values, set and removed, the gateway token refused", 
 		const list = await g.call<{ items: Obj[]; nextCursor: null }>("GET /keys");
 		assert.equal(list.nextCursor, null);
 		const mine = list.items.find((k) => k.name === "TEST_API_KEY_X")!;
-		assert.deepEqual(Object.keys(mine).sort(), ["description", "hint", "name", "set", "usedBy"]);
+		assert.deepEqual(Object.keys(mine).sort(), ["description", "hint", "name", "set", "source", "usedBy"]);
 		assert.ok(!JSON.stringify([set, list]).includes(secret), "no value ever comes back");
 		assert.ok(list.items.some((k) => k.name === "NHERMES_TOKEN" && k.set), "the token is listed, as set");
 		assert.ok(!JSON.stringify(list).includes(TOKEN));

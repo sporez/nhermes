@@ -52,7 +52,9 @@ What the panel does that the app could not is added as client API operations, au
 memory listed, searched, added, changed and removed per bot and shared space, one owner kept from another's
 items, a member's bot answering `not_available`, known keys redacted (`test/api/memory.test.ts`); the
 network seen without any pair secret, the three switches, an invite previewed and joined, a key replaced, an
-unreachable member shown as such, a member removed and the network left (`test/api/network-manage.test.ts`).
+unreachable member shown as such, a member removed and the network left (`test/api/network-manage.test.ts`); a
+key set on other machines and sent to them later with each one's answer, its hint, and a key from the service's
+environment marked and left alone, no value ever answered (`test/api/keys.test.ts`).
 
 The nHermes app uses it (app repository): against the isolated test gateways, with recorded fixtures from
 `scripts/api-fixtures.ts`, and live since 2026-10-23 on the owner's three gateways (two Debian VMs and a

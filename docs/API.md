@@ -77,7 +77,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -88,7 +88,8 @@ person can read; `details` is optional. Codes, with their HTTP status:
 - `caller` is `{"kind": "owner"}` or, for a network member, `{"kind": "member", "node": {"id", "name"}}`.
 - `features` lists optional capabilities by name: `events.replay` (see Following a chat), `cards` (see
   Cards), `questions` (see Questions), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
-  Provider sign-ins), `memory` (see Memory), `network` (see Network), `push.apns` (see Push notifications).
+  Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `push.apns` (see
+  Push notifications).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -169,9 +170,11 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `gateway.updateSettings` | `PATCH /gateway/settings` | | `node?`, the same fields (but `node`, `builtInGroundRules`, `keySet`), all optional. `{settings, restartNeeded}` |
 | `gateway.logs` | `GET /gateway/logs` | | `lines?` (200, at most 500). `{lines}`: what this process logged |
 | `gateway.usage` | `GET /gateway/usage` | | `days?` (30, at most 366), `botId?`. See Usage analytics |
-| `keys.list` | `GET /keys` | | `{items: [{name, set, description, usedBy, hint}]}`. Never a value |
-| `keys.set` | `PUT /keys/:name` | | `value`. `{key, restartNeeded}`. The gateway's own token answers `not_allowed` |
+| `keys.list` | `GET /keys` | | `{items: [{name, set, source, description, usedBy, hint}]}`. Never a value. See Keys |
+| `keys.set` | `PUT /keys/:name` | | `value`, `alsoOn?` (member names). `{key, restartNeeded, members: [{name, ok, error?}]}`. The gateway's own token answers `not_allowed` |
 | `keys.delete` | `DELETE /keys/:name` | | `{key, restartNeeded}` |
+| `keys.send` | `POST /keys/:name/send` | | `to` (member names). `{members: [{name, ok, error?}]}` |
+| `keys.hint` | `POST /keys/:name/hint` | | `{hint}` |
 | `memory.list` | `GET /memory` | | `owner` (a bot's id, or `shared:<space>`), `q?` (search), `limit?` (at most 500). `{items: [Memory], nextCursor}`. See Memory |
 | `memory.spaces` | `GET /memory/spaces` | | `{items: [{name, bots}], nextCursor}`: the shared spaces, each with the ids of this gateway's bots that use it |
 | `memory.create` | `POST /memory` | | `owner`, `body`, `title?`, `pinned?`. `{memory}` |
@@ -650,6 +653,23 @@ change a network member's settings instead, which needs that machine's "Let othe
 machine" switch (`not_allowed` until it is on); its answer, `restartNeeded` included, is that machine's. `questionTimeoutS` is how long a bot's question waits (a day by default;
 it applies at once). `restartNeeded` names the settings that take effect only after a restart (time zone,
 approval timeout); until then the answer shows the values in force.
+
+## Keys
+
+The variables of the gateway's `secrets.env` and the ones its software looks for. A value goes in and never
+comes out: only whether it is set, where from, and its last characters.
+
+- `source`: `file` (in `secrets.env`, can be set and removed here), `environment` (set by the service's own
+  environment: `keys.set` and `keys.delete` answer `conflict`; change it there) or `unset`.
+- `hint`: the last four characters (`…7890`), `(short value)` for a value of 8 characters or fewer, `null`
+  when not set. `keys.hint` answers the same for one key (`not_found` when it is not set).
+- With feature `keys.send`, a key can go to network members over the encrypted link. `keys.set`'s `alsoOn`
+  sets the value here and then on those members; `keys.send` sends the value this gateway already has
+  (`not_found` when it is not set, `invalid_params` for no machine named or for the gateway's own token,
+  which each machine keeps for itself). Each member answers for itself in `members`, in the order asked:
+  `ok: false` with `error` when it does not accept keys from other machines (its `acceptKeys` switch, see
+  Network), cannot be reached, refuses the change, or is `not a member`. A failure there does not undo the
+  change here.
 
 ## Memory
 

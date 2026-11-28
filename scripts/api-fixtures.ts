@@ -18,7 +18,9 @@
 // `memory-item.json` (one added), `memory-shared.json` (a shared space's) and `memory-delete.json`.
 // Network, from alpha with beta: `network.json`, `network-update.json` (a switch turned on),
 // `network-invite.json` (its code replaced by a stand-in), `network-preview.json` (gamma looking at alpha's
-// code) and `network-offline.json` (beta switched off).
+// code) and `network-offline.json` (beta switched off). Keys: `keys.json`, `key-set.json` (set here and on
+// beta), `key-send-refused.json` (beta not accepting keys), `key-send.json` (one machine unknown) and
+// `key-hint.json`.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, Type } from "@earendil-works/pi-ai";
@@ -41,6 +43,8 @@ if (!process.argv[2]) {
 }
 mkdirSync(out, { recursive: true });
 setLogLevel("error");
+// A key in the shell that runs this must not show up in a fixture, even by its last characters.
+for (const name of Object.keys(process.env)) if (/(KEY|TOKEN|SECRET)/i.test(name)) delete process.env[name];
 const save = (name: string, value: unknown) => writeFileSync(join(out, name), `${JSON.stringify(value, null, 2)}\n`);
 
 // A tool that keeps structured data beside its text, as an MCP server's structuredContent arrives, and offers it as a card.
@@ -257,6 +261,12 @@ try {
 	save("rooms-create.json", await a.api("POST /rooms", { name: "Main, Ops", members: [{ botId: "main" }, { botId: "ops" }] }));
 	save("rooms.json", await a.api("GET /rooms"));
 	save("gateway-settings.json", await a.api("GET /gateway/settings"));
+	// A key set here and on beta, which does not accept keys until its owner turns that on.
+	save("key-send-refused.json", await a.api("PUT /keys/WEATHER_API_KEY", { value: "sk-fixture-weather-000000001234", alsoOn: ["beta"] }));
+	b.core.members.setAcceptsSecrets(true);
+	save("key-set.json", await a.api("PUT /keys/WEATHER_API_KEY", { value: "sk-fixture-weather-000000001234", alsoOn: ["beta"] }));
+	save("key-send.json", await a.api("POST /keys/WEATHER_API_KEY/send", { to: ["beta", "delta"] }));
+	save("key-hint.json", await a.api("POST /keys/WEATHER_API_KEY/hint"));
 	save("keys.json", await a.api("GET /keys"));
 	save("tool-groups.json", await a.api("GET /tool-groups"));
 	save("bot-settings.json", await a.api("GET /bots/main/settings"));

@@ -14,6 +14,7 @@ import { type JobInput, type NotifyPolicy } from "../../core/scheduler.ts";
 import { usageReport } from "../../core/usage.ts";
 import { FILE_MAX, insideWorkspace, mimeOf, workspaceRoots } from "../../core/workspaces.ts";
 import { manageCall } from "../../federation/manage-client.ts";
+import { sendKey, sendSavedKey } from "../../federation/secrets.ts";
 import { RawBody } from "../../http.ts";
 import { recentLogs } from "../../log.ts";
 import { ApiError } from "../errors.ts";
@@ -103,7 +104,7 @@ function keyName(cx: OpContext, p: Params): string {
 
 function keyOf(cx: OpContext, name: string) {
 	const k = cx.core.secrets.list().find((s) => s.name === name);
-	return k ? keyJson(cx.core, k) : { name, set: false, description: "", usedBy: [], hint: null };
+	return k ? keyJson(cx.core, k) : { name, set: false, source: "unset", description: "", usedBy: [], hint: null };
 }
 
 // ---- Scheduled tasks ----
@@ -243,11 +244,24 @@ export const manageOps: Op[] = [
 	{
 		name: "keys.set",
 		http: "PUT /keys/:name",
-		handle: owner((p, cx) => {
+		handle: owner(async (p, cx) => {
 			const name = keyName(cx, p);
-			const { restartNeeded } = cx.core.secrets.set(name, p.optStr("value") ?? "");
-			return { key: keyOf(cx, name), restartNeeded };
+			const alsoOn = p.optList("alsoOn") ?? [];
+			const value = p.optStr("value") ?? "";
+			const { restartNeeded } = cx.core.secrets.set(name, value);
+			const key = keyOf(cx, name);
+			return { key, restartNeeded, members: await sendKey(cx.core, name, value, alsoOn) };
 		}),
+	},
+	{
+		name: "keys.send",
+		http: "POST /keys/:name/send",
+		handle: owner(async (p, cx) => ({ members: await sendSavedKey(cx.core, p.str("name"), p.optList("to") ?? []) })),
+	},
+	{
+		name: "keys.hint",
+		http: "POST /keys/:name/hint",
+		handle: owner((p, cx) => ({ hint: cx.core.secrets.hint(p.str("name")) })),
 	},
 	{
 		name: "keys.delete",
