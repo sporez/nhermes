@@ -847,9 +847,11 @@ order:
   `expires` is when the stored access token runs out; the gateway renews it by itself, so it is not when the
   owner has to sign in again, and a time near or past is no problem by itself. Absent when unknown, or when the
   sign-in never runs out.
-- `lastError` (absent otherwise): why the last renewal or sign-in failed, in words. While there is one, bots
-  on the provider say `needs signing in again`. Signing in, signing out or a working model call clears it; a
-  restart forgets it until the next failure.
+- `lastError` (absent otherwise): why the last renewal of the stored sign-in failed (a model call could not
+  use it), in words. While there is one, bots on the provider say `needs signing in again`. Signing in,
+  signing out or a working model call clears it; a restart forgets it until the next failure. A sign-in
+  attempt that fails does not set it: the stored sign-in may still work, and the failure is that attempt's own
+  `state: "failed"` and `message`.
 - `open` (absent otherwise): the id of a sign-in going on now, started here or from the panel, the command line
   or another device; a client may show it instead of starting one.
 

@@ -111,7 +111,7 @@ test("a login shows its events and prompts, takes answers, and finishes", async 
 	assert.ok(lines.some((l) => l.includes("login started") && l.includes('"by":"cli"')));
 });
 
-test("a failure is reported in plain words with secrets redacted, and remembered per provider", async () => {
+test("a failed attempt is reported in plain words with secrets redacted, and does not mark the provider", async () => {
 	registerSecret("tok-leaky-0123456789");
 	const { logins } = harness({
 		xai: async () => {
@@ -125,7 +125,7 @@ test("a failure is reported in plain words with secrets redacted, and remembered
 	assert.ok(g.message?.includes("[redacted]") && !g.message.includes("tok-leaky"));
 	assert.ok(!lines.join("\n").includes("tok-leaky"));
 	const xai = (await logins.list()).find((p) => p.id === "xai")!;
-	assert.equal(xai.lastError, g.message);
+	assert.equal(xai.lastError, undefined);
 	assert.equal(xai.open, undefined);
 });
 

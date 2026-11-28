@@ -75,7 +75,7 @@ export type LoginsOptions = {
 	keepMs?: number;
 	/** Called once per failure episode when a provider's sign-in can no longer be refreshed. */
 	onNeedsSignIn?: (provider: { id: string; name: string }) => void;
-	/** Called when a provider's sign-in changes here: signed in or out, a failure recorded or cleared. */
+	/** Called when a provider's sign-in changes here: signed in or out, a sign-in or renewal failed, or it works again. */
 	onChange?: (providerId: string) => void;
 };
 
@@ -143,10 +143,16 @@ export class Logins {
 		if (m.stopReason === "error") {
 			const match = m.errorMessage ? OAUTH_FAILURE.exec(m.errorMessage) : null;
 			if (match) this.recordFailure(m.provider, m.errorMessage!);
-		} else if (m.stopReason !== "aborted" && this.lastErrors.has(m.provider)) {
-			this.clearFailure(m.provider);
-			this.changed(m.provider);
+		} else if (m.stopReason !== "aborted") {
+			// A working call ends the episode. After a restart only the told mark is left of it.
+			const known = this.lastErrors.has(m.provider);
+			if (known || this.told(m.provider)) this.clearFailure(m.provider);
+			if (known) this.changed(m.provider);
 		}
+	}
+
+	private told(providerId: string): boolean {
+		return this.db.get("SELECT 1 FROM settings WHERE key = ?", NOTIFIED_KEY + providerId) !== undefined;
 	}
 
 	/** Records that a provider needs signing in again; the owner is told once until it is cleared. */
@@ -154,7 +160,7 @@ export class Logins {
 		const known = this.lastErrors.has(providerId);
 		this.lastErrors.set(providerId, text(message).slice(0, 300) || "sign-in needed");
 		if (!known) this.changed(providerId);
-		if (this.db.get("SELECT 1 FROM settings WHERE key = ?", NOTIFIED_KEY + providerId)) return;
+		if (this.told(providerId)) return;
 		this.db.run("INSERT INTO settings (key, value) VALUES (?, '1') ON CONFLICT(key) DO NOTHING", NOTIFIED_KEY + providerId);
 		const name = this.models.getProvider(providerId)?.name ?? providerId;
 		log.warn("provider needs signing in again", { provider: providerId });
@@ -287,8 +293,8 @@ export class Logins {
 					log.info("login finished", { provider, by, outcome: entry.stopped.state });
 					return;
 				}
+				// The attempt's own failure: a stored sign-in may well still work, so the provider is not marked.
 				const message = text(error instanceof Error ? error.message : String(error)) || "sign-in failed";
-				this.lastErrors.set(provider, message);
 				this.finish(entry, "failed", message);
 				this.changed(provider);
 				log.warn("login finished", { provider, by, outcome: "failed", error: message });

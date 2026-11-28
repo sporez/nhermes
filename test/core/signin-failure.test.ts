@@ -1,6 +1,7 @@
 // A provider whose OAuth sign-in can no longer be refreshed: the failure is recorded (and shown in the
 // Logins list), the owner is told once per episode, bots on that provider are marked in the panel state,
-// and a new sign-in or a working call clears it. Ordinary model errors are not sign-in failures.
+// and a new sign-in or a working call clears it. Ordinary model errors and a failed sign-in attempt are not
+// sign-in failures.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxText, type Models } from "@earendil-works/pi-ai";
@@ -75,6 +76,56 @@ test("signing in again clears the failure, and the told mark survives a restart"
 	assert.equal((await logins.list())[0]!.lastError, undefined);
 	logins.recordFailure("faux", REFRESH);
 	assert.deepEqual(told, ["faux", "faux"], "a fresh failure after signing in is a new episode");
+});
+
+test("a working call after a restart ends the episode, so the next expiry is told again", async () => {
+	const told: string[] = [];
+	const changes: string[] = [];
+	const { models } = oauthFaux({ value: true });
+	const db = new AppDb(":memory:");
+	const make = () => new Logins({ models, db, onNeedsSignIn: (p) => void told.push(p.id), onChange: (id) => void changes.push(id) });
+	make().recordFailure("faux", REFRESH);
+	changes.length = 0;
+	const restarted = make();
+	restarted.modelOutcome({ provider: "faux", stopReason: "aborted" });
+	restarted.recordFailure("faux", REFRESH);
+	assert.deepEqual(told, ["faux"], "an aborted call says nothing about the sign-in");
+
+	const again = make();
+	changes.length = 0;
+	again.modelOutcome({ provider: "faux", stopReason: "stop" });
+	assert.deepEqual(changes, [], "nothing shown changes: the restart had forgotten the failure");
+	again.recordFailure("faux", REFRESH);
+	assert.deepEqual(told, ["faux", "faux"]);
+});
+
+test("a failed sign-in attempt leaves a working sign-in unmarked and a recorded failure as it was", async () => {
+	const told: string[] = [];
+	const { models } = oauthFaux({ value: true });
+	const failing = new Proxy(models, {
+		get: (t, k, r) =>
+			k === "login"
+				? async () => {
+						throw new Error("the code was not accepted");
+					}
+				: Reflect.get(t, k, r),
+	});
+	const logins = new Logins({ models: failing, db: new AppDb(":memory:"), onNeedsSignIn: (p) => void told.push(p.id) });
+	const attempt = async () => {
+		const s = logins.start("faux", "app");
+		await new Promise<void>((r) => setImmediate(r));
+		const done = logins.get(s.id);
+		assert.deepEqual([done.state, done.message], ["failed", "the code was not accepted"]);
+	};
+	const lastError = async () => (await logins.list())[0]!.lastError;
+
+	await attempt();
+	assert.deepEqual([await lastError(), logins.signInNeeded("faux"), told], [undefined, undefined, []]);
+
+	logins.recordFailure("faux", REFRESH);
+	await attempt();
+	assert.equal(await lastError(), REFRESH);
+	assert.equal(logins.signInNeeded("faux")?.reason, "needs signing in again");
 });
 
 test("a model call that fails to refresh notifies once, names the machine, and marks the bots in the panel state", async () => {

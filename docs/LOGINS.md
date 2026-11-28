@@ -184,7 +184,10 @@ L4 notes:
   it.
 - The last error itself is kept in memory (it shows again only after the next failure); the "already told"
   mark is in `app.sqlite` settings (`logins.notified.<provider>`), so a restart does not repeat the
-  notification. Signing in, logging out, or a working call removes it.
+  notification. Signing in, logging out, or a working call removes it, also the first working call after a
+  restart.
+- A sign-in attempt that fails is only that session's failure: it does not set the last error, so a stored
+  sign-in that still works is not marked.
 - The bot mark is `signIn: { provider, name, reason }` on the panel state's own bots (reason "needs
   signing in again" or "not signed in"). Members' bots are not marked: the roster carries only the model
   name. The client API's `bots.list` and `bots.get` carry the same mark for the owner (see Later).

@@ -127,7 +127,7 @@ test("prompts are answered, a blank answer counts, and a sign-in can fail or be 
 		await g.api(`POST /logins/${bad.id}/answer`, { value: "https://example.com/nothing" });
 		const failed = await login(g.api(`GET /logins/${bad.id}`));
 		assert.deepEqual([failed.state, failed.message], ["failed", "That address has no code in it"]);
-		assert.equal((await provider(g.api, "paste")).lastError, "That address has no code in it");
+		assert.equal((await provider(g.api, "paste")).lastError, undefined, "the attempt failed, not the provider");
 	} finally {
 		await g.close();
 	}

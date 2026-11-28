@@ -169,7 +169,8 @@ member, through Pi's own login flows (`docs/LOGINS.md`):
     calling machine's responses or logs (`test/federation/logins.test.ts`).
   - OAuth refresh failures are recorded per provider, with one notification per episode (not repeated
     after a restart). Bots are marked in the panel state, and the mark clears on a working call or a new
-    sign-in (`test/core/signin-failure.test.ts`).
+    sign-in. A working call after a restart ends the episode, so the next expiry is told again, and a failed
+    sign-in attempt marks nothing (`test/core/signin-failure.test.ts`).
   - Sign-ins on the client API, with fake providers: list, start, answer, cancel and sign out, their error
     codes, `logins.changed`, the `signIn` mark on bots, and a member's machine through its switch and offline.
     A member can call none of it and sees no mark (`test/api/logins.test.ts`). The "needs signing in" push to a
