@@ -245,8 +245,9 @@ call on it fails with "OAuth refresh failed". The gateway then:
   does not repeat until the provider has worked again or been signed in again, even across a restart;
 - marks the bots that use that provider in the Bots tab ("Needs sign-in: <provider>", linking to Logins)
   and in the app.
-  The mark also shows for a provider that has no sign-in and no key at all. Both are read without the
-  network. Members' bots are not marked.
+  The mark also shows for a provider that has no sign-in and no key at all; one that takes only a key reads
+  "Needs a key: <provider>" and links to Keys. Both are read without the network. Members' bots are not
+  marked.
 
 Signing in again, or one successful model call on the provider, clears all three. An ordinary API error or
 rate limit is not a sign-in failure.

@@ -20,6 +20,12 @@ function remoteCtx(m) {
 }
 const botKey = (ctx, name) => (ctx.node ? `${ctx.node}/${name}` : name);
 
+/** What a bot's provider is missing, and the tab that fixes it: one with no sign-in only needs its key. */
+function signInMark(need) {
+	const [what, tab, label] = need.kind === "key" ? ["Needs a key", "keys", "Keys"] : ["Needs sign-in", "logins", "Logins"];
+	return h("div", { class: "small" }, badge(`${what}: ${need.name}`, "bad"), " ", h("a", { href: `#${tab}`, on: { click: (e) => e.stopPropagation() } }, label));
+}
+
 async function botsScreen(refresh = true) {
 	if (refresh) await loadRemote();
 	const local = localCtx();
@@ -39,7 +45,7 @@ async function botsScreen(refresh = true) {
 	const item = (key, kids) => h("li", { class: key === ui.bot ? "active" : "", on: { click: () => pick(key) } }, kids);
 	const botItem = (ctx, b) => item(botKey(ctx, b.name), [
 		h("div", { class: "trunc" }, b.effective.displayName || b.name),
-		b.signIn && h("div", { class: "small" }, badge(`Needs sign-in: ${b.signIn.name}`, "bad"), " ", h("a", { href: "#logins", on: { click: (e) => e.stopPropagation() } }, "Logins")),
+		b.signIn && signInMark(b.signIn),
 		h("div", { class: "row small muted" }, b.name, b.effective.default && badge("default"), b.effective.private && badge("private"), b.effective.trusted && badge("trusted"))]);
 
 	const list = h("ul", { class: "list" }, local.bots.map((b) => botItem(local, b)), item("+new", "+ New bot"));
