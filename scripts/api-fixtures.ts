@@ -11,8 +11,9 @@
 // `events-question.jsonl` and `turns-question.json` a turn that asks the owner a question and carries on with
 // the answer (`approvals-question.json`, `subscribe-question.json` while it waits), and `submit-answered.json` a
 // typed reply taken as a question's answer. Provider sign-ins, from a third gateway with fake providers:
-// `logins.json` (signed in with an expiry, a key, not signed in, a last failure, one open sign-in and a
-// key-only provider that names its key),
+// `logins.json` (signed in with an expiry, a key, not signed in, a last failure, one open sign-in, a
+// key-only provider that names its key, and Neuralwatt, which a bot is on and which is not on the gateway while
+// its key is unset),
 // `login-device.json`, `login-prompt.json` (a choice), `login-paste.json` (a link and a pasted address),
 // `login-done.json`, `event-logins-changed.json`, `bot-signin.json` (a bot whose provider needs signing in),
 // `bot-needs-key.json` (one whose provider only takes a key) and `bot-provider-gone.json` (one on a provider the
@@ -170,6 +171,7 @@ const c = await gateway("gamma", [
 	{ name: "coder", displayName: "Coder", description: "Writes code", model: "dev/dev-1" },
 	{ name: "writer", displayName: "Writer", description: "Writes prose", model: "keyonly/k-1" },
 	{ name: "drifter", displayName: "Drifter", description: "On a provider that is gone", model: "gone/g-1" },
+	{ name: "watts", displayName: "Watts", description: "Waits for a key", model: "neuralwatt/some-model" },
 ]);
 try {
 	const { code } = a.core.members.invite();

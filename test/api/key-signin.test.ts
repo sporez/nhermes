@@ -196,12 +196,18 @@ test("a bot on a catalog provider says it needs the key, before one is set and a
 	const g = await realGateway(t.dir, "alpha", { bots: [{ name: "alphalisted", model: "listed/l-1" }, { name: "alphalost", model: "nowhere/n-1" }] });
 	const app = await ApiSocketClient.connect(g.port);
 	const need = { provider: "listed", name: "Listed", reason: "not signed in", kind: "key" };
+	const missing = { id: "listed", name: "Listed", oauth: null, apiKey: true, keyEnv: "LISTED_KEY_T", status: { kind: "none" } };
 	const key = async () => ((await g.api<Obj>("GET /keys")).items as Obj[]).find((k) => k.name === "LISTED_KEY_T")!;
 	try {
 		assert.deepEqual(await signIn(g.api, "alphalisted"), need);
 		assert.deepEqual([(await key()).set, (await key()).usedBy], [false, ["models: listed"]]);
+		// Sign-ins has it too, so its missing key can be pointed out, though the provider is not here.
+		assert.deepEqual(await provider(g.api, "listed"), missing);
+		assert.deepEqual(((await app.call<Obj>("logins.list")).providers as Obj[]).filter((p) => p.id === "listed"), [missing]);
+		await assert.rejects(g.api("POST /logins", { provider: "listed" }), (e: { code: string }) => e.code === "invalid_params");
 		// Nothing declares a provider by that name, so no key is said to be missing.
 		assert.deepEqual(await signIn(g.api, "alphalost"), { provider: "nowhere", name: "nowhere", reason: "provider not available", kind: "key" });
+		assert.equal(await provider(g.api, "nowhere"), undefined);
 
 		// Twice: from a start without the key, and again after the provider was withdrawn.
 		for (const round of [1, 2]) {
@@ -216,7 +222,7 @@ test("a bot on a catalog provider says it needs the key, before one is set and a
 			assert.deepEqual(await signIn(g.api, "alphalisted"), need, `round ${round}`);
 			const bot = ((await app.call<Obj>("bots.list")).items as Obj[]).find((b) => b.id === "alphalisted")!;
 			assert.deepEqual(bot.signIn, need);
-			assert.equal(await provider(g.api, "listed"), undefined);
+			assert.deepEqual(await provider(g.api, "listed"), missing, `round ${round}`);
 			assert.deepEqual([(await key()).set, (await key()).usedBy], [false, ["models: listed"]]);
 			await told(app, "listed", from);
 			await botsTold(app, from);
@@ -241,6 +247,7 @@ test("a model list on its way marks no bot, and one that does not come says the 
 		let from = app.events.length;
 		await g.api("PUT /keys/LISTED_KEY_T", { value: "sk-test-value-0000000000" });
 		assert.equal(await signIn(g.api, "alphalisted"), undefined);
+		assert.equal(await provider(g.api, "listed"), undefined);
 		await botsTold(app, from);
 
 		from = app.events.length;
@@ -248,6 +255,8 @@ test("a model list on its way marks no bot, and one that does not come says the 
 		await told(app, "listed", from);
 		await botsTold(app, from);
 		assert.deepEqual(await signIn(g.api, "alphalisted"), { provider: "listed", name: "Listed", reason: "provider not available", kind: "key" });
+		// Its key is set, so sign-ins asks for none.
+		assert.equal(await provider(g.api, "listed"), undefined);
 
 		// Another key is tried: nothing to say while its list is fetched, nor once it arrives.
 		from = app.events.length;

@@ -265,8 +265,9 @@ never set or was removed; set it under Keys, and show it as needing a key rather
 answers only: a network member never gets the field, and members' bots are not marked (ask that machine with
 `logins.list` and its `node`).
 
-A bot's provider may not be on the gateway at all, so `logins.list` does not have it (no `keyEnv`), and `name`
-is then the id unless the gateway knows better. `kind` is `key` for all of these:
+A bot's provider may not be on the gateway at all, and `name` is then the id unless the gateway knows better.
+`logins.list` does not have such a provider, except a fetched model list's while its key is unset (see
+Provider sign-ins). `kind` is `key` for all of these:
 
 - Its key is declared (a fetched model list such as Neuralwatt's, or `models.json`) and not set: `not signed
   in`. A provider whose model list is fetched with its key is gone while that key is not set. `keys.list` has
@@ -770,8 +771,9 @@ comes out: only whether it is set, where from, and its last characters.
   that gateway (a member's too, for a key set or sent there) already reflect it. `logins.changed` names each
   provider that reads the key or whose status changed, and `bots.changed` follows when a local bot's `signIn`
   appeared, went or changed. A provider whose model list is fetched with its key (Neuralwatt) appears when the
-  list has arrived, with its own `logins.changed`, and goes when the key is removed. A list that arrives or
-  fails to is also followed by `bots.changed` when a local bot is on that provider.
+  list has arrived, with its own `logins.changed`, and goes when the key is removed; `logins.list` keeps it, as
+  needing the key, while a local bot is on it (see Provider sign-ins). A list that arrives or fails to is also
+  followed by `bots.changed` when a local bot is on that provider.
 - With feature `keys.send`, a key can go to network members over the encrypted link. `keys.set`'s `alsoOn`
   sets the value here and then on those members; `keys.send` sends the value this gateway already has
   (`not_found` when it is not set, `invalid_params` for no machine named or for the gateway's own token,
@@ -870,7 +872,7 @@ cannot be reached; `not_found` for a name that is not in the network. A sign-in 
 same `node` to `logins.get`, `logins.answer` and `logins.cancel`.
 
 **Providers.** `logins.list` answers every provider that can be signed in to or takes a key, in no particular
-order:
+order, and one more kind that is not on the machine yet (below):
 
 ```json
 {"id": "xai", "name": "xAI", "oauth": {"label": "Sign in with SuperGrok or X Premium", "subscription": true},
@@ -896,6 +898,13 @@ order:
   `state: "failed"` and `message`.
 - `open` (absent otherwise): the id of a sign-in going on now, started here or from the panel, the command line
   or another device; a client may show it instead of starting one.
+
+A provider whose model list is fetched with its key (Neuralwatt) is not on the machine while that key is
+unset. It is listed all the same while one of that machine's own bots is set to one of its models, as
+`{id, name, oauth: null, apiKey: true, keyEnv, status: {kind: "none"}}`, so a client can point out the
+missing key. No such bot, no entry (a bot moved on or off it sends `bots.changed`, not `logins.changed`). With
+the key set it is listed once the model list has arrived, and not while the list is fetched or after it could
+not be.
 
 **A sign-in** (`login`) is:
 

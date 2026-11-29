@@ -195,6 +195,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	// Before any chat resumes, so one on a catalog model finds it.
 	const catalogs = new ProviderCatalogs({ models, db, modelsPath: config.pi.modelsPath, catalogs: options.catalogs, fetch: options.catalogFetch });
 	await catalogs.start();
+	/** The providers this machine's own bots are set to. */
+	const usedProviders = () => new Set(bots.list().filter((b) => !b.remote && !b.isPeer).map((b) => b.model.provider));
 	// The notifier is built further down; the callback runs only when a model call fails, long after.
 	let tellOwner: ((n: Notification) => Promise<void>) | undefined;
 	const logins = new Logins({
@@ -202,6 +204,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		db,
 		authPath: config.pi.authPath,
 		keySources: { modelsPath: config.pi.modelsPath, catalogs: catalogs.keys() },
+		usedProviders,
 		listPending: (provider) => catalogs.pending(provider),
 		onNeedsSignIn: (p) => {
 			const node = members.self().name;
@@ -209,12 +212,13 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		},
 		onChange: (provider) => hub.publishGlobal({ type: "logins.changed", provider }),
 		onNeedChange: (providers) => {
-			if (bots.list().some((b) => !b.remote && !b.isPeer && providers.includes(b.model.provider))) hub.publishGlobal({ type: "bots.changed" });
+			const used = usedProviders();
+			if (providers.some((p) => used.has(p))) hub.publishGlobal({ type: "bots.changed" });
 		},
 	});
 	catalogs.onNews((provider) => logins.providerListed(provider));
 	// Keys lists what a provider reads once it is set, and before that when one of this machine's bots waits for it.
-	const secrets = new Secrets(config, db, catalogs.keys(), () => logins.providerKeys(new Set(bots.list().filter((b) => !b.remote && !b.isPeer).map((b) => b.model.provider))));
+	const secrets = new Secrets(config, db, catalogs.keys(), () => logins.providerKeys());
 	await secrets.registerEnvironment();
 	secrets.watch((name) => logins.keyChanging(name));
 	secrets.onChange((name) => catalogs.keyChanged(name));

@@ -204,11 +204,13 @@ token; Gateway → Connect a client shows the addresses to enter in the nHermes 
 `nhermes secret rm NAME`. Values are never shown again; changes apply at once except the gateway token
 and Pushover keys, which need a restart; a model provider counts as set up, and its bots stop asking for a
 key, as soon as the key is set. Keys names the provider a provider's key belongs to, and lists an unset one
-when a bot is waiting for it. A variable set by the service's own environment (for example in
-the systemd unit) wins over the file and is read-only here. "Generate new token" shows a new gateway
-token once: enter it in the app and restart the gateway. A key can also be set on other machines in the network,
-on those that allow "Accept keys from other machines" (off by default, under Network). From the nHermes app a key
-can also be set on one member only, without saving it on this gateway.
+when a bot is waiting for it. So do the sign-in lists (`nhermes auth list`, the Logins tab, the app) for a
+provider such as Neuralwatt, which is otherwise not there until its key is set. A variable set by the
+service's own environment (for example in the systemd unit) wins over the file and is read-only here.
+"Generate new token" shows a new gateway token once: enter it in the app and restart the gateway. A key can
+also be set on other machines in the network, on those that allow "Accept keys from other machines" (off by
+default, under Network). From the nHermes app a key can also be set on one member only, without saving it on
+this gateway.
 
 ## Signing in to model providers
 

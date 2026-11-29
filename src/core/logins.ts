@@ -77,6 +77,8 @@ export type LoginsOptions = {
 	authPath?: string;
 	/** Where the names of providers' keys are declared. */
 	keySources?: KeyEnvSources;
+	/** The providers this machine's own bots are set to. */
+	usedProviders?: () => ReadonlySet<string>;
 	/** Whether a provider that is not here yet has its model list on the way. */
 	listPending?: (providerId: string) => boolean;
 	now?: () => number;
@@ -127,6 +129,7 @@ export class Logins {
 	private readonly db: AppDb;
 	private readonly authPath?: string;
 	private readonly keySources: KeyEnvSources;
+	private readonly usedProviders: () => ReadonlySet<string>;
 	private readonly listPending?: (providerId: string) => boolean;
 	private readonly now: () => number;
 	private readonly setTimer: (fn: () => void, ms: number) => unknown;
@@ -146,6 +149,7 @@ export class Logins {
 		this.db = o.db;
 		this.authPath = o.authPath;
 		this.keySources = o.keySources ?? {};
+		this.usedProviders = o.usedProviders ?? (() => new Set());
 		this.listPending = o.listPending;
 		this.now = o.now ?? (() => Date.now());
 		this.setTimer = o.setTimer ?? ((fn, ms) => {
@@ -295,9 +299,10 @@ export class Logins {
 		}
 	}
 
-	/** The key each provider here reads, where one can be told. `awaited`: a provider in `used` has no credential. */
-	async providerKeys(used: ReadonlySet<string>): Promise<ReadKey[]> {
+	/** The key each provider here reads, where one can be told. `awaited`: a bot uses the provider and it has no credential. */
+	async providerKeys(): Promise<ReadKey[]> {
 		await this.settled();
+		const used = this.usedProviders();
 		const keyEnv = keyEnvLookup(this.keySources);
 		const out: ReadKey[] = [];
 		for (const p of this.models.getProviders()) {
@@ -307,7 +312,10 @@ export class Logins {
 		return out;
 	}
 
-	/** Providers that can be signed in to (OAuth) or hold a key, with their status. Makes no network call. */
+	/**
+	 * Providers that can be signed in to (OAuth) or hold a key, with their status, and a catalog's that a bot
+	 * waits for the key of. Makes no network call.
+	 */
 	async list(): Promise<LoginProvider[]> {
 		await this.settled();
 		this.sweep();
@@ -325,6 +333,20 @@ export class Logins {
 			const open = this.openFor(p.id);
 			if (open) entry.open = open.session.id;
 			out.push(entry);
+		}
+		out.push(...this.awaitedCatalogProviders());
+		return out;
+	}
+
+	/** A catalog's provider is not here while its key is unset: one a bot is set to is listed all the same, so the key can be asked for. */
+	private awaitedCatalogProviders(): LoginProvider[] {
+		const used = this.usedProviders();
+		const declared = declaredProviders(this.keySources);
+		const out: LoginProvider[] = [];
+		for (const { provider: id } of this.keySources.catalogs ?? []) {
+			const d = declared.get(id);
+			if (!used.has(id) || this.models.getProvider(id) || !d?.keyEnv || process.env[d.keyEnv]) continue;
+			out.push({ id, name: d.name ?? id, oauth: null, apiKey: true, keyEnv: d.keyEnv, status: { kind: "none" } });
 		}
 		return out;
 	}
@@ -382,8 +404,10 @@ export class Logins {
 	start(provider: string, by: string): LoginSession {
 		this.sweep();
 		const p = this.models.getProviders().find((x) => x.id === provider);
-		if (!p) throw new LoginError(404, `unknown provider "${provider}"`);
-		if (!p.auth.oauth?.login) throw new LoginError(400, `${p.name} has no sign-in; set its key under Keys instead`);
+		// A catalog's provider takes only a key, also while it is not here.
+		const catalog = this.keySources.catalogs?.find((c) => c.provider === provider);
+		if (!p && !catalog) throw new LoginError(404, `unknown provider "${provider}"`);
+		if (!p?.auth.oauth?.login) throw new LoginError(400, `${p?.name ?? catalog?.providerName ?? provider} has no sign-in; set its key under Keys instead`);
 		if (this.openFor(provider)) throw new LoginError(409, `a login for ${p.name} is already open`);
 		if ([...this.entries.values()].filter((e) => this.isOpen(e)).length >= MAX_OPEN) throw new LoginError(429, "too many logins are open; finish or cancel one first");
 

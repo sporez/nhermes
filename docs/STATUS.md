@@ -185,7 +185,8 @@ member, through Pi's own login flows (`docs/LOGINS.md`):
     lists a set one and one a bot waits for, and no others (same test). A bot on a catalog provider asks for its
     key before one is set and again once it is removed; it says nothing while the list is on its way, and
     "provider not available" when the list fails or nothing knows the provider, with `logins.changed` and
-    `bots.changed` as it changes (same test). The "needs signing in" push to a
+    `bots.changed` as it changes (same test). `logins.list` has that provider, as needing its key, while the key
+    is unset and a local bot is on it, and not otherwise (same test). The "needs signing in" push to a
     fake Apple service, and a forwarded one naming the member as the machine (`test/notify/apns.test.ts`,
     `test/federation/notify.test.ts`).
 - In panel-dev: the Logins tab, with fake providers on this machine and on a member, walked headless in

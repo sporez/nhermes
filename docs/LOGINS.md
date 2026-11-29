@@ -231,7 +231,8 @@ L4 notes:
 The client API (`docs/API.md`, "Provider sign-ins") has `logins.*` operations over the same `core/logins.ts`
 sessions, owner only, with `node` forwarded over the member link under the same switch (decisions 1 to 4 and
 10 hold). It adds the `signIn` mark on `bots.list` and `bots.get` (its `kind` says whether a sign-in or only a
-key fixes it), each provider's `keyEnv` in `logins.list` (the key to set for it, `src/models/key-env.ts`), a
+key fixes it), each provider's `keyEnv` in `logins.list` (the key to set for it, `src/models/key-env.ts`; a
+fetched model list's provider that a bot waits for is listed although its unset key keeps it off the machine), a
 `logins.changed` event (also sent when a provider's key is set or removed: Pi answers a status from its last
 availability pass, so `Logins.keyChanging` runs it again), and a push of
 kind `signin` naming the provider and the machine; a member without a push transport forwards it, and the
