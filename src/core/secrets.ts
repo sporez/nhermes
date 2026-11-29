@@ -65,6 +65,7 @@ export class Secrets {
 	private readonly db: AppDb;
 	private readonly providerKeys: ProviderKey[];
 	private readonly listeners: ((name: string) => void)[] = [];
+	private readonly watchers: ((name: string) => () => void)[] = [];
 
 	constructor(config: Config, db: AppDb, providerKeys: ProviderKey[] = []) {
 		this.config = config;
@@ -77,13 +78,30 @@ export class Secrets {
 		this.listeners.push(listener);
 	}
 
+	/** Called with the name just before a key is set or removed, to read what depends on it as it was; what it returns is called once the change is applied. */
+	watch(watcher: (name: string) => () => void): void {
+		this.watchers.push(watcher);
+	}
+
 	private changed(name: string): void {
-		for (const l of this.listeners) {
-			try {
-				l(name);
-			} catch (error) {
-				log.warn("secret change listener failed", { name, error: error instanceof Error ? error.message : String(error) });
-			}
+		for (const l of this.listeners) this.safely(name, () => l(name));
+	}
+
+	/** Runs the watchers ahead of a change; returns what to call after it. */
+	private changing(name: string): () => void {
+		const after = this.watchers.map((w) => this.safely(name, () => w(name)));
+		return () => {
+			for (const done of after) if (done) this.safely(name, done);
+			this.changed(name);
+		};
+	}
+
+	private safely<T>(name: string, fn: () => T): T | undefined {
+		try {
+			return fn();
+		} catch (error) {
+			log.warn("secret change listener failed", { name, error: error instanceof Error ? error.message : String(error) });
+			return undefined;
 		}
 	}
 
@@ -181,6 +199,7 @@ export class Secrets {
 			while (lines.length > 0 && lines.at(-1)!.raw === "") lines.pop();
 			lines.push({ raw: line, name }, { raw: "" });
 		}
+		const done = this.changing(name);
 		this.write(lines);
 		process.env[name] = value;
 		setHere.add(name);
@@ -188,7 +207,7 @@ export class Secrets {
 		registerSecret(value);
 		this.touch(name);
 		log.info("secret set", { name });
-		this.changed(name);
+		done();
 		return { restartNeeded: info?.restartOnly ?? false };
 	}
 
@@ -197,11 +216,12 @@ export class Secrets {
 		const info = this.list().find((s) => s.name === name);
 		if (!info || info.source === "unset") throw new SecretError(404, `${name} is not set`);
 		if (info.source === "environment") throw new SecretError(409, `${name} is set by the service's environment, not secrets.env`);
+		const done = this.changing(name);
 		this.write(this.read().filter((l) => l.name !== name));
 		delete process.env[name];
 		this.touch(name);
 		log.info("secret removed", { name });
-		this.changed(name);
+		done();
 		return { restartNeeded: info.restartOnly };
 	}
 

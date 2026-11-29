@@ -55,6 +55,7 @@ export class ProviderCatalogs {
 	private readonly errors = new Map<string, string>();
 	private readonly inFlight = new Map<string, Promise<void>>();
 	private timer: ReturnType<typeof setInterval> | undefined;
+	private listed: ((id: string) => void) | undefined;
 
 	constructor(o: { models: unknown; db: AppDb; modelsPath: string; catalogs?: ProviderCatalog[]; fetch?: typeof fetch }) {
 		this.registry = isProviderRegistry(o.models) ? o.models : undefined;
@@ -62,6 +63,11 @@ export class ProviderCatalogs {
 		this.modelsPath = o.modelsPath;
 		this.catalogs = o.catalogs ?? CATALOGS;
 		this.fetchFn = o.fetch ?? fetch;
+	}
+
+	/** Called when a provider appears, which for a newly set key is only once its list has arrived. */
+	onListed(listener: (id: string) => void): void {
+		this.listed = listener;
 	}
 
 	/** Keys the catalogs read, for the Keys tab. */
@@ -167,7 +173,9 @@ export class ProviderCatalogs {
 	private register(c: ProviderCatalog, models: ProviderModelConfig[]): void {
 		try {
 			this.registry!.registerProvider(c.id, { ...c.provider, name: c.name, apiKey: `$${c.keyEnv}`, models });
+			const added = !this.registered.has(c.id);
 			this.registered.add(c.id);
+			if (added) this.listed?.(c.id);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			this.errors.set(c.id, message);

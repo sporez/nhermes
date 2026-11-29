@@ -610,7 +610,7 @@ Every owner socket also gets, without subscribing:
 | `approval.resolved` | `{id, sessionId, choice, reason}`: `reason` is `answered` (on any device), `timeout` or `cancelled` (interrupt); a question's `choice` is `answer` or `dismiss` |
 | `jobs.changed` | `{}` |
 | `bots.changed` | `{}`: bots' settings changed, or a member machine's list of bots did; list them again |
-| `logins.changed` | `{provider}`: a provider's sign-in on this gateway changed (signed in or out, a sign-in or renewal failed, or it works again); list sign-ins and bots again (their `signIn`). Not sent for a member's sign-ins, or when a key changes (feature `logins`) |
+| `logins.changed` | `{provider}`: a provider on this gateway changed: signed in or out, a sign-in or renewal failed, it works again, a key it reads was set, replaced or removed, or its models appeared with a new key; list sign-ins and bots again (their `signIn`). Not sent for a member's sign-ins or keys (feature `logins`) |
 | `room.updated` | `{room}`: a group chat was created or disbanded |
 | `room.event` | `{roomId, event}`: a group chat filed an event in its log |
 
@@ -744,6 +744,11 @@ comes out: only whether it is set, where from, and its last characters.
   environment: `keys.set` and `keys.delete` answer `conflict`; change it there) or `unset`.
 - `hint`: the last four characters (`…7890`), `(short value)` for a value of 8 characters or fewer, `null`
   when not set. `keys.hint` answers the same for one key (`not_found` when it is not set).
+- A provider counts a key as soon as `keys.set` or `keys.delete` answers: `logins.list` and bots' `signIn` on
+  that gateway (a member's too, for a key set or sent there) already reflect it. `logins.changed` names each
+  provider that reads the key or whose status changed, and `bots.changed` follows when a local bot's `signIn`
+  appeared, went or changed. A provider whose model list is fetched with its key (Neuralwatt) appears when the
+  list has arrived, with its own `logins.changed`.
 - With feature `keys.send`, a key can go to network members over the encrypted link. `keys.set`'s `alsoOn`
   sets the value here and then on those members; `keys.send` sends the value this gateway already has
   (`not_found` when it is not set, `invalid_params` for no machine named or for the gateway's own token,

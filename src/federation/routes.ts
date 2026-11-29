@@ -68,7 +68,7 @@ export function federationRoutes(core: Core): Router {
 		return { ok: true };
 	});
 	// Another member sets a key here (only when this gateway's owner allowed it).
-	r.on("POST", "/federation/secrets", (q) => {
+	r.on("POST", "/federation/secrets", async (q) => {
 		const from = member(q);
 		const b = obj(q.body);
 		if (!m.acceptsSecrets()) throw new HttpError(403, `${m.self().name} does not accept keys from other machines; turn on accepting keys from other machines in its Network settings`);
@@ -77,6 +77,7 @@ export function federationRoutes(core: Core): Router {
 		try {
 			const r = core.secrets.set(name, String(b.value ?? ""));
 			log.info("key set by a member", { name, by: from.name });
+			await core.logins.settled();
 			return r;
 		} catch (error) {
 			if (error instanceof SecretError) throw new HttpError(error.status, error.message);

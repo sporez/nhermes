@@ -63,6 +63,7 @@ export class LoginError extends Error {
 type StatusSource = {
 	isUsingOAuth?(providerId: string): boolean;
 	getProviderAuthStatus?(providerId: string): { configured: boolean; source?: string; label?: string };
+	hasConfiguredAuth?(providerId: string): boolean;
 };
 
 export type LoginsOptions = {
@@ -82,8 +83,10 @@ export type LoginsOptions = {
 	keepMs?: number;
 	/** Called once per failure episode when a provider's sign-in can no longer be refreshed. */
 	onNeedsSignIn?: (provider: { id: string; name: string }) => void;
-	/** Called when a provider's sign-in changes here: signed in or out, a sign-in or renewal failed, or it works again. */
+	/** Called when a provider's sign-in changes here: signed in or out, a sign-in or renewal failed, it works again, or its key changed. */
 	onChange?: (providerId: string) => void;
+	/** Called after a key change with the providers that now need something else to be usable, or nothing more. */
+	onNeedChange?: (providerIds: string[]) => void;
 };
 
 /**
@@ -125,6 +128,9 @@ export class Logins {
 	private readonly keepMs: number;
 	private readonly onNeedsSignIn?: (provider: { id: string; name: string }) => void;
 	private readonly onChange?: (providerId: string) => void;
+	private readonly onNeedChange?: (providerIds: string[]) => void;
+	/** Done once the statuses reflect every key change so far. */
+	private rechecked: Promise<void> = Promise.resolve();
 	private readonly entries = new Map<string, Entry>();
 	private readonly lastErrors = new Map<string, string>();
 
@@ -144,6 +150,7 @@ export class Logins {
 		this.keepMs = o.keepMs ?? DEFAULT_KEEP_MS;
 		this.onNeedsSignIn = o.onNeedsSignIn;
 		this.onChange = o.onChange;
+		this.onNeedChange = o.onNeedChange;
 	}
 
 	/** What a finished model call says about its provider's sign-in: a refresh failure is recorded, a success clears it. */
@@ -185,7 +192,8 @@ export class Logins {
 		this.db.run("DELETE FROM settings WHERE key = ?", NOTIFIED_KEY + providerId);
 	}
 
-	private changed(providerId: string): void {
+	/** Announces a provider: its sign-in, key or presence here changed. */
+	changed(providerId: string): void {
 		try {
 			this.onChange?.(providerId);
 		} catch (error) {
@@ -203,8 +211,58 @@ export class Logins {
 		return undefined;
 	}
 
+	/**
+	 * Call just before a key changes, and what it returns once it has. Pi answers a status from its last
+	 * availability pass, so that pass is run again; the providers that read the key, and any whose status
+	 * differs, are announced.
+	 */
+	keyChanging(name: string): () => void {
+		const before = this.states();
+		return () => {
+			this.rechecked = this.rechecked
+				.then(() => this.recheck(name, before))
+				.catch((error: unknown) => log.warn("providers not checked again after a key change", { name, error: String(error).slice(0, 200) }));
+		};
+	}
+
+	/** Resolves once `list` and `signInNeeded` answer for every key change made so far. */
+	settled(): Promise<void> {
+		return this.rechecked;
+	}
+
+	private states(): Map<string, { status: string; need: string }> {
+		return new Map(this.models.getProviders().map((p) => [p.id, { status: JSON.stringify(this.status(p.id)), need: JSON.stringify(this.signInNeeded(p.id) ?? null) }]));
+	}
+
+	private async recheck(name: string, before: ReturnType<Logins["states"]>): Promise<void> {
+		await this.checkAvailability();
+		const after = this.states();
+		const keyEnv = keyEnvLookup(this.keySources);
+		const needs: string[] = [];
+		for (const id of new Set([...before.keys(), ...after.keys()])) {
+			const p = this.models.getProvider(id);
+			if (before.get(id)?.status !== after.get(id)?.status || (p && (await keyEnv(p)) === name)) this.changed(id);
+			if (before.get(id)?.need !== after.get(id)?.need) needs.push(id);
+		}
+		if (needs.length > 0) this.onNeedChange?.(needs);
+	}
+
+	/**
+	 * Pi's availability pass over every provider (no network, no key command run, no token renewed). A pass
+	 * that a later one overtakes keeps nothing and ends first, so it is run again until Pi's answers are current.
+	 */
+	private async checkAvailability(): Promise<void> {
+		const src = this.models as unknown as StatusSource;
+		for (let attempt = 0; attempt < 3; attempt++) {
+			await this.models.getAvailable();
+			const current = await Promise.all(this.models.getProviders().map(async (p) => !src.hasConfiguredAuth || ((await this.models.checkAuth(p.id)) !== undefined) === src.hasConfiguredAuth(p.id)));
+			if (current.every(Boolean)) return;
+		}
+	}
+
 	/** Providers that can be signed in to (OAuth) or hold a key, with their status. Makes no network call. */
 	async list(): Promise<LoginProvider[]> {
+		await this.settled();
 		this.sweep();
 		const out: LoginProvider[] = [];
 		const keyEnv = keyEnvLookup(this.keySources);

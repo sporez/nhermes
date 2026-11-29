@@ -319,11 +319,16 @@ export class Panel {
 			const alsoOn = names(b.alsoOn);
 			if (alsoOn.length > 0 && name === c.config.tokenEnv) throw new HttpError(400, "each machine keeps its own gateway token");
 			const result = c.secrets.set(name, value);
+			await c.logins.settled();
 			return { ...result, members: await sendKey(c, name, value, alsoOn) };
 		});
 		// Sends a key this machine already has; the value is read here and never reaches the browser.
 		r.on("POST", "/panel/api/secrets/:name/send", async (q) => ({ members: await sendSavedKey(c, q.params.name!, names(obj(q.body).to)) }));
-		r.on("DELETE", "/panel/api/secrets/:name", (q) => c.secrets.remove(q.params.name!));
+		r.on("DELETE", "/panel/api/secrets/:name", async (q) => {
+			const result = c.secrets.remove(q.params.name!);
+			await c.logins.settled();
+			return result;
+		});
 		r.on("POST", "/panel/api/secrets/:name/hint", (q) => ({ hint: c.secrets.hint(q.params.name!) }));
 		r.on("POST", "/panel/api/token/new", () => c.secrets.newToken());
 		r.on("PATCH", "/panel/api/network/settings", (q) => {

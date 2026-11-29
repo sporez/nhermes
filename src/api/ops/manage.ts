@@ -269,6 +269,8 @@ export const manageOps: Op[] = [
 				return { node, ...(await setKeyOn(cx.core, node, name, value)) };
 			}
 			const { restartNeeded } = cx.core.secrets.set(name, value);
+			// Asked next, sign-ins and bots already count the key.
+			await cx.core.logins.settled();
 			const key = keyOf(cx, name);
 			return { key, restartNeeded, members: await sendKey(cx.core, name, value, alsoOn) };
 		}),
@@ -286,9 +288,10 @@ export const manageOps: Op[] = [
 	{
 		name: "keys.delete",
 		http: "DELETE /keys/:name",
-		handle: owner((p, cx) => {
+		handle: owner(async (p, cx) => {
 			const name = keyName(cx, p);
 			const { restartNeeded } = cx.core.secrets.remove(name);
+			await cx.core.logins.settled();
 			return { key: keyOf(cx, name), restartNeeded };
 		}),
 	},

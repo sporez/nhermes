@@ -207,9 +207,14 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			void tellOwner?.({ title: `${p.name} needs signing in`, message: `${p.name} on ${node} needs signing in again. Sign in from the app, or the panel's Logins tab.`, signIn: { provider: p.id, node } }).catch(() => {});
 		},
 		onChange: (provider) => hub.publishGlobal({ type: "logins.changed", provider }),
+		onNeedChange: (providers) => {
+			if (bots.list().some((b) => !b.remote && !b.isPeer && providers.includes(b.model.provider))) hub.publishGlobal({ type: "bots.changed" });
+		},
 	});
+	catalogs.onListed((provider) => logins.changed(provider));
 	const secrets = new Secrets(config, db, catalogs.keys());
 	secrets.registerEnvironment();
+	secrets.watch((name) => logins.keyChanging(name));
 	secrets.onChange((name) => catalogs.keyChanged(name));
 	const hosts = new HostEnvs(config.dataDir, options.connectHost);
 	const spaces = new Spaces({ ...options.spaces, config: config.spaces, dataDir: config.dataDir });

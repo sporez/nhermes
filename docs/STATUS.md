@@ -178,7 +178,10 @@ member, through Pi's own login flows (`docs/LOGINS.md`):
     A member can call none of it and sees no mark (`test/api/logins.test.ts`). The key each provider names
     (`keyEnv`): Pi's own providers, `models.json` references, a catalog's, and none for a key written out or from
     a command, which is not run (`test/models/key-env.test.ts`, real Pi model runtime; a member's through the API
-    test). The "needs signing in" push to a
+    test). A key set, replaced or removed (here, in `models.json`'s terms, or by a member) shows in `logins.list`
+    and bots' `signIn` as soon as the call answers, with `logins.changed` and `bots.changed`, also when another
+    availability pass overtakes it; a catalog provider is announced when its list arrives
+    (`test/api/key-signin.test.ts`, real Pi model runtime). The "needs signing in" push to a
     fake Apple service, and a forwarded one naming the member as the machine (`test/notify/apns.test.ts`,
     `test/federation/notify.test.ts`).
 - In panel-dev: the Logins tab, with fake providers on this machine and on a member, walked headless in
