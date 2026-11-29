@@ -189,7 +189,7 @@ other machines cannot change settings. Before each bot-made edit the previous fi
 
 Every gateway serves a control panel at `http://<machine>:<port>/panel/` (the root URL redirects there):
 bots with their settings, skills and system prompt (and other machines' bots under Remote bots, where
-those machines allow it in their Network tab), the network (invite, join, remove), sessions, memory, keys,
+those machines allow it in their Network settings), the network (invite, join, remove), sessions, memory, keys,
 pending approvals and the Jev review log, scheduled jobs, gateway settings and software updates. It is
 open to anyone on the LAN until you set a password with `nhermes panel password` (or on its Gateway
 screen); `nhermes panel password --clear` removes it. Set `panel: { enabled: false }` to turn it off, or
@@ -227,7 +227,7 @@ sign-in (and, apart from those, the ones whose provider only needs a key), and o
 - Add `--machine <member>` to any `auth` command to sign in another machine of the network. This gateway
   forwards the calls over the encrypted link (`/admin/remote/<member>/logins`); the code, link and prompts
   appear in your terminal, and the login is saved on that member. It works only when that member has
-  "Let other machines sign this machine in to model providers" on (Network tab, off by default; separate
+  "Let other machines sign this machine in to model providers" on (in its Network settings, off by default; separate
   from the keys and bot-edit switches). Otherwise it answers with that message.
 
 The login is made by the running gateway and stored in `pi.authPath` on that machine (default
@@ -395,7 +395,7 @@ Every machine runs the same gateway; together they form one network of equals (`
   encrypted: a machine on a version without the encrypted port must be updated before it can join, and
   a member the panel marks "No encrypted link" must be removed and joined again.
 - A gateway that moves (another port or IP) tells the other members by itself on its next tick.
-- "Let other machines manage this machine" (Network tab, off by default; `federation.acceptBotEdits`) lets
+- "Let other machines manage this machine" (in Network settings, off by default; `federation.acceptBotEdits`) lets
   the other members' panels, and the app connected to them: create, edit and remove this machine's bots,
   private ones included (`docs/REMOTE-BOT-EDITS.md`); turn their skills on and off; read every bot's system
   prompt; add, edit, remove and test its MCP servers (key values stay here, see `docs/MCP.md`); change its
@@ -403,7 +403,7 @@ Every machine runs the same gateway; together they form one network of equals (`
   the owner's chat relayed from a member, let a bot's `self_*` tools ask as in a local chat. The panel lists
   exactly these under the switch. Hosts, workspaces, SOUL files, key names, the address and port stay
   editable only here, and the built-in ground rules come with the software.
-- "Let other machines sign this machine in to model providers" (Network tab, off by default) lets the other
+- "Let other machines sign this machine in to model providers" (in Network settings, off by default) lets the other
   members' panels, the apps connected to them and `nhermes auth --machine` start, answer and cancel provider
   sign-ins here, and sign this machine out (`docs/LOGINS.md`). The sign-in is saved on this machine; no token is sent to them.
 

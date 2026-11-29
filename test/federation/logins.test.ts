@@ -89,7 +89,7 @@ test("a member's machine is signed in from another panel once that machine allow
 		for (const [method, path] of [["GET", "/remote/beta/logins"], ["POST", "/remote/beta/logins"], ["DELETE", "/remote/beta/logins/providers/xai"]] as const) {
 			const refused = await panel(a, method, path, { provider: "xai" });
 			assert.equal(refused.status, 403, path);
-			assert.match(refused.json.detail!, /^beta doesn't let other machines sign it in; turn on "Let other machines sign this machine in to model providers" in its Network tab$/);
+			assert.match(refused.json.detail!, /^beta doesn't let other machines sign it in; turn on "Let other machines sign this machine in to model providers" in its Network settings$/);
 		}
 		assert.deepEqual(b.saved, [], "nothing started on beta");
 

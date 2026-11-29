@@ -47,7 +47,7 @@ export function manageRoutes(core: Core): Router {
 	const r = new Router();
 	const allowed = (q: Req): MemberRow => {
 		if (!q.member) throw new HttpError(401, "Unauthorized");
-		if (!core.members.acceptsBotEdits()) throw new HttpError(403, `${core.members.self().name} doesn't let other machines manage it; turn on "Let other machines manage this machine" in its panel (Network)`);
+		if (!core.members.acceptsBotEdits()) throw new HttpError(403, `${core.members.self().name} doesn't let other machines manage it; turn on "Let other machines manage this machine" in its Network settings`);
 		return q.member;
 	};
 	const bot = (name: string): Bot => {
