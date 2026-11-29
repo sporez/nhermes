@@ -22,6 +22,8 @@ export type LoginProvider = {
 	/** Id of the open login session for this provider, if any. */
 	open?: string;
 };
+/** A provider this machine cannot use yet. `kind`: "oauth" when it has a sign-in, "key" when it only takes a key. */
+export type SignInNeed = { provider: string; name: string; reason: string; kind: "oauth" | "key" };
 export type LoginPrompt = {
 	type: "text" | "secret" | "select" | "manual_code";
 	message: string;
@@ -185,12 +187,12 @@ export class Logins {
 	}
 
 	/** Whether a provider that can be signed in to has no working sign-in (no credential, no key, or a failed refresh). No network. */
-	signInNeeded(providerId: string): { provider: string; name: string; reason: string } | undefined {
+	signInNeeded(providerId: string): SignInNeed | undefined {
 		const p = this.models.getProviders().find((x) => x.id === providerId);
 		if (!p || (!p.auth.oauth?.login && p.auth.apiKey === undefined)) return undefined;
-		const err = this.lastErrors.get(providerId);
-		if (err) return { provider: providerId, name: p.name, reason: "needs signing in again" };
-		if (this.status(providerId).kind === "none") return { provider: providerId, name: p.name, reason: "not signed in" };
+		const need = { provider: providerId, name: p.name, kind: p.auth.oauth?.login ? ("oauth" as const) : ("key" as const) };
+		if (this.lastErrors.has(providerId)) return { ...need, reason: "needs signing in again" };
+		if (this.status(providerId).kind === "none") return { ...need, reason: "not signed in" };
 		return undefined;
 	}
 

@@ -257,11 +257,12 @@ description that starts with `from <machine>:`. Uploads into such a chat are kep
 `off`, `minimal`, `low`, `medium`, `high`, `xhigh`. `avatar` is reserved.
 
 With feature `logins`, a local bot whose model's provider needs signing in also has
-`signIn: {provider, name, reason}` (absent otherwise): `provider` and `name` are the provider's id and name,
-`reason` is `needs signing in again` (a renewal or a sign-in failed) or `not signed in` (no sign-in and no
-key). A provider that only takes a key (`oauth: null` in `logins.list`) is fixed under Keys. The owner's
-answers only: a network member never gets the field, and members' bots are not marked (ask that machine with
-`logins.list` and its `node`).
+`signIn: {provider, name, reason, kind}` (absent otherwise): `provider` and `name` are the provider's id and
+name, `reason` is `needs signing in again` (a renewal or a sign-in failed) or `not signed in` (no sign-in and no
+key). `kind` says what fixes it: `oauth` (the provider has a sign-in: `logins.start`) or `key` (it only takes a
+key, `oauth: null` in `logins.list`: nothing expires, its key was never set or was removed; set it under Keys,
+and show it as needing a key rather than a sign-in). The owner's answers only: a network member never gets the
+field, and members' bots are not marked (ask that machine with `logins.list` and its `node`).
 
 ## Sessions
 

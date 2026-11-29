@@ -13,7 +13,8 @@
 // typed reply taken as a question's answer. Provider sign-ins, from a third gateway with fake providers:
 // `logins.json` (signed in with an expiry, a key, not signed in, a last failure and one open sign-in),
 // `login-device.json`, `login-prompt.json` (a choice), `login-paste.json` (a link and a pasted address),
-// `login-done.json`, `event-logins-changed.json`, and `bot-signin.json` (a bot whose provider needs signing in).
+// `login-done.json`, `event-logins-changed.json`, `bot-signin.json` (a bot whose provider needs signing in) and
+// `bot-needs-key.json` (one whose provider only takes a key).
 // Memory: `memory-spaces.json`, `memory.json` (a bot's items, pinned first), `memory-search.json`,
 // `memory-item.json` (one added), `memory-shared.json` (a shared space's) and `memory-delete.json`.
 // Network, from alpha with beta: `network.json`, `network-update.json` (a switch turned on),
@@ -161,7 +162,11 @@ const a = await gateway("alpha", [
 ]);
 const b = await gateway("beta", [{ name: "nasbot", displayName: "Nasbot", default: true, description: "Runs on the NAS" }]);
 // Its own gateway, so the bot that needs a sign-in appears only in the sign-in fixtures.
-const c = await gateway("gamma", [{ name: "main", displayName: "Main", default: true }, { name: "coder", displayName: "Coder", description: "Writes code", model: "dev/dev-1" }]);
+const c = await gateway("gamma", [
+	{ name: "main", displayName: "Main", default: true },
+	{ name: "coder", displayName: "Coder", description: "Writes code", model: "dev/dev-1" },
+	{ name: "writer", displayName: "Writer", description: "Writes prose", model: "keyonly/k-1" },
+]);
 try {
 	const { code } = a.core.members.invite();
 	await b.core.members.join(code);
@@ -376,6 +381,7 @@ try {
 	c.core.logins.modelOutcome({ provider: "ask", stopReason: "error", errorMessage: "OAuth refresh failed for ask" });
 	save("event-logins-changed.json", await owner.waitEvent("logins.changed"));
 	save("bot-signin.json", await c.api("GET /bots/coder"));
+	save("bot-needs-key.json", await c.api("GET /bots/writer"));
 	const device = await c.api<{ login: { id: string } }>("POST /logins", { provider: "dev" });
 	save("login-device.json", await c.api(`GET /logins/${device.login.id}`));
 	save("logins.json", await c.api("GET /logins"));

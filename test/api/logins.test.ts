@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { BotConfig } from "../../src/config.ts";
 import { ApiClient } from "../../src/remote/api-client.ts";
 import { startServer } from "../../src/server.ts";
 import { fauxModels, tempDir, testConfig, testCore } from "../helpers.ts";
@@ -13,18 +14,18 @@ import { fakeLogins } from "./fake-logins.ts";
 
 type Obj = Record<string, any>;
 
-async function gateway(dir: string, name: string, spare: string[] = []) {
+async function gateway(dir: string, name: string, spare: string[] = [], extra: BotConfig[] = []) {
 	const d = join(dir, name);
 	const fake = fakeLogins(fauxModels().models, spare);
-	const config = testConfig(d, [{ name: `${name}main`, default: true }, { name: `${name}ops`, model: "dev/dev-1" }], { node: { name } });
+	const config = testConfig(d, [{ name: `${name}main`, default: true }, { name: `${name}ops`, model: "dev/dev-1" }, ...extra], { node: { name } });
 	const core = await testCore(d, { models: fake.models, config });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0 });
 	return { core, config, server, fake, port: server.port, api: http(server.port) };
 }
 
-async function alone(spare: string[] = []) {
+async function alone(spare: string[] = [], extra: BotConfig[] = []) {
 	const t = await tempDir();
-	const g = await gateway(t.dir, "alpha", spare);
+	const g = await gateway(t.dir, "alpha", spare, extra);
 	return {
 		...g,
 		close: async () => {
@@ -54,7 +55,7 @@ test("the app lists providers, signs one in with a device code, and signs it out
 		assert.deepEqual((await provider(g.api, "paste")).status, { kind: "oauth", expires });
 		assert.deepEqual((await provider(g.api, "ask")).status, { kind: "oauth" }, "a sign-in that never runs out has no time");
 		assert.deepEqual((await provider(g.api, "keyonly")).oauth, null);
-		assert.deepEqual(await signInOf(g.api, "alphaops"), { provider: "dev", name: "Device Co", reason: "not signed in" });
+		assert.deepEqual(await signInOf(g.api, "alphaops"), { provider: "dev", name: "Device Co", reason: "not signed in", kind: "oauth" });
 		assert.equal(await signInOf(g.api, "alphamain"), undefined);
 		const bots = ((await app.call<Obj>("bots.list")).items as Obj[]).map((b) => [b.id, b.signIn?.provider]);
 		assert.deepEqual(bots, [["alphamain", undefined], ["alphaops", "dev"]]);
@@ -94,6 +95,21 @@ test("the app lists providers, signs one in with a device code, and signs it out
 		await changed(app, 4);
 		assert.equal((await provider(g.api, "dev")).status.kind, "none");
 		assert.equal((await signInOf(g.api, "alphaops"))!.reason, "not signed in");
+	} finally {
+		await app.close();
+		await g.close();
+	}
+});
+
+test("a bot on a provider that only takes a key says it needs a key, not a sign-in", async () => {
+	const g = await alone([], [{ name: "alphawriter", model: "keyonly/k-1" }]);
+	const app = await ApiSocketClient.connect(g.port);
+	try {
+		const need = { provider: "keyonly", name: "Key Co", reason: "not signed in", kind: "key" };
+		assert.deepEqual(await signInOf(g.api, "alphawriter"), need);
+		const listed = ((await app.call<Obj>("bots.list")).items as Obj[]).find((b) => b.id === "alphawriter")!;
+		assert.deepEqual(listed.signIn, need);
+		assert.equal((await signInOf(g.api, "alphaops"))!.kind, "oauth");
 	} finally {
 		await app.close();
 		await g.close();

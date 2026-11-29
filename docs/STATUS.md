@@ -172,7 +172,8 @@ member, through Pi's own login flows (`docs/LOGINS.md`):
     sign-in. A working call after a restart ends the episode, so the next expiry is told again, and a failed
     sign-in attempt marks nothing (`test/core/signin-failure.test.ts`).
   - Sign-ins on the client API, with fake providers: list, start, answer, cancel and sign out, their error
-    codes, `logins.changed`, the `signIn` mark on bots, and a member's machine through its switch and offline.
+    codes, `logins.changed`, the `signIn` mark on bots and its `kind` (a sign-in, or only a key), and a member's
+    machine through its switch and offline.
     A member can call none of it and sees no mark (`test/api/logins.test.ts`). The "needs signing in" push to a
     fake Apple service, and a forwarded one naming the member as the machine (`test/notify/apns.test.ts`,
     `test/federation/notify.test.ts`).

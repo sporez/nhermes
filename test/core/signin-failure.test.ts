@@ -135,7 +135,7 @@ test("a model call that fails to refresh notifies once, names the machine, and m
 	const notifier = new Recorder();
 	const core = await testCore(dir, { models, notifier, config: testConfig(dir) });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0, extraRouters: [adminRoutes(core)] });
-	const state = async () => ((await (await fetch(`http://127.0.0.1:${server.port}/panel/api/state`)).json()) as { bots: { name: string; signIn?: { provider: string; name: string; reason: string } }[] }).bots;
+	const state = async () => ((await (await fetch(`http://127.0.0.1:${server.port}/panel/api/state`)).json()) as { bots: { name: string; signIn?: { provider: string; name: string; reason: string; kind: string } }[] }).bots;
 	try {
 		assert.deepEqual((await state()).map((b) => b.signIn), [undefined, undefined], "a working sign-in marks nothing");
 
@@ -150,7 +150,8 @@ test("a model call that fails to refresh notifies once, names the machine, and m
 		assert.equal(notifier.sent[0]!.message, `Faux on ${core.members.self().name} needs signing in again. Sign in from the app, or the panel's Logins tab.`);
 		assert.deepEqual(notifier.sent[0]!.signIn, { provider: "faux", node: core.members.self().name });
 		const marked = await state();
-		assert.deepEqual(marked.map((b) => b.signIn), [{ provider: "faux", name: "Faux", reason: "needs signing in again" }, { provider: "faux", name: "Faux", reason: "needs signing in again" }]);
+		const need = { provider: "faux", name: "Faux", reason: "needs signing in again", kind: "oauth" };
+		assert.deepEqual(marked.map((b) => b.signIn), [need, need]);
 
 		// An ordinary error on the same provider changes nothing; a working call clears the mark.
 		faux.setResponses([fauxAssistantMessage([fauxText("fine")])]);

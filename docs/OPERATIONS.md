@@ -212,7 +212,8 @@ For providers that use a subscription or account login (xAI/Grok, ChatGPT, OpenA
 Kimi, Anthropic and others), sign in without the `pi` CLI: from the panel's Logins tab, from the nHermes app
 (Sign-ins in its settings), or from the command line. The app uses the client API (`docs/API.md`, "Provider
 sign-ins"), signs in this gateway or a member (under the same switch as below), marks the bots that need a
-sign-in, and opens the right sign-in when its "needs signing in" notification is tapped.
+sign-in (and, apart from those, the ones whose provider only needs a key), and opens the right sign-in when its
+"needs signing in" notification is tapped.
 
 - `nhermes auth list` shows the providers, whether each is signed in, set by a key, or neither, and the
   last sign-in failure if there was one.
