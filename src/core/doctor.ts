@@ -46,7 +46,7 @@ export async function runDoctor(c: Core, probe: SpacesProbe = defaultProbe(c.con
 		else add("ok", `${b.name}: model ${ref}`);
 	}
 
-	const missing = c.secrets.list().filter((s) => !s.set && s.usedBy.length > 0);
+	const missing = (await c.secrets.list()).filter((s) => !s.set && s.usedBy.length > 0);
 	for (const s of missing) add("warn", `${s.name} is not set (used by ${s.usedBy.join(", ")})`);
 	if (c.config.apns) {
 		const devices = c.devices.list();

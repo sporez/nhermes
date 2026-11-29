@@ -60,17 +60,22 @@ function encode(value: string): string {
 /** A key a provider catalog reads (src/models/catalogs.ts). */
 export type ProviderKey = { name: string; provider: string; providerName: string };
 
+/** A key a provider here reads (src/core/logins.ts). `awaited`: a bot uses the provider and it has no credential. */
+export type ReadKey = ProviderKey & { awaited: boolean };
+
 export class Secrets {
 	private readonly config: Config;
 	private readonly db: AppDb;
 	private readonly providerKeys: ProviderKey[];
+	private readonly keysRead: () => Promise<ReadKey[]>;
 	private readonly listeners: ((name: string) => void)[] = [];
 	private readonly watchers: ((name: string) => () => void)[] = [];
 
-	constructor(config: Config, db: AppDb, providerKeys: ProviderKey[] = []) {
+	constructor(config: Config, db: AppDb, providerKeys: ProviderKey[] = [], keysRead: () => Promise<ReadKey[]> = async () => []) {
 		this.config = config;
 		this.db = db;
 		this.providerKeys = providerKeys;
+		this.keysRead = keysRead;
 	}
 
 	/** Called with the name after a key is set or removed. */
@@ -115,8 +120,11 @@ export class Secrets {
 		return out;
 	}
 
-	/** Names the gateway knows about, with what each is for. */
-	private catalogue(): Map<string, { description: string; usedBy: Set<string>; restartOnly: boolean }> {
+	/**
+	 * Names the gateway knows about, with what each is for. Of the many keys in `providers`, only those
+	 * that are set or that a bot is waiting for.
+	 */
+	private catalogue(providers: ReadKey[] = []): Map<string, { description: string; usedBy: Set<string>; restartOnly: boolean }> {
 		const c = this.config;
 		const out = new Map<string, { description: string; usedBy: Set<string>; restartOnly: boolean }>();
 		const add = (name: string, description: string, usedBy: string, restartOnly = false) => {
@@ -140,6 +148,8 @@ export class Secrets {
 		} catch {
 			// No models.json, or not JSON: no provider keys to list.
 		}
+		const file = this.inFile();
+		for (const k of providers) if (k.awaited || this.source(k.name, file) !== "unset") add(k.name, `API key for the ${k.providerName} models`, `models: ${k.provider}`);
 		for (const b of c.bots) {
 			for (const n of b.secrets ?? []) add(n, "A key the bot may use in web requests ({{secret:NAME}})", `bot ${b.name}`);
 			if (b.peer?.tokenEnv) add(b.peer.tokenEnv, "Token of a gateway listed by hand as a peer", `bot ${b.name}`);
@@ -151,18 +161,24 @@ export class Secrets {
 	}
 
 	/** Redacts the keys the service environment supplies (not only the ones in secrets.env) for every name the gateway knows. */
-	registerEnvironment(): void {
-		for (const name of this.catalogue().keys()) registerSecret(process.env[name]);
+	async registerEnvironment(): Promise<void> {
+		for (const name of this.catalogue(await this.keysRead()).keys()) registerSecret(process.env[name]);
 	}
 
-	list(): SecretInfo[] {
+	/** Where a name's value comes from. */
+	private source(name: string, file: Map<string, string>): SecretInfo["source"] {
+		const env = process.env[name];
+		return file.has(name) && (env === undefined || env === file.get(name)) ? "file" : env !== undefined && env !== "" ? "environment" : "unset";
+	}
+
+	async list(): Promise<SecretInfo[]> {
+		const providers = await this.keysRead();
 		const file = this.inFile();
-		const cat = this.catalogue();
+		const cat = this.catalogue(providers);
 		const names = [...new Set([...cat.keys(), ...file.keys()])].sort();
 		return names.map((name) => {
 			const known = cat.get(name);
-			const env = process.env[name];
-			const source: SecretInfo["source"] = file.has(name) && (env === undefined || env === file.get(name)) ? "file" : env !== undefined && env !== "" ? "environment" : "unset";
+			const source = this.source(name, file);
 			return {
 				name,
 				description: known?.description ?? "Not used by anything this gateway knows of",
@@ -186,7 +202,7 @@ export class Secrets {
 		if (!SECRET_NAME.test(name)) throw new SecretError(400, "use letters, digits and _ (starting with a letter or _)");
 		if (!value || /[\r\n]/.test(value)) throw new SecretError(400, "the value must be one non-empty line");
 		if (/^\s|\s$/.test(value)) throw new SecretError(400, "the value starts or ends with a space; paste it again");
-		const info = this.list().find((s) => s.name === name);
+		const restartNeeded = this.catalogue().get(name)?.restartOnly ?? false;
 		// A variable the service's own environment sets wins over secrets.env at every start; changing the file would not stick.
 		const env = process.env[name];
 		if (env !== undefined && env !== this.inFile().get(name) && !setHere.has(name)) throw new SecretError(409, `${name} is set by the service's environment, not secrets.env; change it there`);
@@ -208,21 +224,22 @@ export class Secrets {
 		this.touch(name);
 		log.info("secret set", { name });
 		done();
-		return { restartNeeded: info?.restartOnly ?? false };
+		return { restartNeeded };
 	}
 
 	remove(name: string): { restartNeeded: boolean } {
 		if (name === this.config.tokenEnv) throw new SecretError(400, "the gateway token cannot be removed; generate a new one instead");
-		const info = this.list().find((s) => s.name === name);
-		if (!info || info.source === "unset") throw new SecretError(404, `${name} is not set`);
-		if (info.source === "environment") throw new SecretError(409, `${name} is set by the service's environment, not secrets.env`);
+		const source = this.source(name, this.inFile());
+		if (source === "unset") throw new SecretError(404, `${name} is not set`);
+		if (source === "environment") throw new SecretError(409, `${name} is set by the service's environment, not secrets.env`);
+		const restartNeeded = this.catalogue().get(name)?.restartOnly ?? false;
 		const done = this.changing(name);
 		this.write(this.read().filter((l) => l.name !== name));
 		delete process.env[name];
 		this.touch(name);
 		log.info("secret removed", { name });
 		done();
-		return { restartNeeded: info.restartOnly };
+		return { restartNeeded };
 	}
 
 	/** A new gateway token, returned once. Clients and the CLI need it; the running gateway keeps the old one until restart. */

@@ -1,5 +1,6 @@
-// A provider counts as set up as soon as its key is set, with Pi's real model runtime: sign-ins and bots say so
-// when keys.set or keys.delete answers, clients are told, and the same holds for a key a member sends.
+// Provider keys with Pi's real model runtime: a provider counts as set up as soon as its key is set (sign-ins and
+// bots say so when keys.set or keys.delete answers, clients are told, also for a key a member sends), and Keys
+// names the provider a key belongs to.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +15,7 @@ import { ApiSocketClient, http } from "./client.ts";
 type Obj = Record<string, any>;
 
 // Pi reads these from the environment: none may come from the machine running the test.
-const KEYS = ["GROQ_API_KEY", "MINE_KEY_T", "LISTED_KEY_T"];
+const KEYS = ["GROQ_API_KEY", "CEREBRAS_API_KEY", "MOONSHOT_API_KEY", "OPENROUTER_API_KEY", "MINE_KEY_T", "LISTED_KEY_T"];
 const clearKeys = () => {
 	for (const k of KEYS) delete process.env[k];
 };
@@ -84,6 +85,49 @@ test("setting and removing a key changes the provider's status and the bots' sig
 		delete process.env.UNRELATED_KEY_T;
 		clearKeys();
 		await app.close();
+		await g.close();
+		await t.cleanup();
+	}
+});
+
+test("Keys names the provider a built-in key belongs to: once set, or while a bot waits for it", async () => {
+	clearKeys();
+	process.env.NHERMES_TOKEN = TOKEN;
+	const t = await tempDir();
+	const g = await realGateway(t.dir);
+	const keys = async () => new Map(((await g.api<Obj>("GET /keys")).items as Obj[]).map((k) => [k.name, k]));
+	const shown = (k: Obj | undefined) => k && { set: k.set, source: k.source, description: k.description, usedBy: k.usedBy };
+	const waiting = { set: false, source: "unset", description: "API key for the Groq models", usedBy: ["models: groq"] };
+	try {
+		let list = await keys();
+		// A bot's provider without a key is listed; the many providers nothing uses are not.
+		assert.deepEqual(shown(list.get("GROQ_API_KEY")), waiting);
+		for (const name of ["CEREBRAS_API_KEY", "ANTHROPIC_API_KEY", "XAI_API_KEY"]) if (!process.env[name]) assert.equal(list.get(name), undefined, name);
+		// models.json's own reference is named once.
+		assert.deepEqual(list.get("MINE_KEY_T")?.usedBy, ["models: mine"]);
+
+		// No bot uses Cerebras: its key says whose it is once set, and leaves the list with it.
+		const set = await g.api<Obj>("PUT /keys/CEREBRAS_API_KEY", { value: "sk-test-value-0000000000" });
+		const cerebras = { set: true, source: "file", description: "API key for the Cerebras models", usedBy: ["models: cerebras"] };
+		assert.deepEqual(shown(set.key), cerebras);
+		assert.deepEqual(shown((await keys()).get("CEREBRAS_API_KEY")), cerebras);
+		const removed = await g.api<Obj>("DELETE /keys/CEREBRAS_API_KEY");
+		assert.deepEqual([removed.key.set, removed.key.usedBy], [false, []]);
+		assert.equal((await keys()).get("CEREBRAS_API_KEY"), undefined);
+
+		// A key several providers read names each, also one the pickers hide or the service's environment sets.
+		await g.api("PUT /keys/MOONSHOT_API_KEY", { value: "sk-test-value-0000000000" });
+		process.env.OPENROUTER_API_KEY = "sk-or-from-the-service-000000";
+		list = await keys();
+		assert.deepEqual(list.get("MOONSHOT_API_KEY")?.usedBy, ["models: moonshotai", "models: moonshotai-cn"]);
+		assert.deepEqual([list.get("OPENROUTER_API_KEY")?.source, list.get("OPENROUTER_API_KEY")?.usedBy], ["environment", ["models: openrouter"]]);
+		await assert.rejects(g.api("DELETE /keys/OPENROUTER_API_KEY"), (e: { code: string }) => e.code === "conflict");
+
+		// Removing the key a bot waits for keeps it listed.
+		await g.api("PUT /keys/GROQ_API_KEY", { value: "sk-test-value-0000000000" });
+		assert.deepEqual((await g.api<Obj>("DELETE /keys/GROQ_API_KEY")).key, { name: "GROQ_API_KEY", ...waiting, hint: null });
+	} finally {
+		clearKeys();
 		await g.close();
 		await t.cleanup();
 	}

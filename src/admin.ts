@@ -157,7 +157,7 @@ export function adminRoutes(core: Core): Router {
 	r.on("POST", "/admin/software/check", () => updateCall(() => core.updates.check()));
 	r.on("POST", "/admin/software/update", () => updateCall(() => core.updates.update()));
 	r.on("POST", "/admin/software/rollback", () => updateCall(() => core.updates.rollback()));
-	r.on("GET", "/admin/secrets", () => ({ secrets: core.secrets.list() }));
+	r.on("GET", "/admin/secrets", async () => ({ secrets: await core.secrets.list() }));
 	r.on("PUT", "/admin/secrets/:name", (q) => secretCall(() => core.secrets.set(q.params.name!, String(obj(q.body).value ?? ""))));
 	r.on("DELETE", "/admin/secrets/:name", (q) => secretCall(() => core.secrets.remove(q.params.name!)));
 	r.on("POST", "/admin/secrets/token/new", () => secretCall(() => core.secrets.newToken()));

@@ -24,8 +24,8 @@ test("set, replace and remove keys; nothing ever hands a value back", async () =
 	const call = (method: string, path: string, body?: unknown) =>
 		fetch(`http://127.0.0.1:${server.port}${path}`, { method, headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 	try {
-		const byName = () => new Map(core.secrets.list().map((s) => [s.name, s]));
-		const before = byName();
+		const byName = async () => new Map((await core.secrets.list()).map((s) => [s.name, s]));
+		const before = await byName();
 		assert.equal(before.get("NHERMES_TOKEN")?.source, "file");
 		assert.equal(before.get("OPENROUTER_API_KEY")?.set, false);
 		assert.deepEqual(before.get("NEURALWATT_API_KEY")?.usedBy, ["models: neuralwatt"]);
@@ -43,8 +43,8 @@ test("set, replace and remove keys; nothing ever hands a value back", async () =
 		assert.equal(process.env.OPENROUTER_API_KEY, key);
 		assert.equal(redact(`key ${key}`), "key [redacted]");
 		assert.ok("OPENROUTER_API_KEY" in scrubbedShellEnv());
-		assert.equal(byName().get("OPENROUTER_API_KEY")?.source, "file");
-		assert.ok(byName().get("OPENROUTER_API_KEY")!.updatedAt! > 0);
+		assert.equal((await byName()).get("OPENROUTER_API_KEY")?.source, "file");
+		assert.ok((await byName()).get("OPENROUTER_API_KEY")!.updatedAt! > 0);
 
 		// No response carries a value.
 		const listed = await (await call("GET", "/admin/secrets")).text();

@@ -212,8 +212,9 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		},
 	});
 	catalogs.onListed((provider) => logins.changed(provider));
-	const secrets = new Secrets(config, db, catalogs.keys());
-	secrets.registerEnvironment();
+	// Keys lists what a provider reads once it is set, and before that when one of this machine's bots waits for it.
+	const secrets = new Secrets(config, db, catalogs.keys(), () => logins.providerKeys(new Set(bots.list().filter((b) => !b.remote && !b.isPeer).map((b) => b.model.provider))));
+	await secrets.registerEnvironment();
 	secrets.watch((name) => logins.keyChanging(name));
 	secrets.onChange((name) => catalogs.keyChanged(name));
 	const hosts = new HostEnvs(config.dataDir, options.connectHost);

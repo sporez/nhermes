@@ -9,6 +9,7 @@ import type { AuthEvent, AuthInteraction, AuthPrompt, Models } from "@earendil-w
 import { logger, redact, registerSecret } from "../log.ts";
 import { type KeyEnvSources, keyEnvLookup } from "../models/key-env.ts";
 import type { AppDb } from "../store/db.ts";
+import type { ReadKey } from "./secrets.ts";
 
 const log = logger("logins");
 
@@ -258,6 +259,18 @@ export class Logins {
 			const current = await Promise.all(this.models.getProviders().map(async (p) => !src.hasConfiguredAuth || ((await this.models.checkAuth(p.id)) !== undefined) === src.hasConfiguredAuth(p.id)));
 			if (current.every(Boolean)) return;
 		}
+	}
+
+	/** The key each provider here reads, where one can be told. `awaited`: a provider in `used` has no credential. */
+	async providerKeys(used: ReadonlySet<string>): Promise<ReadKey[]> {
+		await this.settled();
+		const keyEnv = keyEnvLookup(this.keySources);
+		const out: ReadKey[] = [];
+		for (const p of this.models.getProviders()) {
+			const name = await keyEnv(p);
+			if (name) out.push({ name, provider: p.id, providerName: p.name, awaited: used.has(p.id) && this.status(p.id).kind === "none" });
+		}
+		return out;
 	}
 
 	/** Providers that can be signed in to (OAuth) or hold a key, with their status. Makes no network call. */

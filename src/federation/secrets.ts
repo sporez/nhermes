@@ -41,7 +41,7 @@ export async function setKeyOn(core: Core, node: string, name: string, value: st
 export async function sendSavedKey(core: Core, name: string, to: readonly string[]): Promise<KeySent[]> {
 	if (to.length === 0) throw new SecretError(400, "pick at least one machine");
 	if (name === core.config.tokenEnv) throw new SecretError(400, ownToken);
-	const value = core.secrets.list().some((s) => s.name === name && s.set) ? process.env[name] : undefined;
+	const value = (await core.secrets.list()).some((s) => s.name === name && s.set) ? process.env[name] : undefined;
 	if (!value) throw new SecretError(404, `${name} is not set`);
 	const sent = await sendKey(core, name, value, to);
 	log.info("key sent to members", { name, to: sent.filter((m) => m.ok).map((m) => m.name) });

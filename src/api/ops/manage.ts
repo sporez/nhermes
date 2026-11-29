@@ -104,8 +104,8 @@ function keyName(cx: OpContext, p: Params): string {
 	return name;
 }
 
-function keyOf(cx: OpContext, name: string) {
-	const k = cx.core.secrets.list().find((s) => s.name === name);
+async function keyOf(cx: OpContext, name: string) {
+	const k = (await cx.core.secrets.list()).find((s) => s.name === name);
 	return k ? keyJson(cx.core, k) : { name, set: false, source: "unset", description: "", usedBy: [], hint: null };
 }
 
@@ -255,7 +255,7 @@ export const manageOps: Op[] = [
 			return usageReport(cx.core, bots.filter((b) => !b.remote).map((b) => b.name), days);
 		}),
 	},
-	{ name: "keys.list", http: "GET /keys", handle: owner((_p, cx) => ({ items: cx.core.secrets.list().map((k) => keyJson(cx.core, k)), nextCursor: null })) },
+	{ name: "keys.list", http: "GET /keys", handle: owner(async (_p, cx) => ({ items: (await cx.core.secrets.list()).map((k) => keyJson(cx.core, k)), nextCursor: null })) },
 	{
 		name: "keys.set",
 		http: "PUT /keys/:name",
@@ -271,7 +271,7 @@ export const manageOps: Op[] = [
 			const { restartNeeded } = cx.core.secrets.set(name, value);
 			// Asked next, sign-ins and bots already count the key.
 			await cx.core.logins.settled();
-			const key = keyOf(cx, name);
+			const key = await keyOf(cx, name);
 			return { key, restartNeeded, members: await sendKey(cx.core, name, value, alsoOn) };
 		}),
 	},
@@ -292,7 +292,7 @@ export const manageOps: Op[] = [
 			const name = keyName(cx, p);
 			const { restartNeeded } = cx.core.secrets.remove(name);
 			await cx.core.logins.settled();
-			return { key: keyOf(cx, name), restartNeeded };
+			return { key: await keyOf(cx, name), restartNeeded };
 		}),
 	},
 	{

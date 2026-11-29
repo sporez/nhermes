@@ -248,7 +248,7 @@ test("a key the server echoes back is redacted from the result and the transcrip
 		assert.equal(r.finished[0]?.resultText, "your key is [redacted]");
 		assert.ok(!JSON.stringify(await s.core.sessions.rows(r.session.id)).includes(key));
 		assert.deepEqual(
-			s.core.secrets.list().find((x) => x.name === "TEST_MCP_ECHO_KEY")?.usedBy,
+			(await s.core.secrets.list()).find((x) => x.name === "TEST_MCP_ECHO_KEY")?.usedBy,
 			["mcp:cal"],
 		);
 	} finally {

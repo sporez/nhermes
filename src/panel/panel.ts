@@ -310,7 +310,7 @@ export class Panel {
 		});
 
 		// Keys (secrets.env): names, status and where they are used; values go in, never come back out.
-		r.on("GET", "/panel/api/secrets", () => ({ secrets: c.secrets.list(), acceptsFromMembers: c.members.acceptsSecrets(), members: c.members.list().map((m) => ({ name: m.name, reachable: m.reachable })) }));
+		r.on("GET", "/panel/api/secrets", async () => ({ secrets: await c.secrets.list(), acceptsFromMembers: c.members.acceptsSecrets(), members: c.members.list().map((m) => ({ name: m.name, reachable: m.reachable })) }));
 		const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 		r.on("PUT", "/panel/api/secrets/:name", async (q) => {
 			const b = obj(q.body);

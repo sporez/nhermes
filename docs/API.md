@@ -740,6 +740,16 @@ is `conflict` when the service's own environment sets the token (change it there
 The variables of the gateway's `secrets.env` and the ones its software looks for. A value goes in and never
 comes out: only whether it is set, where from, and its last characters.
 
+- **Listed**: every name in `secrets.env`, and every name the gateway's own features, `models.json`, fetched
+  model lists, bots and MCP servers refer to, set or not. A model provider's own key (the `keyEnv` of
+  `logins.list`) is listed when it is set (in `secrets.env` or by the environment), and while it is unset only
+  if a local bot's model is on that provider and the provider has no credential at all: not for the many
+  providers nothing uses, nor for one signed in another way. Hidden model providers (`hiddenModelProviders`)
+  follow the same rule: hiding changes the pickers, not what a key is for.
+- `usedBy` names a provider's key `models: <provider id>`, once for each provider that reads it, and
+  `description` says whose models it is for. A key that stops being listed when removed answers `keys.delete`
+  with `usedBy: []` and an empty `description`. To set a key that is not listed, name the provider's `keyEnv`.
+
 - `source`: `file` (in `secrets.env`, can be set and removed here), `environment` (set by the service's own
   environment: `keys.set` and `keys.delete` answer `conflict`; change it there) or `unset`.
 - `hint`: the last four characters (`…7890`), `(short value)` for a value of 8 characters or fewer, `null`

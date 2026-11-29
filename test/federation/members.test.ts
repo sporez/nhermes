@@ -151,15 +151,15 @@ test("a key set in one panel can go to other machines that accept keys", async (
 		const body = (await r.json()) as { members: { name: string; ok: boolean; error?: string }[] };
 		assert.deepEqual(body.members.map((m) => [m.name, m.ok]), [["beta", true], ["gamma", false]]);
 		assert.match(body.members[1]!.error!, /does not accept keys/);
-		assert.ok(b.core.secrets.list().some((s) => s.name === "SHARED_TEST_KEY" && s.set));
-		assert.equal(c.core.secrets.list().some((s) => s.name === "SHARED_TEST_KEY"), false);
+		assert.ok((await b.core.secrets.list()).some((s) => s.name === "SHARED_TEST_KEY" && s.set));
+		assert.equal((await c.core.secrets.list()).some((s) => s.name === "SHARED_TEST_KEY"), false);
 		// The gateway token never travels.
 		assert.equal((await panel(a, "PUT", "/secrets/NHERMES_TOKEN", { value: "x".repeat(24), alsoOn: ["beta"] })).status, 400);
 
 		// "Send to…": a key alpha already has goes out without being typed again, and never comes back.
 		assert.equal((await panel(a, "PUT", "/secrets/SENT_TEST_KEY", { value: "sent-value-0123456789" })).status, 200);
-		const inFile = (g: Gw) => g.core.secrets.list().find((s) => s.name === "SENT_TEST_KEY")?.source === "file";
-		assert.equal(inFile(b), false);
+		const inFile = async (g: Gw) => (await g.core.secrets.list()).find((s) => s.name === "SENT_TEST_KEY")?.source === "file";
+		assert.equal(await inFile(b), false);
 		const sent = await panel(a, "POST", "/secrets/SENT_TEST_KEY/send", { to: ["beta", "gamma", "nobody"] });
 		const text = await sent.text();
 		assert.equal(sent.status, 200);
@@ -167,8 +167,8 @@ test("a key set in one panel can go to other machines that accept keys", async (
 		const result = JSON.parse(text) as { members: { name: string; ok: boolean; error?: string }[] };
 		assert.deepEqual(result.members.map((m) => [m.name, m.ok]), [["beta", true], ["gamma", false], ["nobody", false]]);
 		assert.match(result.members[1]!.error!, /does not accept keys/);
-		assert.equal(inFile(b), true, "written to beta's secrets.env");
-		assert.equal(inFile(c), false);
+		assert.equal(await inFile(b), true, "written to beta's secrets.env");
+		assert.equal(await inFile(c), false);
 		assert.equal((await panel(a, "POST", "/secrets/SENT_TEST_KEY/send", { to: [] })).status, 400);
 		assert.equal((await panel(a, "POST", "/secrets/NOT_SET_ANYWHERE/send", { to: ["beta"] })).status, 404);
 		assert.equal((await panel(a, "POST", "/secrets/NHERMES_TOKEN/send", { to: ["beta"] })).status, 400);

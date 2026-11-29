@@ -161,7 +161,7 @@ test("setting the key through the gateway fetches the list at once and lists the
 	const net = fakeFetch(() => ["m1"]);
 	const core = await createCore(testConfig(dir), { catalogFetch: net.fn });
 	try {
-		const listed = core.secrets.list().find((s) => s.name === KEY);
+		const listed = (await core.secrets.list()).find((s) => s.name === KEY);
 		assert.equal(listed?.set, false);
 		assert.deepEqual(listed?.usedBy, ["models: neuralwatt"]);
 		assert.equal(core.models.getModel("neuralwatt", "m1"), undefined);
