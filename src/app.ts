@@ -201,6 +201,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		models,
 		db,
 		authPath: config.pi.authPath,
+		keySources: { modelsPath: config.pi.modelsPath, catalogs: catalogs.keys() },
 		onNeedsSignIn: (p) => {
 			const node = members.self().name;
 			void tellOwner?.({ title: `${p.name} needs signing in`, message: `${p.name} on ${node} needs signing in again. Sign in from the app, or the panel's Logins tab.`, signIn: { provider: p.id, node } }).catch(() => {});

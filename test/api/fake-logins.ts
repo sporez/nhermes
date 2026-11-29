@@ -1,7 +1,7 @@
 // Fake sign-in providers over a test's models, for the client API's sign-in tests and contract fixtures: a
 // device code that is approved when the caller says so, a flow that asks a choice and then for text, one that
 // takes a pasted address, and a provider that takes only a key. No network, no timers.
-import type { AuthInteraction, Models } from "@earendil-works/pi-ai";
+import { type AuthInteraction, envApiKeyAuth, type Models } from "@earendil-works/pi-ai";
 
 export type FakeLogins = {
 	models: Models;
@@ -51,7 +51,7 @@ export function fakeLogins(base: Models, spare: string[] = []): FakeLogins {
 	const names: Record<string, string> = { dev: "Device Co", ask: "Ask Co", paste: "Paste Co" };
 	const fakes = [
 		...Object.keys(flows).map((id) => ({ id, name: names[id] ?? id, getModels: () => [], auth: { oauth: oauth(`Sign in to ${names[id] ?? id}`) } })),
-		{ id: "keyonly", name: "Key Co", getModels: () => [], auth: { apiKey: { name: "KEYONLY_API_KEY", resolve: async () => undefined } } },
+		{ id: "keyonly", name: "Key Co", getModels: () => [], auth: { apiKey: envApiKeyAuth("Key Co API key", ["KEYONLY_API_KEY"]) } },
 	];
 	const all = () => [...base.getProviders(), ...fakes];
 	const over: Record<string, unknown> = {

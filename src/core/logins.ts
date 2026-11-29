@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { AuthEvent, AuthInteraction, AuthPrompt, Models } from "@earendil-works/pi-ai";
 import { logger, redact, registerSecret } from "../log.ts";
+import { type KeyEnvSources, keyEnvLookup } from "../models/key-env.ts";
 import type { AppDb } from "../store/db.ts";
 
 const log = logger("logins");
@@ -17,6 +18,8 @@ export type LoginProvider = {
 	name: string;
 	oauth: { label?: string; subscription: boolean } | null;
 	apiKey: boolean;
+	/** The key (environment variable) its API key is read from, when that can be told. */
+	keyEnv?: string;
 	status: LoginStatus;
 	lastError?: string;
 	/** Id of the open login session for this provider, if any. */
@@ -67,6 +70,8 @@ export type LoginsOptions = {
 	db: AppDb;
 	/** Pi's credential file, read only for the (non-secret) expiry of a stored OAuth login. */
 	authPath?: string;
+	/** Where the names of providers' keys are declared. */
+	keySources?: KeyEnvSources;
 	now?: () => number;
 	/** Timer hooks, replaceable so tests need no real waiting. */
 	setTimer?: (fn: () => void, ms: number) => unknown;
@@ -112,6 +117,7 @@ export class Logins {
 	private readonly models: Models;
 	private readonly db: AppDb;
 	private readonly authPath?: string;
+	private readonly keySources: KeyEnvSources;
 	private readonly now: () => number;
 	private readonly setTimer: (fn: () => void, ms: number) => unknown;
 	private readonly clearTimer: (handle: unknown) => void;
@@ -126,6 +132,7 @@ export class Logins {
 		this.models = o.models;
 		this.db = o.db;
 		this.authPath = o.authPath;
+		this.keySources = o.keySources ?? {};
 		this.now = o.now ?? (() => Date.now());
 		this.setTimer = o.setTimer ?? ((fn, ms) => {
 			const t = setTimeout(fn, ms);
@@ -200,11 +207,14 @@ export class Logins {
 	async list(): Promise<LoginProvider[]> {
 		this.sweep();
 		const out: LoginProvider[] = [];
+		const keyEnv = keyEnvLookup(this.keySources);
 		for (const p of this.models.getProviders()) {
 			const oauth = p.auth.oauth?.login ? { label: p.auth.oauth.loginLabel, subscription: p.auth.oauth.isSubscription === true } : null;
 			const apiKey = p.auth.apiKey !== undefined;
 			if (!oauth && !apiKey) continue;
 			const entry: LoginProvider = { id: p.id, name: p.name, oauth, apiKey, status: this.status(p.id) };
+			const name = await keyEnv(p);
+			if (name) entry.keyEnv = name;
 			const err = this.lastErrors.get(p.id);
 			if (err) entry.lastError = err;
 			const open = this.openFor(p.id);

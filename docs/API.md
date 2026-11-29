@@ -846,11 +846,17 @@ order:
 
 ```json
 {"id": "xai", "name": "xAI", "oauth": {"label": "Sign in with SuperGrok or X Premium", "subscription": true},
- "apiKey": true, "status": {"kind": "oauth", "expires": 1793125639000}, "lastError": "…", "open": "6f1c…"}
+ "apiKey": true, "keyEnv": "XAI_API_KEY", "status": {"kind": "oauth", "expires": 1793125639000},
+ "lastError": "…", "open": "6f1c…"}
 ```
 
 - `oauth` is `null` for a provider that only takes a key (set it under Keys); only one with `oauth` can be
   started. `label` may be absent. `apiKey`: it also takes a key.
+- `keyEnv` (absent when it cannot be told): the key on that machine its API key is read from, the `name` to
+  give `keys.set` (with the same `node`). It is what that machine's `models.json` refers to, or what the
+  provider's own definition reads; of several, the API key (Cloudflare also needs an account id). Absent for a
+  provider that takes no key, or whose key `models.json` writes out or gets from a command. A key can be set
+  without it showing here: `status` says where the credential in use comes from.
 - `status.kind`: `oauth` (a stored sign-in), `key` (set by a key; `source` says from where) or `none`.
   `expires` is when the stored access token runs out; the gateway renews it by itself, so it is not when the
   owner has to sign in again, and a time near or past is no problem by itself. Absent when unknown, or when the

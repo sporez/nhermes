@@ -54,7 +54,7 @@ test("the app lists providers, signs one in with a device code, and signs it out
 		assert.deepEqual(await provider(g.api, "dev"), { id: "dev", name: "Device Co", oauth: { label: "Sign in to Device Co", subscription: true }, apiKey: false, status: { kind: "none" } });
 		assert.deepEqual((await provider(g.api, "paste")).status, { kind: "oauth", expires });
 		assert.deepEqual((await provider(g.api, "ask")).status, { kind: "oauth" }, "a sign-in that never runs out has no time");
-		assert.deepEqual((await provider(g.api, "keyonly")).oauth, null);
+		assert.deepEqual(await provider(g.api, "keyonly"), { id: "keyonly", name: "Key Co", oauth: null, apiKey: true, keyEnv: "KEYONLY_API_KEY", status: { kind: "none" } });
 		assert.deepEqual(await signInOf(g.api, "alphaops"), { provider: "dev", name: "Device Co", reason: "not signed in", kind: "oauth" });
 		assert.equal(await signInOf(g.api, "alphamain"), undefined);
 		const bots = ((await app.call<Obj>("bots.list")).items as Obj[]).map((b) => [b.id, b.signIn?.provider]);
@@ -181,8 +181,9 @@ test("a member's machine is signed in from the app once it allows it; a member n
 		assert.equal(await code(a.api("POST /logins", { node, provider: "dev" })), "not_allowed");
 		b.core.members.setAcceptsLogins(true);
 
-		const ids = ((await a.api<Obj>("GET /logins", { node })).providers as Obj[]).map((p) => p.id);
-		assert.ok(ids.includes("dev"));
+		const providers = (await a.api<Obj>("GET /logins", { node })).providers as Obj[];
+		assert.ok(providers.some((p) => p.id === "dev"));
+		assert.equal(providers.find((p) => p.id === "keyonly")!.keyEnv, "KEYONLY_API_KEY", "the member names its own provider's key");
 		const s = await login(a.api("POST /logins", { node, provider: "ask" }));
 		await a.api(`POST /logins/${s.id}/answer`, { node, value: "work" });
 		await a.api(`POST /logins/${s.id}/answer`, { node, value: "" });

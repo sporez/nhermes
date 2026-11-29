@@ -229,7 +229,8 @@ L4 notes:
 The client API (`docs/API.md`, "Provider sign-ins") has `logins.*` operations over the same `core/logins.ts`
 sessions, owner only, with `node` forwarded over the member link under the same switch (decisions 1 to 4 and
 10 hold). It adds the `signIn` mark on `bots.list` and `bots.get` (its `kind` says whether a sign-in or only a
-key fixes it), a `logins.changed` event, and a push of
+key fixes it), each provider's `keyEnv` in `logins.list` (the key to set for it, `src/models/key-env.ts`), a
+`logins.changed` event, and a push of
 kind `signin` naming the provider and the machine; a member without a push transport forwards it, and the
 receiving gateway names the machine from the member link, not from what was sent.
 

@@ -11,7 +11,8 @@
 // `events-question.jsonl` and `turns-question.json` a turn that asks the owner a question and carries on with
 // the answer (`approvals-question.json`, `subscribe-question.json` while it waits), and `submit-answered.json` a
 // typed reply taken as a question's answer. Provider sign-ins, from a third gateway with fake providers:
-// `logins.json` (signed in with an expiry, a key, not signed in, a last failure and one open sign-in),
+// `logins.json` (signed in with an expiry, a key, not signed in, a last failure, one open sign-in and a
+// key-only provider that names its key),
 // `login-device.json`, `login-prompt.json` (a choice), `login-paste.json` (a link and a pasted address),
 // `login-done.json`, `event-logins-changed.json`, `bot-signin.json` (a bot whose provider needs signing in) and
 // `bot-needs-key.json` (one whose provider only takes a key).
