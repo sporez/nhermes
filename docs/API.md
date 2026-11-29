@@ -180,7 +180,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `gateway.logs` | `GET /gateway/logs` | | `lines?` (200, at most 500). `{lines}`: what this process logged |
 | `gateway.usage` | `GET /gateway/usage` | | `days?` (30, at most 366), `botId?`. See Usage analytics |
 | `keys.list` | `GET /keys` | | `{items: [{name, set, source, description, usedBy, hint}]}`. Never a value. See Keys |
-| `keys.set` | `PUT /keys/:name` | | `value`, `alsoOn?` (member names). `{key, restartNeeded, members: [{name, ok, error?}]}`. The gateway's own token answers `not_allowed` |
+| `keys.set` | `PUT /keys/:name` | | `value`, `alsoOn?` (member names). `{key, restartNeeded, members: [{name, ok, error?}]}`. With `node` (a member's name), that member only: `{node, restartNeeded}`. The gateway's own token answers `not_allowed`. See Keys |
 | `keys.delete` | `DELETE /keys/:name` | | `{key, restartNeeded}` |
 | `keys.send` | `POST /keys/:name/send` | | `to` (member names). `{members: [{name, ok, error?}]}` |
 | `keys.hint` | `POST /keys/:name/hint` | | `{hint}` |
@@ -751,6 +751,13 @@ comes out: only whether it is set, where from, and its last characters.
   `ok: false` with `error` when it does not accept keys from other machines (its `acceptKeys` switch, see
   Network), cannot be reached, refuses the change, or is `not a member`. A failure there does not undo the
   change here.
+- With feature `keys.send`, `keys.set`'s `node` sets the value on that member only, over the same link:
+  nothing is saved or changed on this gateway, and the answer is `{node, restartNeeded}` (that member's). Its
+  refusals are errors: `not_allowed` with its message when it does not accept keys from other machines,
+  `member_offline` when it cannot be reached or no longer accepts this machine, `invalid_params` or `conflict`
+  when it refuses the name or value, and `not_found` for a name that is not in the network. `node` together
+  with `alsoOn` is `invalid_params`. Without `node`, or with this gateway's own name, it is this gateway, as
+  above. A member's keys are not listed here.
 
 ## Memory
 

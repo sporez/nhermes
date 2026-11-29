@@ -204,7 +204,8 @@ token; Gateway → Connect a client shows the addresses to enter in the nHermes 
 and Pushover keys, which need a restart. A variable set by the service's own environment (for example in
 the systemd unit) wins over the file and is read-only here. "Generate new token" shows a new gateway
 token once: enter it in the app and restart the gateway. A key can also be set on other machines in the network,
-on those whose panel allows "Accept keys from other machines" (off by default).
+on those that allow "Accept keys from other machines" (off by default, under Network). From the nHermes app a key
+can also be set on one member only, without saving it on this gateway.
 
 ## Signing in to model providers
 

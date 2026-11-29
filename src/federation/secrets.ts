@@ -3,7 +3,8 @@
 // value goes out; it is never answered back.
 import type { Core } from "../app.ts";
 import { SecretError } from "../core/secrets.ts";
-import { logger, redact } from "../log.ts";
+import { logger, redact, registerSecret } from "../log.ts";
+import { manageCall } from "./manage-client.ts";
 
 const log = logger("secrets");
 
@@ -26,6 +27,14 @@ export function sendKey(core: Core, name: string, value: string, to: readonly st
 			}
 		}),
 	);
+}
+
+/** Sets `name` to `value` on the member `node` and nowhere else. Its refusal, or a lost link, is thrown. */
+export async function setKeyOn(core: Core, node: string, name: string, value: string): Promise<{ restartNeeded: boolean }> {
+	registerSecret(value);
+	const { restartNeeded } = await manageCall<{ restartNeeded: boolean }>(core, node, "POST", "/federation/secrets", { name, value });
+	log.info("key set on a member", { name, node });
+	return { restartNeeded };
 }
 
 /** Sends a key this gateway already has; the value is read here and goes nowhere else. */

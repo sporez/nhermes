@@ -20,7 +20,8 @@
 // Network, from alpha with beta: `network.json`, `network-update.json` (a switch turned on),
 // `network-invite.json` (its code replaced by a stand-in), `network-preview.json` (gamma looking at alpha's
 // code) and `network-offline.json` (beta switched off). Keys: `keys.json`, `key-set.json` (set here and on
-// beta), `key-send-refused.json` (beta not accepting keys), `key-send.json` (one machine unknown) and
+// beta), `key-send-refused.json` (beta not accepting keys), `key-send.json` (one machine unknown),
+// `key-set-member.json` (set on beta only), `error-key-member-refused.json` (that refused) and
 // `key-hint.json`. Every bot's spaces: `spaces-all.json`, `spaces-all-view.json` and `spaces-close.json`;
 // permission reviews: `reviews.json`. Upkeep, from a gateway running from files on disk with a throwaway
 // checkout: `gateway-connect.json`, `gateway-token.json`, `gateway-new-token.json` (the token replaced by a
@@ -344,7 +345,10 @@ try {
 	save("gateway-settings.json", await a.api("GET /gateway/settings"));
 	// A key set here and on beta, which does not accept keys until its owner turns that on.
 	save("key-send-refused.json", await a.api("PUT /keys/WEATHER_API_KEY", { value: "sk-fixture-weather-000000001234", alsoOn: ["beta"] }));
+	// A key set on beta only, refused the same way.
+	await a.api("PUT /keys/NAS_API_KEY", { node: "beta", value: "sk-fixture-nas-000000005678" }).catch((error: { code: string; message: string }) => save("error-key-member-refused.json", { error: { code: error.code, message: error.message } }));
 	b.core.members.setAcceptsSecrets(true);
+	save("key-set-member.json", await a.api("PUT /keys/NAS_API_KEY", { node: "beta", value: "sk-fixture-nas-000000005678" }));
 	save("key-set.json", await a.api("PUT /keys/WEATHER_API_KEY", { value: "sk-fixture-weather-000000001234", alsoOn: ["beta"] }));
 	save("key-send.json", await a.api("POST /keys/WEATHER_API_KEY/send", { to: ["beta", "delta"] }));
 	save("key-hint.json", await a.api("POST /keys/WEATHER_API_KEY/hint"));

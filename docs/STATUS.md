@@ -53,7 +53,8 @@ memory listed, searched, added, changed and removed per bot and shared space, on
 items, a member's bot answering `not_available`, known keys redacted (`test/api/memory.test.ts`); the
 network seen without any pair secret, the three switches, an invite previewed and joined, a key replaced, an
 unreachable member shown as such, a member removed and the network left (`test/api/network-manage.test.ts`); a
-key set on other machines and sent to them later with each one's answer, its hint, and a key from the service's
+key set on other machines and sent to them later with each one's answer, set on one member alone (refused until it
+accepts keys, nothing saved here), its hint, and a key from the service's
 environment marked and left alone, no value ever answered (`test/api/keys.test.ts`); every bot's open spaces
 listed, viewed and closed from one place, and the permission reviews filtered with the last day's totals
 (`test/api/status.test.ts`); a rollback run like an update (`test/api/manage.test.ts`), the configuration

@@ -15,7 +15,7 @@ import { type JobInput, type NotifyPolicy } from "../../core/scheduler.ts";
 import { usageReport } from "../../core/usage.ts";
 import { FILE_MAX, insideWorkspace, mimeOf, workspaceRoots } from "../../core/workspaces.ts";
 import { manageCall } from "../../federation/manage-client.ts";
-import { sendKey, sendSavedKey } from "../../federation/secrets.ts";
+import { sendKey, sendSavedKey, setKeyOn } from "../../federation/secrets.ts";
 import { RawBody } from "../../http.ts";
 import { recentLogs } from "../../log.ts";
 import { ApiError } from "../errors.ts";
@@ -263,6 +263,11 @@ export const manageOps: Op[] = [
 			const name = keyName(cx, p);
 			const alsoOn = p.optList("alsoOn") ?? [];
 			const value = p.optStr("value") ?? "";
+			const node = networkNode(p, cx);
+			if (node) {
+				if (alsoOn.length > 0) throw new ApiError("invalid_params", "Give node (that machine only) or alsoOn (here and on those), not both.");
+				return { node, ...(await setKeyOn(cx.core, node, name, value)) };
+			}
 			const { restartNeeded } = cx.core.secrets.set(name, value);
 			const key = keyOf(cx, name);
 			return { key, restartNeeded, members: await sendKey(cx.core, name, value, alsoOn) };
