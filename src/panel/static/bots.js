@@ -22,6 +22,8 @@ const botKey = (ctx, name) => (ctx.node ? `${ctx.node}/${name}` : name);
 
 /** What a bot's provider is missing, and the tab that fixes it: one with no sign-in only needs its key. */
 function signInMark(need) {
+	// No key is known to be missing, so no tab is named: the model's provider is not on this machine.
+	if (need.reason === "provider not available") return h("div", { class: "small" }, badge(`Provider not available: ${need.name}`, "bad"));
 	const [what, tab, label] = need.kind === "key" ? ["Needs a key", "keys", "Keys"] : ["Needs sign-in", "logins", "Logins"];
 	return h("div", { class: "small" }, badge(`${what}: ${need.name}`, "bad"), " ", h("a", { href: `#${tab}`, on: { click: (e) => e.stopPropagation() } }, label));
 }

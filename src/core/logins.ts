@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { AuthEvent, AuthInteraction, AuthPrompt, Models } from "@earendil-works/pi-ai";
 import { logger, redact, registerSecret } from "../log.ts";
-import { type KeyEnvSources, keyEnvLookup } from "../models/key-env.ts";
+import { declaredProviders, type KeyEnvSources, keyEnvLookup } from "../models/key-env.ts";
 import type { AppDb } from "../store/db.ts";
 import type { ReadKey } from "./secrets.ts";
 
@@ -26,7 +26,10 @@ export type LoginProvider = {
 	/** Id of the open login session for this provider, if any. */
 	open?: string;
 };
-/** A provider this machine cannot use yet. `kind`: "oauth" when it has a sign-in, "key" when it only takes a key. */
+/**
+ * A provider this machine cannot use. `kind`: "oauth" when it has a sign-in, "key" when it only takes a key,
+ * and for a provider that is not here at all.
+ */
 export type SignInNeed = { provider: string; name: string; reason: string; kind: "oauth" | "key" };
 export type LoginPrompt = {
 	type: "text" | "secret" | "select" | "manual_code";
@@ -74,6 +77,8 @@ export type LoginsOptions = {
 	authPath?: string;
 	/** Where the names of providers' keys are declared. */
 	keySources?: KeyEnvSources;
+	/** Whether a provider that is not here yet has its model list on the way. */
+	listPending?: (providerId: string) => boolean;
 	now?: () => number;
 	/** Timer hooks, replaceable so tests need no real waiting. */
 	setTimer?: (fn: () => void, ms: number) => unknown;
@@ -86,7 +91,7 @@ export type LoginsOptions = {
 	onNeedsSignIn?: (provider: { id: string; name: string }) => void;
 	/** Called when a provider's sign-in changes here: signed in or out, a sign-in or renewal failed, it works again, or its key changed. */
 	onChange?: (providerId: string) => void;
-	/** Called after a key change with the providers that now need something else to be usable, or nothing more. */
+	/** Called after a key change, or news of a model list, with the providers that may now need something else to be usable, or nothing more. */
 	onNeedChange?: (providerIds: string[]) => void;
 };
 
@@ -122,6 +127,7 @@ export class Logins {
 	private readonly db: AppDb;
 	private readonly authPath?: string;
 	private readonly keySources: KeyEnvSources;
+	private readonly listPending?: (providerId: string) => boolean;
 	private readonly now: () => number;
 	private readonly setTimer: (fn: () => void, ms: number) => unknown;
 	private readonly clearTimer: (handle: unknown) => void;
@@ -140,6 +146,7 @@ export class Logins {
 		this.db = o.db;
 		this.authPath = o.authPath;
 		this.keySources = o.keySources ?? {};
+		this.listPending = o.listPending;
 		this.now = o.now ?? (() => Date.now());
 		this.setTimer = o.setTimer ?? ((fn, ms) => {
 			const t = setTimeout(fn, ms);
@@ -202,14 +209,37 @@ export class Logins {
 		}
 	}
 
-	/** Whether a provider that can be signed in to has no working sign-in (no credential, no key, or a failed refresh). No network. */
+	/** A provider appeared with its model list, or that list did not come: it, and what a bot on it needs, may differ now. */
+	providerListed(providerId: string): void {
+		this.changed(providerId);
+		try {
+			this.onNeedChange?.([providerId]);
+		} catch (error) {
+			log.warn("sign-in change not announced", { error: String(error).slice(0, 200) });
+		}
+	}
+
+	/**
+	 * What keeps a provider from being used: no working sign-in (no credential, no key, or a failed refresh) of
+	 * one that can be signed in to or takes a key, or no such provider here. No network.
+	 */
 	signInNeeded(providerId: string): SignInNeed | undefined {
 		const p = this.models.getProviders().find((x) => x.id === providerId);
-		if (!p || (!p.auth.oauth?.login && p.auth.apiKey === undefined)) return undefined;
+		if (!p) return this.absentNeed(providerId);
+		if (!p.auth.oauth?.login && p.auth.apiKey === undefined) return undefined;
 		const need = { provider: providerId, name: p.name, kind: p.auth.oauth?.login ? ("oauth" as const) : ("key" as const) };
 		if (this.lastErrors.has(providerId)) return { ...need, reason: "needs signing in again" };
 		if (this.status(providerId).kind === "none") return { ...need, reason: "not signed in" };
 		return undefined;
+	}
+
+	/** A provider that is not here: it lacks the key declared for it, or nothing says what would bring it. */
+	private absentNeed(providerId: string): SignInNeed | undefined {
+		const declared = declaredProviders(this.keySources).get(providerId);
+		const need = { provider: providerId, name: declared?.name ?? providerId, kind: "key" as const };
+		if (declared?.keyEnv && !process.env[declared.keyEnv]) return { ...need, reason: "not signed in" };
+		// With its key set, a list on its way is not a problem yet.
+		return this.listPending?.(providerId) ? undefined : { ...need, reason: "provider not available" };
 	}
 
 	/**
@@ -231,18 +261,22 @@ export class Logins {
 		return this.rechecked;
 	}
 
+	/** Of every provider here, and of the declared ones that are not: a key change can bring or take one. */
 	private states(): Map<string, { status: string; need: string }> {
-		return new Map(this.models.getProviders().map((p) => [p.id, { status: JSON.stringify(this.status(p.id)), need: JSON.stringify(this.signInNeeded(p.id) ?? null) }]));
+		const ids = new Set([...this.models.getProviders().map((p) => p.id), ...declaredProviders(this.keySources).keys()]);
+		return new Map([...ids].map((id) => [id, { status: JSON.stringify(this.status(id)), need: JSON.stringify(this.signInNeeded(id) ?? null) }]));
 	}
 
 	private async recheck(name: string, before: ReturnType<Logins["states"]>): Promise<void> {
 		await this.checkAvailability();
 		const after = this.states();
 		const keyEnv = keyEnvLookup(this.keySources);
+		const declared = declaredProviders(this.keySources);
 		const needs: string[] = [];
 		for (const id of new Set([...before.keys(), ...after.keys()])) {
 			const p = this.models.getProvider(id);
-			if (before.get(id)?.status !== after.get(id)?.status || (p && (await keyEnv(p)) === name)) this.changed(id);
+			const reads = p ? await keyEnv(p) : declared.get(id)?.keyEnv;
+			if (before.get(id)?.status !== after.get(id)?.status || reads === name) this.changed(id);
 			if (before.get(id)?.need !== after.get(id)?.need) needs.push(id);
 		}
 		if (needs.length > 0) this.onNeedChange?.(needs);

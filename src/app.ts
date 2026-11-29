@@ -202,6 +202,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		db,
 		authPath: config.pi.authPath,
 		keySources: { modelsPath: config.pi.modelsPath, catalogs: catalogs.keys() },
+		listPending: (provider) => catalogs.pending(provider),
 		onNeedsSignIn: (p) => {
 			const node = members.self().name;
 			void tellOwner?.({ title: `${p.name} needs signing in`, message: `${p.name} on ${node} needs signing in again. Sign in from the app, or the panel's Logins tab.`, signIn: { provider: p.id, node } }).catch(() => {});
@@ -211,7 +212,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			if (bots.list().some((b) => !b.remote && !b.isPeer && providers.includes(b.model.provider))) hub.publishGlobal({ type: "bots.changed" });
 		},
 	});
-	catalogs.onListed((provider) => logins.changed(provider));
+	catalogs.onNews((provider) => logins.providerListed(provider));
 	// Keys lists what a provider reads once it is set, and before that when one of this machine's bots waits for it.
 	const secrets = new Secrets(config, db, catalogs.keys(), () => logins.providerKeys(new Set(bots.list().filter((b) => !b.remote && !b.isPeer).map((b) => b.model.provider))));
 	await secrets.registerEnvironment();

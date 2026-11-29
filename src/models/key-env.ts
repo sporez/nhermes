@@ -10,7 +10,7 @@ export type KeyEnvSources = {
 	/** Pi's models.json. */
 	modelsPath?: string;
 	/** The keys provider catalogs read. */
-	catalogs?: { name: string; provider: string }[];
+	catalogs?: { name: string; provider: string; providerName?: string }[];
 };
 
 /** A whole-value reference, `$NAME` or `${NAME}`. */
@@ -26,6 +26,20 @@ function configuredKeys(path: string | undefined): Map<string, unknown> {
 	} catch {
 		// No models.json, or not JSON.
 	}
+	return out;
+}
+
+const referenced = (value: unknown): string | undefined => {
+	const match = typeof value === "string" ? REFERENCE.exec(value) : null;
+	return match?.[1] ?? match?.[2];
+};
+
+/** The providers models.json or a catalog says a key about, whether or not Pi has them now (a catalog's is gone while its key is not set). */
+export function declaredProviders(sources: KeyEnvSources): Map<string, { name?: string; keyEnv?: string }> {
+	const out = new Map<string, { name?: string; keyEnv?: string }>();
+	for (const c of sources.catalogs ?? []) out.set(c.provider, { name: c.providerName, keyEnv: c.name });
+	// models.json wins over a catalog.
+	for (const [id, value] of configuredKeys(sources.modelsPath)) out.set(id, { name: out.get(id)?.name, keyEnv: referenced(value) });
 	return out;
 }
 
@@ -52,11 +66,7 @@ export function keyEnvLookup(sources: KeyEnvSources): (provider: Provider) => Pr
 	return async (provider) => {
 		if (!provider.auth.apiKey) return undefined;
 		// models.json wins over a catalog and over Pi's own provider of the same name.
-		if (configured.has(provider.id)) {
-			const value = configured.get(provider.id);
-			const match = typeof value === "string" ? REFERENCE.exec(value) : null;
-			return match?.[1] ?? match?.[2];
-		}
+		if (configured.has(provider.id)) return referenced(configured.get(provider.id));
 		return sources.catalogs?.find((c) => c.provider === provider.id)?.name ?? asked(provider);
 	};
 }

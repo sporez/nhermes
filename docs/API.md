@@ -256,13 +256,25 @@ description that starts with `from <machine>:`. Uploads into such a chat are kep
 `peer:` agent; not listed today). `toolGroups` and `skillCount` are a local bot's. `thinking` is one of
 `off`, `minimal`, `low`, `medium`, `high`, `xhigh`. `avatar` is reserved.
 
-With feature `logins`, a local bot whose model's provider needs signing in also has
+With feature `logins`, a local bot whose model's provider cannot be used also has
 `signIn: {provider, name, reason, kind}` (absent otherwise): `provider` and `name` are the provider's id and
-name, `reason` is `needs signing in again` (a renewal or a sign-in failed) or `not signed in` (no sign-in and no
-key). `kind` says what fixes it: `oauth` (the provider has a sign-in: `logins.start`) or `key` (it only takes a
-key, `oauth: null` in `logins.list`: nothing expires, its key was never set or was removed; set it under Keys,
-and show it as needing a key rather than a sign-in). The owner's answers only: a network member never gets the
-field, and members' bots are not marked (ask that machine with `logins.list` and its `node`).
+name, `reason` is `needs signing in again` (a renewal or a sign-in failed), `not signed in` (no sign-in and no
+key) or `provider not available` (below). `kind` says what fixes it: `oauth` (the provider has a sign-in:
+`logins.start`) or `key` (it only takes a key, `oauth: null` in `logins.list`: nothing expires, its key was
+never set or was removed; set it under Keys, and show it as needing a key rather than a sign-in). The owner's
+answers only: a network member never gets the field, and members' bots are not marked (ask that machine with
+`logins.list` and its `node`).
+
+A bot's provider may not be on the gateway at all, so `logins.list` does not have it (no `keyEnv`), and `name`
+is then the id unless the gateway knows better. `kind` is `key` for all of these:
+
+- Its key is declared (a fetched model list such as Neuralwatt's, or `models.json`) and not set: `not signed
+  in`. A provider whose model list is fetched with its key is gone while that key is not set. `keys.list` has
+  the key, unset, with `models: <provider id>` in `usedBy`.
+- Its key is set and the model list is on its way: no `signIn`.
+- Anything else: `provider not available`. The list could not be fetched with the key that is set, or nothing
+  declares a provider by that id (a mistyped or removed one). No key is known to be missing, so show the
+  reason rather than asking for a key.
 
 ## Sessions
 
@@ -610,7 +622,7 @@ Every owner socket also gets, without subscribing:
 | `approval.resolved` | `{id, sessionId, choice, reason}`: `reason` is `answered` (on any device), `timeout` or `cancelled` (interrupt); a question's `choice` is `answer` or `dismiss` |
 | `jobs.changed` | `{}` |
 | `bots.changed` | `{}`: bots' settings changed, or a member machine's list of bots did; list them again |
-| `logins.changed` | `{provider}`: a provider on this gateway changed: signed in or out, a sign-in or renewal failed, it works again, a key it reads was set, replaced or removed, or its models appeared with a new key; list sign-ins and bots again (their `signIn`). Not sent for a member's sign-ins or keys (feature `logins`) |
+| `logins.changed` | `{provider}`: a provider on this gateway changed: signed in or out, a sign-in or renewal failed, it works again, a key it reads was set, replaced or removed, or its models appeared with a new key or could not be fetched; list sign-ins and bots again (their `signIn`). Not sent for a member's sign-ins or keys (feature `logins`) |
 | `room.updated` | `{room}`: a group chat was created or disbanded |
 | `room.event` | `{roomId, event}`: a group chat filed an event in its log |
 
@@ -758,7 +770,8 @@ comes out: only whether it is set, where from, and its last characters.
   that gateway (a member's too, for a key set or sent there) already reflect it. `logins.changed` names each
   provider that reads the key or whose status changed, and `bots.changed` follows when a local bot's `signIn`
   appeared, went or changed. A provider whose model list is fetched with its key (Neuralwatt) appears when the
-  list has arrived, with its own `logins.changed`.
+  list has arrived, with its own `logins.changed`, and goes when the key is removed. A list that arrives or
+  fails to is also followed by `bots.changed` when a local bot is on that provider.
 - With feature `keys.send`, a key can go to network members over the encrypted link. `keys.set`'s `alsoOn`
   sets the value here and then on those members; `keys.send` sends the value this gateway already has
   (`not_found` when it is not set, `invalid_params` for no machine named or for the gateway's own token,

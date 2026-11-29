@@ -14,8 +14,9 @@
 // `logins.json` (signed in with an expiry, a key, not signed in, a last failure, one open sign-in and a
 // key-only provider that names its key),
 // `login-device.json`, `login-prompt.json` (a choice), `login-paste.json` (a link and a pasted address),
-// `login-done.json`, `event-logins-changed.json`, `bot-signin.json` (a bot whose provider needs signing in) and
-// `bot-needs-key.json` (one whose provider only takes a key).
+// `login-done.json`, `event-logins-changed.json`, `bot-signin.json` (a bot whose provider needs signing in),
+// `bot-needs-key.json` (one whose provider only takes a key) and `bot-provider-gone.json` (one on a provider the
+// gateway does not have).
 // Memory: `memory-spaces.json`, `memory.json` (a bot's items, pinned first), `memory-search.json`,
 // `memory-item.json` (one added), `memory-shared.json` (a shared space's) and `memory-delete.json`.
 // Network, from alpha with beta: `network.json`, `network-update.json` (a switch turned on),
@@ -168,6 +169,7 @@ const c = await gateway("gamma", [
 	{ name: "main", displayName: "Main", default: true },
 	{ name: "coder", displayName: "Coder", description: "Writes code", model: "dev/dev-1" },
 	{ name: "writer", displayName: "Writer", description: "Writes prose", model: "keyonly/k-1" },
+	{ name: "drifter", displayName: "Drifter", description: "On a provider that is gone", model: "gone/g-1" },
 ]);
 try {
 	const { code } = a.core.members.invite();
@@ -387,6 +389,7 @@ try {
 	save("event-logins-changed.json", await owner.waitEvent("logins.changed"));
 	save("bot-signin.json", await c.api("GET /bots/coder"));
 	save("bot-needs-key.json", await c.api("GET /bots/writer"));
+	save("bot-provider-gone.json", await c.api("GET /bots/drifter"));
 	const device = await c.api<{ login: { id: string } }>("POST /logins", { provider: "dev" });
 	save("login-device.json", await c.api(`GET /logins/${device.login.id}`));
 	save("logins.json", await c.api("GET /logins"));

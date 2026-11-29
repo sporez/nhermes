@@ -188,9 +188,11 @@ L4 notes:
   restart.
 - A sign-in attempt that fails is only that session's failure: it does not set the last error, so a stored
   sign-in that still works is not marked.
-- The bot mark is `signIn: { provider, name, reason }` on the panel state's own bots (reason "needs
-  signing in again" or "not signed in"). Members' bots are not marked: the roster carries only the model
-  name. The client API's `bots.list` and `bots.get` carry the same mark for the owner (see Later).
+- The bot mark is `signIn: { provider, name, reason, kind }` on the panel state's own bots (reason "needs
+  signing in again" or "not signed in"). A provider that is not on the machine is marked too: "not signed in"
+  while the key declared for it is unset (a catalog's models are gone then), else "provider not available".
+  Members' bots are not marked: the roster carries only the model name. The client API's `bots.list` and
+  `bots.get` carry the same mark for the owner (see Later).
 
 ### Acceptance
 

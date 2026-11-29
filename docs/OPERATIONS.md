@@ -45,7 +45,8 @@ OpenAI-compatible endpoints such as a local server).
 Catalog providers need only their key. Set `NEURALWATT_API_KEY` (Keys tab, the client API or
 `nhermes secret set NEURALWATT_API_KEY`) and the gateway fetches Neuralwatt's model list at once, offers
 it in the pickers as `neuralwatt/<model>`, refreshes it every 12 hours and keeps the last list for starts
-without the network; removing the key withdraws the models. No restart, no `models.json`. A provider
+without the network; removing the key withdraws the models, and bots still set to one say they need the
+key. No restart, no `models.json`. A provider
 that `models.json` defines itself is left to that file, so delete its entry there to switch to the
 automatic list. Adding another such provider is one adapter in `src/models/` (see `neuralwatt.ts`), listed
 in `CATALOGS` in `src/models/catalogs.ts`. `scripts/neuralwatt-models.ts` still prints a `models.json`
@@ -248,8 +249,10 @@ call on it fails with "OAuth refresh failed". The gateway then:
 - marks the bots that use that provider in the Bots tab ("Needs sign-in: <provider>", linking to Logins)
   and in the app.
   The mark also shows for a provider that has no sign-in and no key at all; one that takes only a key reads
-  "Needs a key: <provider>" and links to Keys. Both are read without the network. Members' bots are not
-  marked.
+  "Needs a key: <provider>" and links to Keys. A bot whose model's provider is not on the machine, with no
+  key known to be missing (a mistyped or removed provider, or a model list that could not be fetched with the
+  key that is set), reads "Provider not available: <provider>". All are read without the network. Members'
+  bots are not marked.
 
 Signing in again, or one successful model call on the provider, clears all three. An ordinary API error or
 rate limit is not a sign-in failure.
