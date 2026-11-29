@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setImmediate as settle } from "node:timers/promises";
 import type { Models } from "@earendil-works/pi-ai";
 import { ModelRuntime, type ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import type { BotConfig } from "../../src/config.ts";
@@ -269,6 +270,78 @@ test("a model list on its way marks no bot, and one that does not come says the 
 		await botsTold(app, from);
 		assert.equal(await signIn(g.api, "alphalisted"), undefined);
 		assert.equal((await provider(g.api, "listed"))!.status.kind, "key");
+	} finally {
+		clearKeys();
+		await app.close();
+		await g.close();
+		await t.cleanup();
+	}
+});
+
+test("a key replaced or removed while its list is fetched is acted on at once, and what the old key brings is dropped", async () => {
+	clearKeys();
+	process.env.NHERMES_TOKEN = TOKEN;
+	const t = await tempDir();
+	const fetches: { key: string; answer: PromiseWithResolvers<ProviderModelConfig[]> }[] = [];
+	const slow: ProviderCatalog = {
+		...listed,
+		fetchModels: (key) => {
+			const answer = Promise.withResolvers<ProviderModelConfig[]>();
+			fetches.push({ key, answer });
+			return answer.promise;
+		},
+	};
+	const g = await realGateway(t.dir, "alpha", { bots: [{ name: "alphalisted", model: "listed/l-1" }], catalog: slow });
+	const app = await ApiSocketClient.connect(g.port);
+	const set = (value: string) => g.api("PUT /keys/LISTED_KEY_T", { value });
+	const list = (id: string): ProviderModelConfig[] => [{ ...LISTED_MODELS[0]!, id }];
+	const ids = () => g.runtime.getModels("listed").map((m) => m.id);
+	const asked = () => fetches.map((f) => f.key.slice(0, 4));
+	try {
+		// The first key fails after a second replaced it: that is no news, and the second is tried.
+		await set("sk-a-test-value-0000000000");
+		await set("sk-b-test-value-0000000000");
+		assert.deepEqual(asked(), ["sk-a"]);
+		fetches[0]!.answer.reject(new Error("401 unauthorized"));
+		await settle();
+		assert.deepEqual(asked(), ["sk-a", "sk-b"]);
+		assert.equal(g.core.catalogs.status()[0]!.error, null);
+		assert.equal(await signIn(g.api, "alphalisted"), undefined);
+		let from = app.events.length;
+		fetches[1]!.answer.resolve(LISTED_MODELS);
+		await told(app, "listed", from);
+		assert.deepEqual(ids(), ["l-1"]);
+
+		// A replaced key's list arrives late: it replaces nothing, and is not kept for the next start.
+		await set("sk-c-test-value-0000000000");
+		await set("sk-d-test-value-0000000000");
+		fetches[2]!.answer.resolve(list("l-old"));
+		await settle();
+		assert.deepEqual(asked(), ["sk-a", "sk-b", "sk-c", "sk-d"]);
+		assert.deepEqual(ids(), ["l-1"]);
+		assert.equal(g.core.db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'catalog.listed'")!.value.includes("l-old"), false);
+		fetches[3]!.answer.resolve(list("l-new"));
+		await settle();
+		assert.deepEqual(ids(), ["l-new"]);
+
+		// Removed while its list is on the way, then set again before that answers.
+		await set("sk-e-test-value-0000000000");
+		await app.call("keys.delete", { name: "LISTED_KEY_T" });
+		await set("sk-f-test-value-0000000000");
+		fetches[4]!.answer.resolve(list("l-old"));
+		await settle();
+		assert.deepEqual(asked().slice(4), ["sk-e", "sk-f"]);
+		assert.deepEqual(ids(), []);
+		assert.equal(await signIn(g.api, "alphalisted"), undefined);
+
+		// Removed for good: nothing more is fetched, and a late list does not bring the provider back.
+		await app.call("keys.delete", { name: "LISTED_KEY_T" });
+		from = app.events.length;
+		fetches[5]!.answer.resolve(list("l-old"));
+		await told(app, "listed", from);
+		assert.equal(fetches.length, 6);
+		assert.deepEqual(ids(), []);
+		assert.equal((await signIn(g.api, "alphalisted"))?.reason, "not signed in");
 	} finally {
 		clearKeys();
 		await app.close();

@@ -146,17 +146,30 @@ export class ProviderCatalogs {
 		return true;
 	}
 
+	/** One fetch per provider at a time: whoever asks during it, also after changing the key, waits for the same one. */
 	private refreshOne(c: ProviderCatalog): Promise<void> {
 		const running = this.inFlight.get(c.id);
 		if (running) return running;
-		const p = (async () => {
+		const p = this.fetchList(c).finally(() => {
+			this.inFlight.delete(c.id);
+			if (!this.registered.has(c.id)) this.listener?.(c.id);
+		});
+		this.inFlight.set(c.id, p);
+		return p;
+	}
+
+	/**
+	 * Fetches with the key that is set. What comes back for a key replaced or removed in the meantime, a list or
+	 * a failure, says nothing about the present one: it is dropped, and a new key is tried at once.
+	 */
+	private async fetchList(c: ProviderCatalog): Promise<void> {
+		for (;;) {
 			const key = process.env[c.keyEnv];
 			if (!key || this.definedInModelsJson().has(c.id)) return;
 			try {
 				const models = await c.fetchModels(key, this.fetchFn, AbortSignal.timeout(FETCH_TIMEOUT_MS));
+				if (process.env[c.keyEnv] !== key) continue;
 				if (models.length === 0) throw new Error("the provider listed no models");
-				// The key may have been removed while the list was on its way.
-				if (!process.env[c.keyEnv]) return;
 				this.db.run(
 					"INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
 					`catalog.${c.id}`,
@@ -166,16 +179,13 @@ export class ProviderCatalogs {
 				this.errors.delete(c.id);
 				log.info("model list updated", { provider: c.id, models: models.length });
 			} catch (error) {
+				if (process.env[c.keyEnv] !== key) continue;
 				const message = error instanceof Error ? error.message : String(error);
 				this.errors.set(c.id, message);
 				log.warn("could not fetch the model list; keeping the last one", { provider: c.id, error: message });
 			}
-		})().finally(() => {
-			this.inFlight.delete(c.id);
-			if (!this.registered.has(c.id)) this.listener?.(c.id);
-		});
-		this.inFlight.set(c.id, p);
-		return p;
+			return;
+		}
 	}
 
 	private register(c: ProviderCatalog, models: ProviderModelConfig[]): void {

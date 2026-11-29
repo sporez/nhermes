@@ -46,9 +46,9 @@ Catalog providers need only their key. Set `NEURALWATT_API_KEY` (Keys tab, the c
 `nhermes secret set NEURALWATT_API_KEY`) and the gateway fetches Neuralwatt's model list at once, offers
 it in the pickers as `neuralwatt/<model>`, refreshes it every 12 hours and keeps the last list for starts
 without the network; removing the key withdraws the models, and bots still set to one say they need the
-key. No restart, no `models.json`. A provider
-that `models.json` defines itself is left to that file, so delete its entry there to switch to the
-automatic list. Adding another such provider is one adapter in `src/models/` (see `neuralwatt.ts`), listed
+key. A key replaced while the list is being fetched is tried as soon as that fetch ends. No restart, no
+`models.json`. A provider that `models.json` defines itself is left to that file, so delete its entry there
+to switch to the automatic list. Adding another such provider is one adapter in `src/models/` (see `neuralwatt.ts`), listed
 in `CATALOGS` in `src/models/catalogs.ts`. `scripts/neuralwatt-models.ts` still prints a `models.json`
 for the Pi CLI. A bot's `model:` in config is its default;
 its chats follow it unless one was switched in the app. Sharing them with a running Pi CLI is

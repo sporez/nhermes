@@ -773,7 +773,9 @@ comes out: only whether it is set, where from, and its last characters.
   appeared, went or changed. A provider whose model list is fetched with its key (Neuralwatt) appears when the
   list has arrived, with its own `logins.changed`, and goes when the key is removed; `logins.list` keeps it, as
   needing the key, while a local bot is on it (see Provider sign-ins). A list that arrives or fails to is also
-  followed by `bots.changed` when a local bot is on that provider.
+  followed by `bots.changed` when a local bot is on that provider. A key replaced while its list is being
+  fetched is tried as soon as that fetch ends: what the old key brought, a list or a failure, is dropped, and
+  the list stays on its way until the new key's fetch ends.
 - With feature `keys.send`, a key can go to network members over the encrypted link. `keys.set`'s `alsoOn`
   sets the value here and then on those members; `keys.send` sends the value this gateway already has
   (`not_found` when it is not set, `invalid_params` for no machine named or for the gateway's own token,
