@@ -21,6 +21,7 @@ import {
 	type Registry,
 	type SubmissionId,
 	type SubmissionRecord,
+	type TaskId,
 	UsageDoc,
 	type UsageState,
 	type UserInput,
@@ -218,6 +219,11 @@ export class Engine {
 	 * a compaction), which an ordinary abort does not reach. */
 	async abort(id: ConvId, options: { background?: boolean } = {}): Promise<void> {
 		await (await this.conv(id)).abort(ctx, options);
+	}
+
+	/** Aborts one durable task (a wake-up a client cancelled); its abort handler runs. */
+	async abortTask(taskId: number): Promise<void> {
+		await this.harness.abortTask(taskId as unknown as TaskId, ctx);
 	}
 
 	async compact(id: ConvId, instructions?: string): Promise<void> {

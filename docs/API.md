@@ -77,7 +77,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -89,8 +89,8 @@ person can read; `details` is optional. Codes, with their HTTP status:
 - `features` lists optional capabilities by name: `events.replay` (see Following a chat), `cards` (see
   Cards), `questions` (see Questions), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
   Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
-  Every bot's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `push.apns`
-  (see Push notifications).
+  Every bot's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
+  Sessions), `push.apns` (see Push notifications).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -129,7 +129,8 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `sessions.unsubscribe` | socket only | yes | `id` |
 | `sessions.submit` | `POST /sessions/:id/submit` | yes | `text`, or `content`: blocks `{type: "text", text}` and `{type: "attachment", id}`; `requestId?`, `steer?` (boolean). `{status: "started" \| "queued" \| "steered", submission}`. A chat that is answering queues the message, unless `steer` is true: then it is placed after the running reply's current tool round (or at its end, if the reply finishes first) and the status is `steered`; `started` when nothing was running. Attachments and `requestId` work as without `steer`, and the steered turn names the `requestId` in `user.requestId`. **Queued to steer:** `steer: true` with the `requestId` of a message that is still `queued` withdraws that message and places the content of this call as a steer, so it runs now and once; its turn still names the original `requestId`. If that message was placed meanwhile, nothing is sent again and the status is `started` (`submission` is `placed` or `done`). Resend the same words and attachment ids. The same `requestId` is the same message, never sent twice; `submission` is `done` when a retry finds it already answered. While a bot's question waits in the chat, words without attachments answer it instead: `{status: "answered", approvalId}` (see Questions) |
 | `sessions.steer` | `POST /sessions/:id/steer` | yes | `text`. Placed after the current tool round. `{status: "steered" \| "started"}` |
-| `sessions.interrupt` | `POST /sessions/:id/interrupt` | yes | Stops the run and withdraws its approvals. It also stops the tasks the chat's bot handed to other bots in the background (on this machine or another), so their answers never arrive and start another run; the chat gets a notice for each (`call` names it). It also withdraws every message still queued behind the run: those never run, and their `requestId`s never get a turn, so clients should show them as not sent. `{interrupted}` |
+| `sessions.interrupt` | `POST /sessions/:id/interrupt` | yes | Stops the run and withdraws its approvals. It also stops the tasks the chat's bot handed to other bots in the background (on this machine or another), so their answers never arrive and start another run; the chat gets a notice for each (`call` names it). It also cancels the chat's wake-ups (`wakeUps`). It also withdraws every message still queued behind the run: those never run, and their `requestId`s never get a turn, so clients should show them as not sent. `{interrupted}` |
+| `sessions.cancelWakeUp` | `DELETE /sessions/:id/wakeups/:wakeId` | yes | Cancels one of the chat's pending wake-ups (an `id` from its `wakeUps`), so it never posts its note. `{cancelled: true}`; `not_found` when it is no longer pending (it fired, or was cancelled). Feature `wakeups` |
 | `sessions.compact` | `POST /sessions/:id/compact` | yes | `instructions?`. `{started: true}` |
 | `sessions.usage` | `GET /sessions/:id/usage` | yes | `{usage}` |
 | `sessions.context` | `GET /sessions/:id/context` | yes | `{parts: [{id, label, tokens}], used, max, percent, estimated, model}` |
@@ -285,7 +286,8 @@ Provider sign-ins). `kind` is `key` for all of these:
   "source": "app", "createdAt": 1761139200000, "lastActiveAt": 1761139260000, "messageCount": 4,
   "running": false, "archived": false, "pinned": true, "model": {"provider": "faux", "id": "faux-2"},
   "thinking": "low", "yolo": false, "approvalMode": "smart", "approvalsWaiting": 0,
-  "parentId": null, "jobId": null
+  "parentId": null, "jobId": null,
+  "wakeUps": [{"id": "162", "at": 1761146400000, "note": "Read the logs again.", "setAt": 1761139260000}]
 }
 ```
 
@@ -293,6 +295,13 @@ Provider sign-ins). `kind` is `key` for all of these:
 session for a group chat). `model` and `thinking` are the chat's: its own when it chose them, else its
 bot's. `yolo` is the chat's Bypass switch: approvals are skipped (deny rules and changes to the gateway's
 configuration still apply); it resets when the gateway restarts.
+
+`wakeUps` (feature `wakeups`) are the chat's pending wake-ups, soonest first; empty when there are none. A bot
+sets one with its `wake_me` tool to be woken later in the same chat instead of waiting in a shell: at `at` its
+`note` is posted into the chat as a message (`user.from` `{kind: "wake"}`, see Turns) and the bot carries on
+from there. `setAt` is when it was set; both are Unix milliseconds. A wake-up is at most a day away. The list
+changes with `session.updated`: when one is set, fires or is cancelled (`sessions.cancelWakeUp`, Stop, or the
+bot itself). One set before the gateway restarts is pending again once the gateway is back.
 
 ## Turns
 
@@ -326,7 +335,8 @@ answer, in order.
   bot handed it in the background (`delegate` with `wait: false`); `bot` is the bot's name as in the `delegate`
   call's `args.bot`, `task` what it was asked (up to 1000 characters), `call` the `delegate` call's tool item
   `id`, and `failed: true` when it could not finish, with the reason as the text. `{kind: "schedule", job,
-  name}`: a scheduled task's run, with the task's prompt as the text. The content is what was posted, without
+  name}`: a scheduled task's run, with the task's prompt as the text. `{kind: "wake", id, note, setAt}`: a
+  wake-up the chat's bot set (`id` and `setAt` as in the session's `wakeUps`), with its note as the text. The content is what was posted, without
   the line the model reads before it.
 - Content blocks: `{type: "text", text}`, `{type: "attachment", attachment: {id, kind, name, pages?}}`
   (`kind`: `image`, `pdf`, `file`; `id` is `null` only when an old upload's file is gone).
@@ -616,7 +626,7 @@ Every owner socket also gets, without subscribing:
 
 | Event | Data |
 |---|---|
-| `session.updated` | `{session}`: a chat's row changed (title, a run starting or ending, pins, settings) |
+| `session.updated` | `{session}`: a chat's row changed (title, a run starting or ending, pins, settings, its `wakeUps`) |
 | `session.deleted` | `{id, botId}` |
 | `sessions.changed` | `{botId}`: several of a bot's chats may have changed; list them again |
 | `approval.requested` | `{approval}` |

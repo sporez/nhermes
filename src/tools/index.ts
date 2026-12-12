@@ -34,7 +34,7 @@ export const GROUP_LABELS: Record<string, { label: string; description: string }
 	memory: { label: "Memory", description: "remember, recall, forget" },
 	skills: { label: "Skills", description: "skill (load a SKILL.md by name)" },
 	self: { label: "Self-management", description: "self_info, self_models, nhermes_docs, change own setup" },
-	schedule: { label: "Scheduled Tasks", description: "schedule_create, schedule_list, …" },
+	schedule: { label: "Scheduled Tasks", description: "schedule_create, schedule_list, …, wake_me (be woken later in the same chat)" },
 	delegate: { label: "Delegation", description: "delegate to another bot" },
 	notify: { label: "Notifications", description: "notify (push notifications to the owner)" },
 	browser: { label: "Browser Automation", description: "Playwright: open, snapshot, click, type, screenshot" },

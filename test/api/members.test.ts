@@ -286,3 +286,35 @@ test("a member on the encrypted port reaches only member operations, this machin
 		await cleanup();
 	}
 });
+
+test("a wake-up set by beta's bot shows on alpha's chat, and alpha cancels it on beta", async () => {
+	const n = await network();
+	const app = await ApiSocketClient.connect(n.a.port);
+	const wakesOnAlpha = (sid: string, count: number) =>
+		new Promise<void>((resolve) => {
+			if (n.a.core.memberChats.wakeUps(sid).length === count) return resolve();
+			const off = n.a.core.hub.onGlobal((e) => {
+				if (e.type !== "sessions.changed" || e.sessionId !== sid || n.a.core.memberChats.wakeUps(sid).length !== count) return;
+				off();
+				resolve();
+			});
+		});
+	try {
+		const { session } = await app.call<{ session: Session }>("sessions.create", { botId: "nasbot-beta" });
+		const sid = session.id;
+		n.b.faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("wake_me", { in: "1h", note: "Check the scrub again." })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxText("I'll look in an hour.")]),
+		]);
+		await app.call("sessions.submit", { id: sid, text: "Watch the disk scrub" });
+		await wakesOnAlpha(sid, 1);
+		const { session: row } = await http(n.a.port)<{ session: { wakeUps: { id: string; note: string }[] } }>(`GET /sessions/${sid}`);
+		assert.equal(row.wakeUps[0]?.note, "Check the scrub again.");
+		assert.deepEqual(await app.call("sessions.cancelWakeUp", { id: sid, wakeId: row.wakeUps[0]!.id }), { cancelled: true });
+		await wakesOnAlpha(sid, 0);
+		assert.deepEqual(n.b.core.wakeUps.list(sid), [], "cancelled on beta, where it was set");
+	} finally {
+		await app.close();
+		await n.close();
+	}
+});

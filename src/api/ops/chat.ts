@@ -142,6 +142,17 @@ export const chatOps: Op[] = [
 		handle: async (p, cx) => ({ interrupted: await cx.core.sessions.interrupt(localSession(cx, p.str("id")).id) }),
 	},
 	{
+		name: "sessions.cancelWakeUp",
+		forward: true,
+		http: "DELETE /sessions/:id/wakeups/:wakeId",
+		members: true,
+		handle: async (p, cx) => {
+			const row = localSession(cx, p.str("id"));
+			if (!(await cx.core.wakeUps.cancel(row.id, p.str("wakeId")))) throw new ApiError("not_found", "That wake-up is not set any more: it may have just fired or been cancelled.");
+			return { cancelled: true };
+		},
+	},
+	{
 		name: "sessions.compact",
 		forward: true,
 		http: "POST /sessions/:id/compact",

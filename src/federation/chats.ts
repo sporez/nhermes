@@ -11,6 +11,7 @@ import type { Hub } from "../core/events.ts";
 import type { SessionRow, Sessions } from "../core/sessions.ts";
 import { logger } from "../log.ts";
 import { thinkingLevel } from "./roster.ts";
+import type { WakeUpJson } from "../api/shapes/chat.ts";
 import type { ApiEvent } from "../api/socket.ts";
 import { ApiClient, RemoteError } from "../remote/api-client.ts";
 import type { Members } from "./members.ts";
@@ -107,6 +108,8 @@ export class MemberChats {
 	private readonly links = new Map<string, Link>();
 	private readonly listeners = new Map<string, Set<Listener>>();
 	private readonly running = new Set<string>();
+	/** The wake-ups each chat's bot has set on the member, as it last reported them. */
+	private readonly wakes = new Map<string, WakeUpJson[]>();
 	/** The reply parts of each running turn here, for the catalogue's preview and the notification. */
 	private readonly replies = new Map<string, string[]>();
 	/** The member's approval request ids → the ask waiting here. */
@@ -118,6 +121,11 @@ export class MemberChats {
 
 	isRunning(id: string): boolean {
 		return this.running.has(id);
+	}
+
+	/** A chat's pending wake-ups on the member (docs/API.md "Sessions"). */
+	wakeUps(id: string): WakeUpJson[] {
+		return this.wakes.get(id) ?? [];
 	}
 
 	/** Closes the links to machines that are no longer members. */
@@ -172,6 +180,7 @@ export class MemberChats {
 	/** The chat was deleted here: delete it on the member too (best effort). */
 	async deleted(row: SessionRow): Promise<void> {
 		this.running.delete(row.id);
+		this.wakes.delete(row.id);
 		await this.link(row.remote_node!)
 			.call("sessions.delete", { id: row.id })
 			.catch((e: unknown) => log.warn("could not delete the chat on the member", { session: row.id, error: String(e) }));
@@ -256,8 +265,9 @@ export class MemberChats {
 			case "session.updated": {
 				// The member sends these whether or not the chat is subscribed, so they also correct `running` when a
 				// turn's end was missed.
-				const { title, running } = e.data.session as { title?: unknown; running?: unknown };
+				const { title, running, wakeUps } = e.data.session as { title?: unknown; running?: unknown; wakeUps?: unknown };
 				if (typeof title === "string" && title && title !== row.title) sessions.recordRemote(id, { title });
+				if (Array.isArray(wakeUps)) this.setWakes(id, wakeUps);
 				if (typeof running === "boolean") this.setRunning(id, running);
 				return;
 			}
@@ -269,6 +279,19 @@ export class MemberChats {
 
 	private emit(id: string, e: ApiEvent): void {
 		for (const fn of this.listeners.get(id) ?? []) fn(e);
+	}
+
+	/** Keeps only well-formed entries; a change tells clients the chat's row changed. */
+	private setWakes(id: string, list: unknown[]): void {
+		const next = list.filter((w): w is WakeUpJson => {
+			const x = w as Partial<WakeUpJson> | null;
+			return typeof x?.id === "string" && typeof x.at === "number" && typeof x.note === "string" && typeof x.setAt === "number";
+		}).map(({ id, at, note, setAt }) => ({ id, at, note, setAt }));
+		if (JSON.stringify(next) === JSON.stringify(this.wakeUps(id))) return;
+		if (next.length) this.wakes.set(id, next);
+		else this.wakes.delete(id);
+		const row = this.d.sessions().get(id);
+		if (row) this.d.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
 	}
 
 	private setRunning(id: string, running: boolean): void {

@@ -5,6 +5,7 @@ import { splitModel } from "../../config.ts";
 import type { Bot } from "../../core/bots.ts";
 import type { ApprovalRequest, UsageSummary } from "../../core/events.ts";
 import type { SessionRow } from "../../core/sessions.ts";
+import type { WakeUp } from "../../core/wakeups.ts";
 import { type ContentBlock, redactJson, type Turn, type TurnItem } from "../../core/turns.ts";
 import { redact } from "../../log.ts";
 import { LIMITS } from "../ops/gateway.ts";
@@ -76,8 +77,14 @@ export async function sessionJson(core: Core, row: SessionRow) {
 		approvalsWaiting: core.approvals.pendingFor(row.id).length,
 		parentId: row.parent_id,
 		jobId: row.job_id,
+		wakeUps: row.remote_node ? core.memberChats.wakeUps(row.id) : core.wakeUps.list(row.id).map(wakeUpJson),
 	};
 }
+
+/** A wake-up the chat's bot set (wake_me): `at` and `setAt` in Unix milliseconds. */
+export type WakeUpJson = { id: string; at: number; note: string; setAt: number };
+
+export const wakeUpJson = (w: WakeUp): WakeUpJson => ({ id: w.id, at: w.at, note: redact(w.note), setAt: w.setAt });
 
 function contentJson(blocks: ContentBlock[]) {
 	return blocks.map((b) => {

@@ -18,6 +18,7 @@ import { GATEWAY_TOOLS, gatewayFilesPattern } from "./core/policy.ts";
 import { JevReviewer, ReviewLog } from "./core/review.ts";
 import { Secrets } from "./core/secrets.ts";
 import { Updates, type UpdatesOptions } from "./core/updates.ts";
+import { WakeUps } from "./core/wakeups.ts";
 import { Settings } from "./core/settings.ts";
 import { Members, type MembersOptions } from "./federation/members.ts";
 import { MemberChats } from "./federation/chats.ts";
@@ -48,6 +49,7 @@ import { askFeature } from "./tools/ask.ts";
 import { cardsFeature } from "./tools/cards.ts";
 import { scheduleFeature } from "./tools/schedule.ts";
 import { webFeature } from "./tools/web.ts";
+import { wakeFeature } from "./tools/wake.ts";
 import { Browsers } from "./computer/browser.ts";
 import { browserFeature } from "./tools/browser.ts";
 import { desktopFeature } from "./tools/desktop.ts";
@@ -83,6 +85,8 @@ export type Core = {
 	memory: MemoryStore;
 	skills: Skills;
 	scheduler: Scheduler;
+	/** Wake-ups bots set in their chats (wake_me). */
+	wakeUps: WakeUps;
 	/** Group chats between this gateway's bots. */
 	rooms: Rooms;
 	notifier: Notifier;
@@ -158,6 +162,8 @@ export type CoreOptions = {
 	/** MCP connection timings and HTTP call (tests). */
 	mcpTuning?: Partial<Tuning>;
 	mcpFetch?: typeof fetch;
+	/** The clock wake_me sets times from (tests move it). */
+	wakeClock?: () => number;
 };
 
 /** Services features may reach at call time (they are created after the engine opens). */
@@ -301,6 +307,15 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		},
 		pickableModels: (current) => pickableModels(models, config.modelLists.hide, current),
 	};
+	// The engine opens after the features are built; nothing aborts a wake-up before then.
+	let engineRef: Engine | undefined;
+	const wakeUps = new WakeUps({
+		abort: async (taskId) => engineRef?.abortTask(taskId),
+		changed: (sessionId) => {
+			const row = sessions?.get(sessionId);
+			if (row) hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId });
+		},
+	});
 	const desktop = desktopFeature(late);
 	const features = [
 		memoryFeature(late, memory),
@@ -309,6 +324,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		cardsFeature(late),
 		askFeature(late, { approvals: () => approvals, attentionSession: (id) => rootSession(sessions!, id), deadline: (id) => scheduler?.questionDeadline(id) }),
 		scheduleFeature(late, () => scheduler!, () => notifier),
+		wakeFeature(late, { wakeUps: () => wakeUps, now: options.wakeClock }),
 		webFeature(late),
 		browserFeature(late, () => browsers),
 		desktop,
@@ -316,7 +332,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		openchamberFeature(late, { settingsPath: options.openchamberSettingsPath }),
 		...(options.features?.(late) ?? []),
 	];
-	for (const f of features) for (const [k, v] of f.groups ?? []) toolGroups.set(k, v);
+	// Two features may add to one group (wake_me joins the schedule tools).
+	for (const f of features) for (const [k, v] of f.groups ?? []) toolGroups.set(k, [...(toolGroups.get(k) ?? []), ...v]);
 	const alwaysTools = features.flatMap((f) => f.always ?? []);
 
 	const promptParts: PromptPart[] = [
@@ -388,6 +405,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		},
 		extensions,
 	);
+	engineRef = engine;
 	mcpTools.attach(engine.registry);
 	sessions = new Sessions(engine, db, bots, hub, approvals, agentFor, (m) => logins.modelOutcome(m));
 	// The chats of a bot that are followed hear about its spaces; one space belongs to all of the bot's chats.
@@ -467,6 +485,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		memory,
 		skills,
 		scheduler,
+		wakeUps,
 		rooms,
 		notifier,
 		localNotifier,

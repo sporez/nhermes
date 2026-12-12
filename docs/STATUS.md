@@ -46,7 +46,11 @@ Delegation, `peer:` agents and member bots' group chat turns run over the client
 groups and MCP servers, a member's bot edited on its machine (`test/api/bots.test.ts`); gateway settings,
 keys (never returned), scheduled tasks, logs, usage, files, software and actions (`test/api/manage.test.ts`); a
 member's client reads a shared bot's skills, prompt and MCP servers without the edit switch, never a private
-bot's (`test/api/bots.test.ts`, `test/federation/mcp.test.ts`).
+bot's (`test/api/bots.test.ts`, `test/federation/mcp.test.ts`). Wake-ups (`wake_me`): the note posted into the same
+chat at its time as a `wake` message the owner filter never counts as the owner's, pending again and fired after a
+restart, cancelled by Stop and by `sessions.cancelWakeUp`, the session's `wakeUps`, and the limits (10 s to 24 h, 5
+per chat, 20 in a row without the owner writing) (`test/tools/wake.test.ts`); a member's bot's wake-ups shown and
+cancelled through this gateway (`test/api/members.test.ts`). Not yet live.
 
 What the panel does that the app could not is added as client API operations, automated with the faux model:
 memory listed, searched, added, changed and removed per bot and shared space, one owner kept from another's

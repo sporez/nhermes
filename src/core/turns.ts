@@ -74,10 +74,13 @@ export type Turn = {
 
 /**
  * Who posted a message that is not the owner's: a bot answering a task it was handed in the background
- * (`call`: the `delegate` call that handed it over; `failed`: it could not finish, and the text says why), or a
- * scheduled task's run.
+ * (`call`: the `delegate` call that handed it over; `failed`: it could not finish, and the text says why), a
+ * scheduled task's run, or a wake-up the chat's bot set (`id`: the wake-up's; `setAt`: when, epoch ms).
  */
-export type MessageFrom = { kind: "delegate"; bot: string; task: string; call?: string; failed?: true } | { kind: "schedule"; job: string; name: string };
+export type MessageFrom =
+	| { kind: "delegate"; bot: string; task: string; call?: string; failed?: true }
+	| { kind: "schedule"; job: string; name: string }
+	| { kind: "wake"; id: string; note: string; setAt: number };
 
 /**
  * A message submitted with a request id, or posted for someone other than the owner, is this kind of entry
@@ -95,7 +98,8 @@ export function turnUser(entry: EntryRecord, m: { content: string | Block[]; tim
 	return { content: userContent(content), at, ...(typeof requestId === "string" ? { requestId } : {}), ...(data?.from ? { from: fromShown(data.from) } : {}) };
 }
 
-const fromShown = (from: MessageFrom): MessageFrom => (from.kind === "delegate" ? { ...from, task: redact(from.task) } : from);
+const fromShown = (from: MessageFrom): MessageFrom =>
+	from.kind === "delegate" ? { ...from, task: redact(from.task) } : from.kind === "wake" ? { ...from, note: redact(from.note) } : from;
 
 /** The entry a message is submitted with, when it has a request id or is posted for someone else. */
 export function userEntry(data: UserEntryData): { kind: typeof REQUESTED_USER; data: UserEntryData } | undefined {

@@ -47,8 +47,8 @@ export type AgentDeps = {
 	mcpTool?: (name: string) => { server: string; tool: string; readOnly: boolean } | undefined;
 };
 
-/** Messages in a chat that the gateway wrote, not the owner (delegation reports, scheduled prompts). */
-export const NOT_THE_OWNER = /^\[(Result from bot|[\w-]+ could not finish|Scheduled task)/;
+/** Messages in a chat that the gateway wrote, not the owner (delegation reports, scheduled prompts, wake-ups). */
+export const NOT_THE_OWNER = /^\[(Result from bot|[\w-]+ could not finish|Scheduled task|Wake-up you set)/;
 
 /** A short answer's meaning is usually near the end of the reply it answers. */
 const REPLY_FOR_REVIEW_CHARS = 4000;

@@ -35,6 +35,15 @@ export function parseSchedule(text: string, timezone: string): ScheduleSpec {
 	return { kind: "cron", expr: t };
 }
 
+/** A length of time like "90s", "10m", "2h" or "1h 30m", in seconds; undefined when it is not one. */
+export function parseDuration(text: string): number | undefined {
+	const t = text.trim().toLowerCase();
+	if (!/^(\d+\s*(s|sec|m|min|h|hr|d|day)s?\s*)+$/.test(t)) return undefined;
+	let seconds = 0;
+	for (const m of t.matchAll(/(\d+)\s*(sec|min|hr|day|s|m|h|d)s?/g)) seconds += Number(m[1]) * UNITS[m[2]!]!;
+	return seconds;
+}
+
 /** An ISO date-time; without an offset it is read in `timezone`. Returns epoch milliseconds. */
 export function parseLocal(text: string, timezone: string): number {
 	if (/[zZ]$|[+-]\d\d:?\d\d$/.test(text)) return Date.parse(text);

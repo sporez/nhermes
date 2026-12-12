@@ -10,7 +10,8 @@
 // card the bot built;
 // `events-question.jsonl` and `turns-question.json` a turn that asks the owner a question and carries on with
 // the answer (`approvals-question.json`, `subscribe-question.json` while it waits), and `submit-answered.json` a
-// typed reply taken as a question's answer. Provider sign-ins, from a third gateway with fake providers:
+// typed reply taken as a question's answer. Wake-ups: `turns-wake.json` (a turn a wake-up started, `user.from`
+// `wake`), `session-wakeup.json` and `event-session-wakeup.json` (a chat with one pending) and `wakeup-cancel.json`. Provider sign-ins, from a third gateway with fake providers:
 // `logins.json` (signed in with an expiry, a key, not signed in, a last failure, one open sign-in, a
 // key-only provider that names its key, and Neuralwatt, which a bot is on and which is not on the gateway while
 // its key is unset),
@@ -155,7 +156,8 @@ const gateway = async (name: string, bots: Parameters<typeof testConfig>[1]) => 
 	const fake = fakeLogins(models);
 	const d = join(dir, name);
 	const config = testConfig(d, bots, { node: { name } });
-	const core = await createCore(config, { models: fake.models, renderPdf: async () => [pngBytes(10, 14)], spaces: { run: cua }, features: () => [{ groups: new Map([["reminders", [reminders, screenshot]]]) }] });
+	// wake_me reads a clock 9.8 s behind, so a "10s" wake-up fires at once.
+	const core = await createCore(config, { models: fake.models, renderPdf: async () => [pngBytes(10, 14)], spaces: { run: cua }, features: () => [{ groups: new Map([["reminders", [reminders, screenshot]]]) }], wakeClock: () => Date.now() - 9_800 });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0 });
 	return { core, server, config, faux, fake, api: http(server.port) };
 };
@@ -336,6 +338,31 @@ try {
 	await app.waitEvent((e) => e.event === "approval.requested" && (e.data.approval as { toolCallId?: string }).toolCallId === "call_ask2", 10000);
 	save("submit-answered.json", await app.call("sessions.submit", { id: askChat.id, text: "mango sticky rice" }));
 	await app.waitEvent((e) => e.event === "turn.finished" && e.sessionId === askChat.id && app.events.filter((x) => x.event === "turn.finished" && x.sessionId === askChat.id).length === 2, 15000);
+
+	// A wake-up that fired (its turn's `user.from`), then one pending in the chat's row, and cancelling it.
+	const { session: wakeChat } = await app.call<{ session: { id: string } }>("sessions.create", { botId: "main" });
+	await app.call("sessions.subscribe", { id: wakeChat.id });
+	const wakeTurns = (n: number) => (e: { event: string; sessionId?: string }) => e.event === "turn.finished" && e.sessionId === wakeChat.id && app.events.filter((x) => x.event === "turn.finished" && x.sessionId === wakeChat.id).length === n;
+	a.faux.setResponses([
+		fauxAssistantMessage([fauxToolCall("wake_me", { in: "10s", note: "Check whether the deploy finished." }, { id: "call_wake" })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxText("I'll check back shortly.")]),
+		fauxAssistantMessage([fauxText("The deploy finished.")]),
+	]);
+	await app.call("sessions.submit", { id: wakeChat.id, text: "Deploy, then tell me when it is done", requestId: "fixture-5" });
+	await app.waitEvent(wakeTurns(2), 15000);
+	save("turns-wake.json", await a.api(`GET /sessions/${wakeChat.id}/turns`));
+	a.faux.setResponses([
+		fauxAssistantMessage([fauxToolCall("wake_me", { in: "2h", note: "Read the logs again." }, { id: "call_wake2" })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxText("I'll look again in two hours.")]),
+	]);
+	const beforeWake = app.events.length;
+	await app.call("sessions.submit", { id: wakeChat.id, text: "Keep an eye on the logs", requestId: "fixture-6" });
+	await app.waitEvent(wakeTurns(3), 15000);
+	const wakeRow = await app.waitEvent((e) => app.events.indexOf(e) >= beforeWake && e.event === "session.updated" && (e.data.session as { id: string; wakeUps: unknown[] }).id === wakeChat.id && (e.data.session as { wakeUps: unknown[] }).wakeUps.length === 1, 10000);
+	save("event-session-wakeup.json", wakeRow);
+	const pendingWake = await a.api<{ session: { wakeUps: { id: string }[] } }>(`GET /sessions/${wakeChat.id}`);
+	save("session-wakeup.json", pendingWake);
+	save("wakeup-cancel.json", await a.api(`DELETE /sessions/${wakeChat.id}/wakeups/${pendingWake.session.wakeUps[0]!.id}`));
 
 	// A chat with beta's bot through alpha.
 	const remote = await app.call<{ session: { id: string } }>("sessions.create", { botId: "nasbot-beta" });
