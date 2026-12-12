@@ -50,7 +50,11 @@ bot's (`test/api/bots.test.ts`, `test/federation/mcp.test.ts`). Wake-ups (`wake_
 chat at its time as a `wake` message the owner filter never counts as the owner's, pending again and fired after a
 restart, cancelled by Stop and by `sessions.cancelWakeUp`, the session's `wakeUps`, and the limits (10 s to 24 h, 5
 per chat, 20 in a row without the owner writing) (`test/tools/wake.test.ts`); a member's bot's wake-ups shown and
-cancelled through this gateway (`test/api/members.test.ts`). Not yet live.
+cancelled through this gateway (`test/api/members.test.ts`). Not yet live. Compaction: the summary shown as a notice
+and never as the owner's message, live and in history alike, for `/compact` on an idle chat, one in the background
+that lands after the answer, and one a run waits for, whose turn keeps the rest of its reply; nothing to compress and
+a failed one said so; a notice written during a run no longer hides that reply in history
+(`test/api/compaction.test.ts`). Not yet live.
 
 What the panel does that the app could not is added as client API operations, automated with the faux model:
 memory listed, searched, added, changed and removed per bot and shared space, one owner kept from another's

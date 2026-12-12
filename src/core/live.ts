@@ -10,7 +10,7 @@ import { logger, redact } from "../log.ts";
 import type { Hub, RunStatus, UsageSummary } from "./events.ts";
 import { CARD_TOOLS, type CardDetails, cardNote } from "./cards.ts";
 import { textOf, toolPreview, userDisplay } from "./transcript.ts";
-import { cardItem, type LivePartial, projectTurns, replyItemId, type RunRecord, toolStatus, type TurnItem, type TurnUsage, turnId, turnUser } from "./turns.ts";
+import { cardItem, compactionItem, isAnswer, type LivePartial, noticeTurn, projectTurns, replyItemId, type RunRecord, toolStatus, type TurnItem, type TurnUsage, turnId, turnUser } from "./turns.ts";
 
 const log = logger("live");
 
@@ -51,6 +51,8 @@ export class LiveSession {
 	/** The turn open now (named after its user message), its model replies so far, and its tool calls. */
 	private turn: string | undefined;
 	private ordinal = 0;
+	/** The open turn has its answer: a notice from here on is not part of it (as in core/turns.ts). */
+	private answered = false;
 	private opened = { text: false, reasoning: false };
 	private tools = new Map<string, ToolItem>();
 	/** `show` and `ask` calls in flight: not announced as tool items; a card (or a failed call) is announced when one ends. */
@@ -115,9 +117,7 @@ export class LiveSession {
 					break;
 				case "message_start": {
 					const m = e.message as Msg;
-					if (m.role === "user") {
-						this.prompt = userDisplay(m.content);
-					} else if (m.role === "assistant") {
+					if (m.role === "assistant") {
 						this.beginMessage(m.timestamp);
 						this.applyWholeMessage(m);
 					}
@@ -174,7 +174,10 @@ export class LiveSession {
 					this.emit({ type: "usage", usage: await this.hooks.usage(this.sessionId) });
 					break;
 				case "compaction_start":
-					this.emit({ type: "notice", message: "Compressing context…" });
+					this.emit({ type: "notice", message: "Compressing context…", compaction: "started" });
+					break;
+				case "compaction_end":
+					this.emit({ type: "notice", message: this.compactionOutcome(e, events), compaction: "ended" });
 					break;
 				default:
 					break;
@@ -182,12 +185,21 @@ export class LiveSession {
 		}
 	}
 
+	/** Why a compaction the owner asked for left no summary; "" when it made one, or when the gateway started it itself. */
+	private compactionOutcome(e: Extract<AgentEvent, { type: "compaction_end" }>, batch: readonly AgentEvent[]): string {
+		if (e.reason !== "manual") return "";
+		if (e.error !== undefined) return `The context could not be compressed. ${e.error}`;
+		// Durable hands a summary in as a submission of its own, in the same commit.
+		const placed = batch.some((x) => x.type === "submission" && x.record.requestId === `compaction:${e.taskId}`);
+		return placed ? "" : "There is nothing to compress yet.";
+	}
+
 	private fromSnapshot(entries: readonly EntryRecord[], running: boolean, partial: Msg | undefined): void {
 		// Prompt: the newest user message; run text: assistant texts after it.
 		let lastUser = -1;
 		for (let i = entries.length - 1; i >= 0; i--) {
 			const m = entries[i]!.model?.[0] as Msg | undefined;
-			if (m?.role === "user") {
+			if (m?.role === "user" && entries[i]!.kind !== "pi.compaction") {
 				lastUser = i;
 				this.prompt = userDisplay(m.content);
 				break;
@@ -196,6 +208,7 @@ export class LiveSession {
 		this.runParts = [];
 		this.turn = lastUser >= 0 ? turnId(entries[lastUser]!.id as number) : undefined;
 		this.ordinal = 0;
+		this.answered = false;
 		this.tools.clear();
 		this.shows.clear();
 		for (const entry of entries.slice(lastUser + 1)) if ((entry.model?.[0] as Msg | undefined)?.role === "assistant") this.ordinal++;
@@ -308,6 +321,12 @@ export class LiveSession {
 	}
 
 	private endMessage(entry: EntryRecord): void {
+		if (entry.kind === "pi.compaction") {
+			const item = compactionItem(entry);
+			if (this.turn && this.running && !this.answered) this.emit({ type: "item.finished", turnId: this.turn, item });
+			else this.emit({ type: "turn.added", turn: noticeTurn(item) });
+			return;
+		}
 		const m = entry.model?.[0] as Msg | undefined;
 		if (!m) return;
 		if (m.role === "user") {
@@ -330,6 +349,7 @@ export class LiveSession {
 		const thought = this.thinking.filter(Boolean).join("\n");
 		if (thought) this.runReasoning.push(thought);
 		this.finishReply(m, text, thought);
+		this.answered = isAnswer(m);
 		this.lastAssistant = { stopReason: m.stopReason, errorMessage: m.errorMessage };
 		this.hooks.onModelOutcome?.({ provider: m.provider, stopReason: m.stopReason, errorMessage: m.errorMessage });
 		this.blocks = [];
@@ -342,6 +362,7 @@ export class LiveSession {
 		if (this.turn && this.running) this.endTurn("complete");
 		this.turn = turnId(entry.id as number);
 		this.ordinal = 0;
+		this.answered = false;
 		this.tools.clear();
 		this.shows.clear();
 		this.turnUsage = undefined;

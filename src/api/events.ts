@@ -18,7 +18,8 @@ const log = logger("api-events");
 export function chatEvent(e: SessionEvent): { event: string; data: Record<string, unknown> } | undefined {
 	switch (e.type) {
 		case "turn.started":
-			return { event: "turn.started", data: { turn: turnJson(e.turn) } };
+		case "turn.added":
+			return { event: e.type, data: { turn: turnJson(e.turn) } };
 		case "item.started":
 		case "item.updated":
 		case "item.finished":
@@ -35,7 +36,7 @@ export function chatEvent(e: SessionEvent): { event: string; data: Record<string
 		case "usage":
 			return { event: "usage.updated", data: { usage: usageJson(e.usage) } };
 		case "notice":
-			return { event: "session.notice", data: { kind: e.message.startsWith("Compressing") ? "compacting" : "notice", text: redact(e.message), ...(e.call ? { call: e.call } : {}) } };
+			return { event: "session.notice", data: { kind: e.compaction === "started" ? "compacting" : e.compaction === "ended" ? "compacted" : "notice", text: redact(e.message), ...(e.call ? { call: e.call } : {}) } };
 		case "spaces":
 			return { event: "spaces.changed", data: { spaces: e.spaces.map(spaceJson) } };
 		default:

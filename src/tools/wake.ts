@@ -34,7 +34,8 @@ export function wokenInARow(entries: readonly EntryRecord[]): number {
 	let n = 0;
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const e = entries[i]!;
-		if ((e.model?.[0] as { role?: string } | undefined)?.role !== "user") continue;
+		// A compaction's summary is kept as a user message too.
+		if (e.kind === "pi.compaction" || (e.model?.[0] as { role?: string } | undefined)?.role !== "user") continue;
 		const from = e.kind === REQUESTED_USER ? (e.data as UserEntryData | undefined)?.from : undefined;
 		if (!from) break;
 		if (from.kind === "wake") n++;

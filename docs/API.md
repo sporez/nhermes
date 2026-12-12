@@ -131,7 +131,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `sessions.steer` | `POST /sessions/:id/steer` | yes | `text`. Placed after the current tool round. `{status: "steered" \| "started"}` |
 | `sessions.interrupt` | `POST /sessions/:id/interrupt` | yes | Stops the run and withdraws its approvals. It also stops the tasks the chat's bot handed to other bots in the background (on this machine or another), so their answers never arrive and start another run; the chat gets a notice for each (`call` names it). It also cancels the chat's wake-ups (`wakeUps`). It also withdraws every message still queued behind the run: those never run, and their `requestId`s never get a turn, so clients should show them as not sent. `{interrupted}` |
 | `sessions.cancelWakeUp` | `DELETE /sessions/:id/wakeups/:wakeId` | yes | Cancels one of the chat's pending wake-ups (an `id` from its `wakeUps`), so it never posts its note. `{cancelled: true}`; `not_found` when it is no longer pending (it fired, or was cancelled). Feature `wakeups` |
-| `sessions.compact` | `POST /sessions/:id/compact` | yes | `instructions?`. `{started: true}` |
+| `sessions.compact` | `POST /sessions/:id/compact` | yes | `instructions?`. `{started: true}`; how it went arrives as events, see Compaction |
 | `sessions.usage` | `GET /sessions/:id/usage` | yes | `{usage}` |
 | `sessions.context` | `GET /sessions/:id/context` | yes | `{parts: [{id, label, tokens}], used, max, percent, estimated, model}` |
 | `sessions.commands` | `GET /sessions/:id/commands` | yes | `{items: [{name, description, kind: "builtin" \| "skill", takesText, usage?, origin?}]}`. `new` is the client's own |
@@ -341,7 +341,8 @@ answer, in order.
 - Content blocks: `{type: "text", text}`, `{type: "attachment", attachment: {id, kind, name, pages?}}`
   (`kind`: `image`, `pdf`, `file`; `id` is `null` only when an old upload's file is gone).
 - Items: `reasoning`, `text` (one reply part; a run with tool calls has several), `tool`, `card` (see
-  Cards), `notice` (`{kind, text, at, call?}`), `error` (`{message, at}`). A notice with `call` says that the
+  Cards), `notice` (`{kind, text, at, call?, summary?}`; `kind` is `compaction`, see Compaction, or `notice`), `error`
+  (`{message, at}`). A notice with `call` says that the
   background task handed over by that `delegate` call (the tool item's `id`) was stopped without an answer.
 - A `reasoning` or `text` item's `at` is when its model call began: the same in `item.started`, `item.finished`
   and history, so the time between two reply parts says how long the bot went without writing.
@@ -351,6 +352,20 @@ answer, in order.
   `sessions.toolResult` returns it all). `result.json` is structured data the tool returned beside its
   text, such as an MCP server's `structuredContent`; absent when there is none or it is over 256 KB.
 - Ids: a turn's id stays the same live and in history, and so do its items' ids.
+
+### Compaction
+
+A long chat's earlier messages are summarized for the model, so it keeps room to work: when the owner asks
+(`sessions.compact`, the `compact` command) or on its own as the context fills up, between runs or during one.
+Nothing is removed from the chat; clients show where it happened and can offer the summary.
+
+- A compaction that made a summary is a `notice` item of kind `compaction`: `text` says what happened and `summary`
+  is the summary in Markdown. It is never a message of the owner's.
+- While nothing runs it is a turn of its own (`user: null`, `complete`), sent live as one `turn.added`. During a run
+  it is an item of that run's turn, sent live as its `item.finished`, and the reply carries on after it.
+- `session.notice` of kind `compacting` says that one began, and `compacted` that it is over, whichever way: then the
+  chat is no longer being compressed. The latter's `text` is empty, or says why a compaction the owner asked for made
+  no summary (there was nothing to compress yet, or the model failed).
 
 ## Cards
 
@@ -617,8 +632,9 @@ A followed chat's events (with `sessionId` and `seq`):
 | `item.updated` | `{turnId, item}`: the whole item, replacing it (a tool call starting to run) |
 | `item.finished` | `{turnId, item}`: the whole finished item |
 | `turn.finished` | `{turnId, status, endedAt, error?, usage?}` |
+| `turn.added` | `{turn}`: a whole, finished turn that had no run (a compaction while the chat was idle). It can arrive just before a running turn's `turn.finished`, and belongs after that turn |
 | `usage.updated` | `{usage}` |
-| `session.notice` | `{kind: "compacting" \| "notice", text, call?}`; `call` as on a notice item |
+| `session.notice` | `{kind: "compacting" \| "compacted" \| "notice", text, call?}`; `call` as on a notice item; the first two under Compaction |
 | `session.stale` | `{}`: events of this chat may have been missed (a member's link dropped); subscribe again |
 | `spaces.changed` | `{spaces: [space]}`: the chat's bot's open spaces, the whole list, after one opened or closed or a view of one opened or closed (feature `spaces.list`) |
 

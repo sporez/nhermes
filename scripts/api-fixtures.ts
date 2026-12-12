@@ -11,7 +11,9 @@
 // `events-question.jsonl` and `turns-question.json` a turn that asks the owner a question and carries on with
 // the answer (`approvals-question.json`, `subscribe-question.json` while it waits), and `submit-answered.json` a
 // typed reply taken as a question's answer. Wake-ups: `turns-wake.json` (a turn a wake-up started, `user.from`
-// `wake`), `session-wakeup.json` and `event-session-wakeup.json` (a chat with one pending) and `wakeup-cancel.json`. Provider sign-ins, from a third gateway with fake providers:
+// `wake`), `session-wakeup.json` and `event-session-wakeup.json` (a chat with one pending) and `wakeup-cancel.json`. Compaction:
+// `events-compact.jsonl` (`/compact` on an idle chat: begun, its turn, over) and `turns-compact.json` (the last turn).
+// Provider sign-ins, from a third gateway with fake providers:
 // `logins.json` (signed in with an expiry, a key, not signed in, a last failure, one open sign-in, a
 // key-only provider that names its key, and Neuralwatt, which a bot is on and which is not on the gateway while
 // its key is unset),
@@ -363,6 +365,25 @@ try {
 	const pendingWake = await a.api<{ session: { wakeUps: { id: string }[] } }>(`GET /sessions/${wakeChat.id}`);
 	save("session-wakeup.json", pendingWake);
 	save("wakeup-cancel.json", await a.api(`DELETE /sessions/${wakeChat.id}/wakeups/${pendingWake.session.wakeUps[0]!.id}`));
+
+	// A chat compacted by hand: a message too long to keep beside the one before it, then a summary.
+	const { session: longChat } = await app.call<{ session: { id: string } }>("sessions.create", { botId: "main" });
+	await app.call("sessions.subscribe", { id: longChat.id });
+	const longTurns = (n: number) => (e: { event: string; sessionId?: string }) => e.event === "turn.finished" && e.sessionId === longChat.id && app.events.filter((x) => x.event === "turn.finished" && x.sessionId === longChat.id).length === n;
+	a.faux.setResponses([
+		fauxAssistantMessage([fauxText("Lisbon in May, then.")]),
+		fauxAssistantMessage([fauxText("Read it all.")]),
+		fauxAssistantMessage([fauxText("## Goal\nPlan a week in Lisbon in May.\n\n## Next Steps\n1. Book the flights.")]),
+	]);
+	await app.call("sessions.submit", { id: longChat.id, text: "Plan a week in Lisbon in May" });
+	await app.waitEvent(longTurns(1), 15000);
+	await app.call("sessions.submit", { id: longChat.id, text: "Guidebook. ".repeat(8000) });
+	await app.waitEvent(longTurns(2), 15000);
+	const beforeCompact = app.events.length;
+	await app.call("sessions.compact", { id: longChat.id });
+	await app.waitEvent((e) => e.event === "session.notice" && e.sessionId === longChat.id && e.data.kind === "compacted", 15000);
+	writeFileSync(join(out, "events-compact.jsonl"), `${app.events.slice(beforeCompact).filter((e) => e.sessionId === longChat.id && e.event !== "usage.updated").map((e) => JSON.stringify(e)).join("\n")}\n`);
+	save("turns-compact.json", await a.api(`GET /sessions/${longChat.id}/turns`, { limit: 1 }));
 
 	// A chat with beta's bot through alpha.
 	const remote = await app.call<{ session: { id: string } }>("sessions.create", { botId: "nasbot-beta" });

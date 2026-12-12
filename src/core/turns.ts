@@ -50,8 +50,8 @@ export type TurnItem =
 	  }
 	/** What the owner was shown with the `show` tool, or asked with `ask` (core/cards.ts); replaces that call's tool item. */
 	| ({ type: "card"; id: string; at: number } & CardDetails)
-	/** `call`: the `delegate` call whose background task the notice is about. */
-	| { type: "notice"; id: string; kind: "notice" | "compaction"; text: string; at: number; call?: string }
+	/** `call`: the `delegate` call whose background task the notice is about. `summary`: what a compaction put in place of the earlier messages. */
+	| { type: "notice"; id: string; kind: "notice" | "compaction"; text: string; at: number; call?: string; summary?: string }
 	| { type: "error"; id: string; message: string; at: number };
 
 export type TurnStatus = "running" | "complete" | "error" | "interrupted";
@@ -184,6 +184,34 @@ export function redactJson<T>(v: T): T {
 }
 
 /**
+ * The notice a compaction's entry shows as. Durable keeps the summary as a user message, for the model only: it is
+ * never the owner's, live or in history.
+ */
+export function compactionItem(entry: EntryRecord): Extract<TurnItem, { type: "notice" }> {
+	const m = entry.model?.[0] as Msg | undefined;
+	const text = textOf(m?.content);
+	const summary = /<summary>\n([\s\S]*)\n<\/summary>$/.exec(text)?.[1] ?? text;
+	return { type: "notice", id: `n${entry.id}`, kind: "compaction", text: "Earlier messages were summarized to save context.", at: m?.timestamp ?? 0, ...(summary ? { summary: redact(summary) } : {}) };
+}
+
+function noticeItem(entry: EntryRecord, at: number): Extract<TurnItem, { type: "notice" }> {
+	const d = (entry.data ?? {}) as { text?: string; at?: string; call?: string };
+	return { type: "notice", id: `n${entry.id}`, kind: "notice", text: redact(d.text ?? ""), at: d.at ? Number(d.at) * 1000 : at, ...(d.call ? { call: d.call } : {}) };
+}
+
+/**
+ * Whether a model reply is its run's answer, so nothing that follows it belongs to the turn: Durable goes on after tool
+ * calls, and can after an error (it compresses the context, or tries again).
+ */
+export function isAnswer(m: { content: string | Block[]; stopReason?: string }): boolean {
+	if (m.stopReason === "stop" || m.stopReason === "length") return true;
+	return m.stopReason === "toolUse" && (typeof m.content === "string" || !m.content.some((b) => b.type === "toolCall"));
+}
+
+/** A notice that came while nothing ran: a complete turn of its own, without a user message. */
+export const noticeTurn = (item: Extract<TurnItem, { type: "notice" }>): Turn => ({ id: item.id, status: "complete", startedAt: item.at, endedAt: item.at, user: null, items: [item] });
+
+/**
  * The turns of a conversation, oldest first. `live`: the conversation is running now; its last turn is
  * running, and the reply streaming now is added from `partial`.
  */
@@ -200,6 +228,8 @@ export function projectTurns(entries: readonly EntryRecord[], live?: { running: 
 	const records = new Map<string, RunRecord>();
 	for (const e of entries) if (e.kind === "nh.run") records.set((e.data as RunRecord).turn, e.data as RunRecord);
 	let turn: Turn | undefined;
+	/** The open turn's answer or run record was passed: what comes next is not part of it. */
+	let ended = false;
 	let ordinal = 0;
 	const tools = new Map<string, Extract<TurnItem, { type: "tool" }>>();
 	// A turn's end is known only from its run record: a reply's timestamp is when its generation started.
@@ -215,13 +245,20 @@ export function projectTurns(entries: readonly EntryRecord[], live?: { running: 
 		turn = undefined;
 	};
 	for (const entry of entries) {
+		if (entry.kind === "nh.run") {
+			if ((entry.data as RunRecord).turn === turn?.id) ended = true;
+			continue;
+		}
 		if (entry.kind === "pi.compaction" || entry.kind === "nh.notice") {
-			const d = (entry.data ?? {}) as { text?: string; at?: string; call?: string };
-			const at = entry.kind === "nh.notice" && d.at ? Number(d.at) * 1000 : (turn?.endedAt ?? turn?.startedAt ?? 0);
-			const text = entry.kind === "pi.compaction" ? "Earlier messages were summarized to save context." : (d.text ?? "");
-			if (!text) continue;
+			const item = entry.kind === "pi.compaction" ? compactionItem(entry) : noticeItem(entry, turn?.endedAt ?? turn?.startedAt ?? 0);
+			if (!item.text) continue;
+			// One that came during a run belongs to its turn: the rest of the reply follows.
+			if (turn && !ended) {
+				turn.items.push(item);
+				continue;
+			}
 			close();
-			turns.push({ id: `n${entry.id}`, status: "complete", startedAt: at, endedAt: at, user: null, items: [{ type: "notice", id: `n${entry.id}`, kind: entry.kind === "pi.compaction" ? "compaction" : "notice", text: redact(text), at, ...(d.call ? { call: d.call } : {}) }] });
+			turns.push(noticeTurn(item));
 			continue;
 		}
 		const m = entry.model?.[0] as Msg | undefined;
@@ -231,12 +268,14 @@ export function projectTurns(entries: readonly EntryRecord[], live?: { running: 
 			close();
 			turn = { id: turnId(entry.id as number), status: "complete", startedAt: at, endedAt: null, user: turnUser(entry, m, at), items: [] };
 			turns.push(turn);
+			ended = false;
 			ordinal = 0;
 			continue;
 		}
 		if (!turn) continue;
 		if (m.role === "assistant") {
 			ordinal++;
+			ended = isAnswer(m);
 			turn.usage = usageOf(m, turn.usage);
 			const blocks = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
 			const thought = blocks.filter((b) => b.type === "thinking").map((b) => b.thinking ?? "").filter(Boolean).join("\n");

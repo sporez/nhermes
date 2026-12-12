@@ -51,6 +51,8 @@ export type SessionEvent =
 	| { type: "item.started"; turnId: string; item: TurnItem }
 	| { type: "item.updated"; turnId: string; item: TurnItem }
 	| { type: "item.finished"; turnId: string; item: TurnItem }
+	/** A whole turn that never ran: the notice of a compaction that came while nothing was running. */
+	| { type: "turn.added"; turn: Turn }
 	| { type: "turn.finished"; turnId: string; status: RunStatus; endedAt: number; error?: string; usage?: TurnUsage }
 	| { type: "text.delta"; text: string; turnId: string; itemId: string }
 	| { type: "reasoning.delta"; text: string; turnId: string; itemId: string }
@@ -61,8 +63,9 @@ export type SessionEvent =
 	| { type: "title"; title: string }
 	| { type: "approval.requested"; request: ApprovalRequest }
 	| { type: "approval.resolved"; requestId: string; choice: string; reason: "answered" | "timeout" | "cancelled" }
-	/** `call`: the `delegate` call whose background task this notice is about (a task Stop ended). */
-	| { type: "notice"; message: string; call?: string }
+	/** `call`: the `delegate` call whose background task this notice is about (a task Stop ended). `compaction`: the
+	 * chat's context began being compressed, or that is over (`message`: why nothing came of it, or ""). */
+	| { type: "notice"; message: string; call?: string; compaction?: "started" | "ended" }
 	/** The chat's bot's open spaces, all of them, after one opened or closed or a view of one did. */
 	| { type: "spaces"; spaces: SpaceInfo[] };
 
