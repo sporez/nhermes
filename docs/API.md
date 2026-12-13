@@ -77,7 +77,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -90,7 +90,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   Cards), `questions` (see Questions), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
   Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
   Every bot's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
-  Sessions), `push.apns` (see Push notifications).
+  Sessions), `sessions.updateWaiting` (see Chat operations), `push.apns` (see Push notifications).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -128,6 +128,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `sessions.subscribe` | socket only | yes | `id`, `limit?`, `afterSeq?`. See Following a chat |
 | `sessions.unsubscribe` | socket only | yes | `id` |
 | `sessions.submit` | `POST /sessions/:id/submit` | yes | `text`, or `content`: blocks `{type: "text", text}` and `{type: "attachment", id}`; `requestId?`, `steer?` (boolean). `{status: "started" \| "queued" \| "steered", submission}`. A chat that is answering queues the message, unless `steer` is true: then it is placed after the running reply's current tool round (or at its end, if the reply finishes first) and the status is `steered`; `started` when nothing was running. Attachments and `requestId` work as without `steer`, and the steered turn names the `requestId` in `user.requestId`. **Queued to steer:** `steer: true` with the `requestId` of a message that is still `queued` withdraws that message and places the content of this call as a steer, so it runs now and once; its turn still names the original `requestId`. If that message was placed meanwhile, nothing is sent again and the status is `started` (`submission` is `placed` or `done`). Resend the same words and attachment ids. The same `requestId` is the same message, never sent twice; `submission` is `done` when a retry finds it already answered. While a bot's question waits in the chat, words without attachments answer it instead: `{status: "answered", approvalId}` (see Questions) |
+| `sessions.updateWaiting` | `POST /sessions/:id/waiting` | yes | `requestId`, `action` (`queue`, `steer`, `edit` or `delete`). Changes a single waiting owner message in place. Edit accepts the complete replacement `text` or `content` as for submit, including the upload ids to keep. It preserves the mode and never answers a question. Mode changes preserve the content. The id and position stay the same. Delete withdraws just this input. Returns `{status: "queued" \| "steered" \| "deleted"}`. A missing or already started message returns `conflict` and nothing is submitted. Feature `sessions.updateWaiting` |
 | `sessions.steer` | `POST /sessions/:id/steer` | yes | `text`. Placed after the current tool round. `{status: "steered" \| "started"}` |
 | `sessions.interrupt` | `POST /sessions/:id/interrupt` | yes | Stops the run and withdraws its approvals. It also stops the tasks the chat's bot handed to other bots in the background (on this machine or another), so their answers never arrive and start another run; the chat gets a notice for each (`call` names it). It also cancels the chat's wake-ups (`wakeUps`). It also withdraws every message still queued behind the run: those never run, and their `requestId`s never get a turn, so clients should show them as not sent. `{interrupted}` |
 | `sessions.cancelWakeUp` | `DELETE /sessions/:id/wakeups/:wakeId` | yes | Cancels one of the chat's pending wake-ups (an `id` from its `wakeUps`), so it never posts its note. `{cancelled: true}`; `not_found` when it is no longer pending (it fired, or was cancelled). Feature `wakeups` |
@@ -607,7 +608,7 @@ Over the socket, `sessions.subscribe {id}` answers with the chat's state and sta
 {"session": {…}, "seq": 41, "turns": {"items": [Turn], "nextCursor": null}, "approvals": [Approval], "waiting": [{"requestId": "…", "mode": "queued"}]}
 ```
 
-`waiting` lists the messages sent into this chat that are still queued, not yet part of a turn, in queue order: `requestId` is the one the message's turn will name (the original, also for a queued message turned into a steer), `mode` is `queued` (follow-up) or `steer`. Messages sent without a `requestId` are not listed. Empty when none. A message leaves the list when its turn starts (or when Stop withdraws it); the `replay` answer carries `waiting` too.
+`waiting` lists the messages sent into this chat that are still queued, not yet part of a turn, in queue order: `requestId` is the one the message's turn will name (the original, also for a queued message turned into a steer), `mode` is `queued` (follow-up) or `steer`. An edited message includes `editedText`, its redacted words without attachment contents, so a reconnect recovers an edit whose answer was lost. Messages sent without a `requestId` are not listed. Empty when none. A message leaves the list when its turn starts (or when Stop withdraws it); the `replay` answer carries `waiting` too.
 
 The running turn (if any) is in `turns` with what has streamed so far. Events of this chat carry `seq`; an
 event with a `seq` at or below the snapshot's is already in it and must be skipped (one can arrive just

@@ -9,7 +9,7 @@ import type { MemberRow } from "../../src/federation/members.ts";
 import { DEFAULT_TOOL_GROUPS } from "../../src/core/bots.ts";
 import { registerSecret } from "../../src/log.ts";
 import { type GatewayServer, startServer } from "../../src/server.ts";
-import { tempDir, testConfig, testCore } from "../helpers.ts";
+import { pngBytes, tempDir, testConfig, testCore } from "../helpers.ts";
 import { type ApiEvent, ApiSocketClient, http } from "./client.ts";
 
 const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1", reasoning: true }, { id: "faux-2" }], tokensPerSecond: 400 });
@@ -174,6 +174,52 @@ test("waiting lists queued messages by their turn's requestId; a retried convers
 	const after = await c.call<{ submission: string }>("sessions.submit", { id: sid, text: "second", requestId: "w-1", steer: true });
 	assert.equal(after.submission, "unanswered");
 	await c.close();
+});
+
+test("a waiting message changes mode in place, edits keep uploads, and deleting one spares the run and its neighbours", async () => {
+	const c = await socket();
+	const id = await newChat(c);
+	const release = Promise.withResolvers<void>();
+	const edit = (requestId: string, action: string, fields = {}) => c.call("sessions.updateWaiting", { id, requestId, action, ...fields });
+	const waiting = async () => (await c.call<{ waiting: unknown[] }>("sessions.subscribe", { id })).waiting;
+	const { attachment } = await c.call<{ attachment: { id: string } }>("sessions.attach", { id, name: "note.png", data: pngBytes(12, 12).toString("base64") });
+	const content = (text: string) => [{ type: "text", text }, { type: "attachment", id: attachment.id }];
+	faux.setResponses([async () => {
+		await release.promise;
+		return fauxAssistantMessage("First.");
+	}, fauxAssistantMessage("Second.")]);
+	try {
+		await c.call("sessions.submit", { id, text: "first", requestId: "running" });
+		await c.waitEvent((e) => e.event === "turn.started" && e.sessionId === id);
+		await c.call("sessions.submit", { id, requestId: "keep", content: content("before"), steer: true });
+		await c.call("sessions.submit", { id, requestId: "drop", text: "drop" });
+		await c.call("sessions.submit", { id, requestId: "other", text: "other", steer: true });
+		await assert.rejects(edit("running", "delete"), { code: "conflict" });
+		await assert.rejects(edit("keep", "edit", { text: " " }), { code: "invalid_params" });
+		await assert.rejects(edit("keep", "edit", { content: [{ type: "attachment", id: "missing" }] }), { code: "invalid_params" });
+		assert.deepEqual(await edit("keep", "queue"), { status: "queued" });
+		assert.deepEqual(await edit("keep", "steer"), { status: "steered" });
+		assert.deepEqual(await edit("keep", "edit", { content: content("after") }), { status: "steered" });
+		assert.deepEqual(await api()(`POST /sessions/${id}/waiting`, { requestId: "keep", action: "queue" }), { status: "queued" });
+		assert.deepEqual(await waiting(), [{ requestId: "keep", mode: "queued", editedText: "after" }, { requestId: "drop", mode: "queued" }, { requestId: "other", mode: "steer" }]);
+		assert.deepEqual(await edit("drop", "delete"), { status: "deleted" });
+		assert.deepEqual(await edit("other", "delete"), { status: "deleted" });
+		await assert.rejects(edit("drop", "steer"), { code: "conflict" });
+		const retry = await c.call<{ submission: string }>("sessions.submit", { id, requestId: "drop", text: "drop" });
+		assert.equal(retry.submission, "unanswered");
+		assert.deepEqual(await waiting(), [{ requestId: "keep", mode: "queued", editedText: "after" }]);
+		release.resolve();
+		await c.waitEvent((e) => finished(id)(e) && chatEvents(c, id).filter((x) => x.event === "turn.finished").length === 2);
+		await assert.rejects(edit("keep", "edit", { text: "late" }), { code: "conflict" });
+		const page = await api()<{ items: Turn[] }>(`GET /sessions/${id}/turns`);
+		assert.deepEqual(page.items.map((t) => t.user?.requestId), ["running", "keep"]);
+		const blocks = page.items[1]!.user!.content;
+		assert.equal(blocks[0]?.text, "after");
+		assert.equal((blocks[1] as { attachment?: { id: string } }).attachment?.id, attachment.id);
+	} finally {
+		release.resolve();
+		await c.close();
+	}
 });
 
 test("a message leaves the waiting list when its turn starts", async () => {

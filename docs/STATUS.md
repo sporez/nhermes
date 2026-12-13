@@ -30,6 +30,10 @@ The original Hermes was removed from the hermes VM and the Mac on 2026-10-16. On
 
 ## Client API (`/api/v1`, `docs/API.md`)
 
+Automated in `test/api/chat.test.ts` with a paused fake reply. Waiting messages switch both ways in place,
+edits keep the named upload, and deleting one message leaves the reply and other messages alone. A change
+after placement is refused.
+
 Automated (`test/api/`): Bearer auth on HTTP and the socket, hello, errors, one operation over both
 transports, member-only operations; chats live and in history with the same turn and item ids (and the same `at`
 for reply parts and reasoning, from when they start), tool

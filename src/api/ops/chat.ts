@@ -1,6 +1,7 @@
 // A chat's conversation (docs/API.md "Turns", "Live events", "Chat operations"): its turns, following it
 // live, sending to it, steering, stopping, compacting, usage and context, and chat commands.
 import { CommandError, commandCatalog, runCommand } from "../../core/commands.ts";
+import type { WaitingChange } from "../../engine/engine.ts";
 import { ApiError } from "../errors.ts";
 import { localSession } from "../lookup.ts";
 import { identifyAttachments } from "./attachments.ts";
@@ -83,6 +84,23 @@ async function submit(p: Params, cx: OpContext) {
 	return { status: r.status === "queued" ? "queued" : r.status === "steered" ? "steered" : "started", submission: r.submission };
 }
 
+/** Change only a waiting message. In particular, editing never answers an open question. */
+async function updateWaiting(p: Params, cx: OpContext) {
+	const row = localSession(cx, p.str("id"));
+	const requestId = p.str("requestId");
+	const action = p.optEnum("action", ["queue", "steer", "edit", "delete"] as const);
+	if (!action) throw new ApiError("invalid_params", "Choose queue, steer, edit or delete.");
+	const apply = async (change: WaitingChange) => {
+		const status = await cx.core.sessions.updateWaiting(row.id, requestId, change);
+		if (!status) throw new ApiError("conflict", "That message is no longer waiting.");
+		return { status };
+	};
+	if (action !== "edit") return apply(action);
+	const { text, ids } = message(p);
+	if (!text.trim() && ids.length === 0) throw new ApiError("invalid_params", "A message needs words or an attachment.");
+	return cx.core.attachments.submitWith(row.id, text, ids, (content) => apply({ content }));
+}
+
 export const chatOps: Op[] = [
 	{
 		name: "sessions.turns",
@@ -122,6 +140,13 @@ export const chatOps: Op[] = [
 			return cx.core.memberChats.forward(row, "sessions.submit", p.raw);
 		},
 		handle: submit,
+	},
+	{
+		name: "sessions.updateWaiting",
+		http: "POST /sessions/:id/waiting",
+		members: true,
+		forward: true,
+		handle: updateWaiting,
 	},
 	{
 		name: "sessions.steer",

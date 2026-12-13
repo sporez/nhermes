@@ -74,6 +74,7 @@ Durable's extension API, `defineTool`/`hook`/`section`, since that is how tools 
 - `open()` / `close()`; `resume()` on start so interrupted runs continue.
 - `createConversation(botId, agentConfig)`, `configure(id, change)`, `submit(id, content, requestId, mode)`
   (text, or text and image blocks; pictures are shrunk by Pi Durable's Photon processor, `engine/images.ts`),
+  `updateWaiting(id, requestId, change)` (edits the Durable inbox in a single commit, preserving submission identity),
   `abort(id)`, `entries(id)`, `watch(id, listener)` (wraps `watchEvents`), `usage(id)`.
 - Extensions installed in the registry: core tools (`read/write/edit/bash`), our tool groups, the
   `persona` section (bot instructions + pinned memory + recent chats + skill index), and the `guard` extension whose

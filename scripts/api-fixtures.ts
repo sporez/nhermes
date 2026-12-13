@@ -202,6 +202,14 @@ try {
 	await app.call("sessions.submit", { id: session.id, content: [{ type: "text", text: "Clean the temp folder" }, { type: "attachment", id: uploaded.attachment.id }], requestId: "fixture-1" });
 	const ask = await app.waitEvent("approval.requested", 10000);
 	save("approvals.json", await a.api("GET /approvals"));
+	// While the tool is paused, exercise both modes and an edit without starting another turn.
+	const waiting = { id: session.id, requestId: "fixture-waiting" };
+	await app.call("sessions.submit", { ...waiting, text: "Review it" });
+	save("waiting-steer.json", await app.call("sessions.updateWaiting", { ...waiting, action: "steer" }));
+	save("waiting-queue.json", await app.call("sessions.updateWaiting", { ...waiting, action: "queue" }));
+	await app.call("sessions.updateWaiting", { ...waiting, action: "edit", text: "Review the notes" });
+	save("waiting.json", (await app.call<{ waiting: unknown[] }>("sessions.subscribe", { id: session.id })).waiting);
+	save("waiting-delete.json", await app.call("sessions.updateWaiting", { ...waiting, action: "delete" }));
 	await app.call("approvals.answer", { id: (ask.data.approval as { id: string }).id, choice: "once" });
 	await app.waitEvent((e) => e.event === "turn.finished" && e.sessionId === session.id, 15000);
 	writeFileSync(join(out, "events.jsonl"), `${app.events.map((e) => JSON.stringify(e)).join("\n")}\n`);

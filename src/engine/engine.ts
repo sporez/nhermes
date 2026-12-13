@@ -2,6 +2,7 @@
 // methods and the AgentEvent stream, so a Pi Durable API change is contained here and in
 // test/upstream/. Conversation ids are Durable's numeric ids; the session layer maps them to the
 // string ids clients see.
+import { copyJson } from "@earendil-works/chord";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
 import {
@@ -16,6 +17,7 @@ import {
 	Harness,
 	type HarnessSettings,
 	InboxDoc,
+	type InboxItem,
 	LiveDoc,
 	MemoryStorage,
 	type Registry,
@@ -30,7 +32,7 @@ import {
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { withCardNotes } from "../core/cards.ts";
-import { type MessageFrom, REQUESTED_USER, userEntry } from "../core/turns.ts";
+import { type MessageFrom, REQUESTED_USER, userContent, userEntry } from "../core/turns.ts";
 import { logger } from "../log.ts";
 import { imageTokens } from "./image-tokens.ts";
 
@@ -60,6 +62,16 @@ export type SubmitOptions = {
 };
 
 export type SubmitResult = { submissionId: number; status: SubmissionRecord["status"] };
+
+export type WaitingChange = "queue" | "steer" | "delete" | { content: UserInput };
+type WaitingMessage = { requestId: string; mode: "queued" | "steer"; editedText?: string };
+
+/** Only the owner's inputs, identified by the id on the turn, independent of Durable's deduplication key. */
+function waitingOwner(item: InboxItem) {
+	if (item.mode === "write" || item.entry?.kind !== REQUESTED_USER) return;
+	const data = item.entry.data as { requestId?: string; from?: unknown; edited?: boolean } | undefined;
+	if (!data?.from && typeof data?.requestId === "string") return data;
+}
 
 export type EngineWatch = { stop(): Promise<void> };
 
@@ -167,16 +179,41 @@ export class Engine {
 	}
 
 	/** Messages with a request id still queued in the inbox, in queue order; `requestId` is the one their turn names. */
-	async waiting(id: ConvId): Promise<{ requestId: string; mode: "queued" | "steer" }[]> {
+	async waiting(id: ConvId): Promise<WaitingMessage[]> {
 		const inbox = await this.harness.snapshot(InboxDoc, cid(id), ctx);
-		const out: { requestId: string; mode: "queued" | "steer" }[] = [];
+		const out: WaitingMessage[] = [];
 		for (const item of inbox?.items ?? []) {
-			if (item.mode === "write") continue;
-			const entry = item.entry as { kind?: string; data?: { requestId?: unknown } } | undefined;
-			const requestId = entry?.kind === REQUESTED_USER ? entry.data?.requestId : undefined;
-			if (typeof requestId === "string") out.push({ requestId, mode: item.mode === "steer" ? "steer" : "queued" });
+			const owner = waitingOwner(item);
+			if (!owner?.requestId || item.mode === "write") continue;
+			const message: WaitingMessage = { requestId: owner.requestId, mode: item.mode === "steer" ? "steer" : "queued" };
+			// A lost edit acknowledgement is recovered on subscribe. Only expose the redacted words, never file contents.
+			if (owner.edited) message.editedText = userContent(item.content).find((b) => b.type === "text")?.text ?? "";
+			out.push(message);
 		}
 		return out;
+	}
+
+	/** Lookup and change share a commit with respect to placement and Stop. Never resubmit a missing input. */
+	async updateWaiting(id: ConvId, requestId: string, change: WaitingChange): Promise<"queued" | "steered" | "deleted" | undefined> {
+		return this.harness.commit(async (tx) => {
+			const { items } = await tx.doc(InboxDoc, cid(id));
+			const index = items.findIndex((item) => waitingOwner(item)?.requestId === requestId);
+			const item = items[index];
+			if (!item || item.mode === "write") return;
+			if (change === "delete") {
+				// Settle the receipt as Durable's abortSubmission does, so a retry cannot bring the input back.
+				tx.settleSubmission(item.id, { status: "unanswered", reason: "aborted" });
+				items.splice(index, 1);
+				return "deleted";
+			}
+			if (typeof change === "string") {
+				item.mode = change === "queue" ? "followUp" : "steer";
+			} else {
+				item.content = copyJson(change.content, { omitUndefinedProperties: true }) as typeof item.content;
+				item.entry = { kind: REQUESTED_USER, data: { requestId, edited: true } };
+			}
+			return item.mode === "steer" ? "steered" : "queued";
+		}, ctx);
 	}
 
 	/** Resolves when the submission is answered or can no longer be. */
