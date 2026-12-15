@@ -73,6 +73,14 @@ Status per phase: see `docs/STATUS.md`.
   a panel flow like Logins), stdio servers the gateway starts, the stateless MCP 2026-07-28 once Pi's client
   speaks it, and MCP resources.
 
+- **For the app's ideas list** (nHermes app `docs/IDEAS.md`, 2026-11-08; not planned yet):
+  - `web_search` tool against a SearXNG URL in the gateway settings, with a
+    structured result the app draws as a Links card; today the `web-search` skill does it through a shell.
+  - `sessions.rewind` (optionally into a new chat) for editing, regenerating and branching from a turn.
+  - `sessions.search`: an FTS5 index of turn text, answering chats with the matching turn and a snippet.
+  - `memory.list` / `update` / `delete` / `pin`, so the app can show and edit what bots remember.
+  - Lighter bots made from a template, or folders of chats inside a bot, for project-style work.
+
 ## Deferred
 
 - **Uploaded binary files for bots on an SSH host.** Files sent from Vory are saved on the gateway
