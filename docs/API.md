@@ -728,7 +728,7 @@ literal, or `null` when its name looks like a credential; no key is ever returne
 ## Gateway settings
 
 `{node, timeZone, defaults: {model, thinking, approvals, approvalTimeoutS, questionTimeoutS},
-hiddenModelProviders, addedRules, builtInGroundRules, review: {enabled, allowThreshold, timeoutMs, keyEnv,
+chatTitles: {enabled, model}, hiddenModelProviders, addedRules, builtInGroundRules, review: {enabled, allowThreshold, timeoutMs, keyEnv,
 keySet}}`. `node` is the machine the settings are for. `builtInGroundRules` come with the software and cannot be
 changed; `addedRules` is the owner's text told to every bot after them (`null` for none; send `null` or "" to
 remove it). `keySet` is whether the review's key is set on that machine. Both calls take `node` to read or
@@ -736,6 +736,12 @@ change a network member's settings instead, which needs that machine's "Let othe
 machine" switch (`not_allowed` until it is on); its answer, `restartNeeded` included, is that machine's. `questionTimeoutS` is how long a bot's question waits (a day by default;
 it applies at once). `restartNeeded` names the settings that take effect only after a restart (time zone,
 approval timeout); until then the answer shows the values in force.
+
+`chatTitles` controls automatic naming of new chats on the machine running the bot. Both fields apply
+immediately and may be patched independently. `enabled` defaults to `false`. Set `model` to `null` (the
+default) to use each chat's own model, or to a `provider/model` from that machine's available models.
+Choosing an unavailable model returns `invalid_params`. A generated title updates the existing chat title
+through the usual events. A title given by the owner always wins.
 
 ## Gateway upkeep
 
@@ -987,6 +993,10 @@ With feature `push.apns` the gateway sends notifications straight to Apple's pus
 registered with `devices.register` (register again on every connection: tokens change). A device:
 `{id, platform, environment, bundleId, name, tokenEnd, createdAt, lastSeenAt, lastError}`; the token itself
 never comes back. A token Apple says is gone is removed.
+
+Chat alerts keep a short topic in the heading with the bot. Their body starts with the final answer,
+the question, the approval reason or the failure. The full command stays in the approval card. When
+naming is still pending, a shortened opening line provides context without delaying the notification.
 
 Each notification carries `aps` (alert, sound, `category`, `thread-id`: the chat, `interruption-level`) and
 `nh: {kind, gateway, sessionId?, botId?, approvalId?, provider?, node?}`. `kind`: `approval` (category

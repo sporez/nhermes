@@ -223,6 +223,10 @@ test("a member's bot is edited on its own machine, once that machine allows it",
 		assert.equal(b.core.config.addedRules, "Be quiet at night.");
 		assert.equal(a.core.config.addedRules, undefined);
 		await fails(a.api("PATCH /gateway/settings", { node: "beta", defaults: { model: "nope/none" } }), "invalid_params");
+		await fails(a.api("PATCH /gateway/settings", { node: "beta", chatTitles: { model: "nope/none" } }), "invalid_params");
+		await a.api("PATCH /gateway/settings", { node: "beta", chatTitles: { enabled: true, model: "faux/faux-2" } });
+		assert.deepEqual(b.core.config.chatTitles, { enabled: true, model: "faux/faux-2" });
+		assert.deepEqual(a.core.config.chatTitles, { enabled: false, model: null });
 		// A new bot on beta: made there, with beta's choices, and listed here as beta's.
 		const there = await a.api<{ node: string; machines: { name: string; self: boolean }[]; models: string[]; defaults: { tools: string[] }; editableKeys: string[] }>("GET /bot-choices", { node: "beta" });
 		assert.deepEqual([there.node, there.machines.map((m) => [m.name, m.self])], ["beta", [["alpha", true], ["beta", false]]]);

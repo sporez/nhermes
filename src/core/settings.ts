@@ -1,11 +1,12 @@
 // Runtime configuration: re-reading config.yaml while the gateway runs, and the edits the admin API
 // and the panel make to it. Edits go through the YAML document, so comments and order survive; the
-// result is loaded and checked before it replaces the file, then applied like a reload. Bots, MCP servers and
-// `defaults` apply at once (each prompt reads them); the rest is reported as needing a restart.
+// result is loaded and checked before it replaces the file, then applied like a reload. Chat titles and
+// other live settings apply at once. RESTART_ONLY lists the settings that need a restart.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { Models } from "@earendil-works/pi-ai";
 import { type Document, isMap, isSeq, parseDocument, type YAMLMap } from "yaml";
-import { type ApprovalMode, type BotConfig, type Config, ConfigError, loadConfig, MCP_SERVER_NAME, type McpServerConfig, type ThinkingLevel } from "../config.ts";
+import { type ApprovalMode, type BotConfig, chatTitlesPatch, type Config, ConfigError, loadConfig, MCP_SERVER_NAME, type McpServerConfig, type ThinkingLevel } from "../config.ts";
 import { logger, redact } from "../log.ts";
 import type { Bots, BotOverrides } from "./bots.ts";
 
@@ -24,6 +25,7 @@ export type GatewayPatch = {
 	addedRules?: string | null;
 	/** Model providers to leave out of model pickers. */
 	modelLists?: { hide?: string[] };
+	chatTitles?: Partial<Config["chatTitles"]>;
 	/** Jev permission review settings. */
 	review?: { enabled?: boolean; allowThreshold?: number; timeoutMs?: number; keyEnv?: string };
 };
@@ -238,12 +240,28 @@ export class Settings {
 		});
 	}
 
+	/** Check the selected provider on the machine doing the naming. Turning it off must work even after a sign-out. */
+	async editGateway(patch: GatewayPatch, models: Models): Promise<ReloadResult> {
+		if (patch.chatTitles !== undefined) {
+			const titles = chatTitlesPatch(patch.chatTitles);
+			const current = this.d.config.chatTitles;
+			const ref = titles.model === undefined ? current.model : titles.model;
+			if (ref && (ref !== current.model || titles.enabled === true)) {
+				const available = await models.getAvailable();
+				if (!available.some((m) => `${m.provider}/${m.id}` === ref)) throw new ConfigError("Choose an available title model on this gateway or use the chat model.");
+			}
+			patch = { ...patch, chatTitles: titles };
+		}
+		return this.setGateway(patch);
+	}
+
 	setGateway(patch: GatewayPatch): ReloadResult {
 		return this.write((doc) => {
 			for (const [k, v] of Object.entries(patch.server ?? {})) if (v !== undefined) doc.setIn(["server", k], v);
 			for (const [k, v] of Object.entries(patch.defaults ?? {})) if (v !== undefined) doc.setIn(["defaults", k], v);
 			if (patch.timezone !== undefined) doc.set("timezone", patch.timezone);
 			if (patch.modelLists?.hide !== undefined) doc.setIn(["models", "hide"], doc.createNode(patch.modelLists.hide, { flow: true }));
+			for (const [k, v] of Object.entries(patch.chatTitles ?? {})) doc.setIn(["chatTitles", k], v);
 			for (const [k, v] of Object.entries(patch.review ?? {})) if (v !== undefined) doc.setIn(["review", "jev", k], v);
 			if (patch.addedRules === null || patch.addedRules?.trim() === "") doc.delete("addedRules");
 			else if (patch.addedRules !== undefined) doc.set("addedRules", doc.createNode(`${patch.addedRules.trim()}\n`));
@@ -295,6 +313,7 @@ export class Settings {
 		config.addedRules = next.addedRules;
 		config.review = next.review;
 		config.modelLists = next.modelLists;
+		config.chatTitles = next.chatTitles;
 		config.defaults = { ...next.defaults, approvalTimeoutS: config.defaults.approvalTimeoutS };
 		const mcpChanged = JSON.stringify(config.mcp) !== JSON.stringify(next.mcp);
 		config.mcp = next.mcp;

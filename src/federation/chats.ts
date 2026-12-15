@@ -25,7 +25,7 @@ export type MemberChatsDeps = {
 	approvals: Approvals;
 	hub: Hub;
 	/** A member's turn finished in a chat run here (its reply and status): notifications. */
-	finished?: (sessionId: string, turn: { text: string; status: string }) => void;
+	finished?: (sessionId: string, turn: { text: string; status: string; error?: string }) => void;
 };
 
 type Listener = (e: ApiEvent) => void;
@@ -110,8 +110,8 @@ export class MemberChats {
 	private readonly running = new Set<string>();
 	/** The wake-ups each chat's bot has set on the member, as it last reported them. */
 	private readonly wakes = new Map<string, WakeUpJson[]>();
-	/** The reply parts of each running turn here, for the catalogue's preview and the notification. */
-	private readonly replies = new Map<string, string[]>();
+	/** Keep all parts for the catalogue and the start of just the final reply for its notification. */
+	private readonly replies = new Map<string, { parts: string[]; start: number }>();
 	/** The member's approval request ids → the ask waiting here. */
 	private readonly asks = new Map<string, AbortController>();
 
@@ -161,12 +161,12 @@ export class MemberChats {
 		}
 		if (op === "sessions.subscribe") this.link(row.remote_node!).subscribed.add(row.id);
 		// The member's own model and reasoning for the chat (it may have chosen its own), for this gateway's answers.
-		const s = r.session as { model?: { provider?: unknown; id?: unknown }; thinking?: unknown; running?: unknown } | undefined;
+		const s = r.session as { title?: unknown; model?: { provider?: unknown; id?: unknown }; thinking?: unknown; running?: unknown } | undefined;
 		if (s && typeof s === "object") {
 			if (typeof s.running === "boolean") this.setRunning(row.id, s.running);
 			const { provider, id } = s.model ?? {};
 			const model = typeof provider === "string" && provider && typeof id === "string" && id ? `${provider}/${id}`.slice(0, 200) : undefined;
-			this.d.sessions().recordRemote(row.id, { model, thinking: thinkingLevel(s.thinking) });
+			this.d.sessions().recordRemote(row.id, { model, thinking: thinkingLevel(s.thinking), title: typeof s.title === "string" ? s.title : undefined });
 		}
 		return localize(r, bot);
 	}
@@ -245,21 +245,32 @@ export class MemberChats {
 		const sessions = this.d.sessions();
 		switch (e.event) {
 			case "turn.started":
-				this.replies.set(id, []);
+				this.replies.set(id, { parts: [], start: 0 });
 				this.setRunning(id, true);
 				break;
 			case "item.finished": {
-				const item = e.data.item as { type?: string; text?: string; caption?: string };
-				if (item.type === "text" && item.text) this.replies.get(id)?.push(item.text);
-				else if (item.type === "card" && item.caption) this.replies.get(id)?.push(cardNote(item.caption));
+				const reply = this.replies.get(id);
+				if (!reply) break;
+				const item = e.data.item as { type?: string; text?: string; caption?: string; kind?: string };
+				// Each model reply finishes one text item. A tool or a question means the answer is still to come.
+				if (item.type === "text" || item.type === "tool") reply.start = reply.parts.length;
+				if (item.type === "text" && item.text) reply.parts.push(item.text);
+				else if (item.type === "card" && item.caption) {
+					reply.parts.push(cardNote(item.caption));
+					if (item.kind === "question") reply.start = reply.parts.length;
+				}
 				break;
 			}
 			case "turn.finished": {
-				const text = (this.replies.get(id) ?? []).join("\n\n");
+				const reply = this.replies.get(id);
 				this.replies.delete(id);
 				this.setRunning(id, false);
-				sessions.recordRemote(id, { answer: text });
-				this.d.finished?.(id, { text, status: String(e.data.status ?? "complete") });
+				sessions.recordRemote(id, { answer: reply?.parts.join("\n\n") ?? "" });
+				this.d.finished?.(id, {
+					text: reply?.parts.slice(reply.start).join("\n\n") ?? "",
+					status: String(e.data.status ?? "complete"),
+					error: typeof e.data.error === "string" ? e.data.error : undefined,
+				});
 				break;
 			}
 			case "session.updated": {

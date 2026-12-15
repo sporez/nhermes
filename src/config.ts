@@ -110,6 +110,8 @@ export type Config = {
 	review: ReviewConfig;
 	/** Model providers left out of model pickers (the client API, the panel); `models.hide` in config.yaml. */
 	modelLists: { hide: string[] };
+	/** Automatic chat titles use the chat's own model when no separate model is set. */
+	chatTitles: { enabled: boolean; model: string | null };
 	pi: { authPath: string; modelsPath: string };
 	defaults: { model: string; thinking: ThinkingLevel; approvals: ApprovalMode; approvalTimeoutS: number; questionTimeoutS: number };
 	skillsDir: string;
@@ -140,6 +142,22 @@ export type SpacesConfig = { cua: string; image: string; perBot: number; total: 
 export const NODE_NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;
 
 export type ReviewConfig = { enabled: boolean; keyEnv: string; allowThreshold: number; timeoutMs: number };
+
+/** Read only supported fields so a partial settings edit leaves the rest alone. */
+export function chatTitlesPatch(raw: unknown): Partial<Config["chatTitles"]> {
+	if (raw === null) throw new ConfigError("chatTitles must be an object");
+	const r = asRecord(raw, "chatTitles");
+	const patch: Partial<Config["chatTitles"]> = {};
+	if (r.enabled !== undefined) {
+		if (typeof r.enabled !== "boolean") throw new ConfigError("chatTitles.enabled must be true or false");
+		patch.enabled = r.enabled;
+	}
+	if (r.model !== undefined) {
+		patch.model = str(r.model, "chatTitles.model") ?? null;
+		if (patch.model !== null) splitModel(patch.model);
+	}
+	return patch;
+}
 
 function parseApns(raw: unknown): Config["apns"] {
 	const apns = asRecord(asRecord(raw, "push").apns, "push.apns");
@@ -453,6 +471,7 @@ export function loadConfig(configPath: string): Config {
 		review: parseReview(doc.review),
 		// OpenRouter's key is there for Jev review; its hundreds of models stay out of the pickers unless asked for.
 		modelLists: { hide: strList(asRecord(doc.models, "models").hide, "models.hide") ?? ["openrouter"] },
+		chatTitles: { enabled: false, model: null, ...chatTitlesPatch(doc.chatTitles) },
 		pi: {
 			authPath: expandPath(str(pi.authPath, "pi.authPath") ?? "~/.pi/agent/auth.json", configDir),
 			modelsPath: expandPath(str(pi.modelsPath, "pi.modelsPath") ?? "~/.pi/agent/models.json", configDir),

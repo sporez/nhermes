@@ -8,7 +8,7 @@
 import type { Bots } from "../core/bots.ts";
 import type { Hub, SessionEvent } from "../core/events.ts";
 import type { SessionRow, Sessions } from "../core/sessions.ts";
-import { logger } from "../log.ts";
+import { logger, redact } from "../log.ts";
 import type { Notification, OptionalNotifier } from "./notifier.ts";
 
 const log = logger("push");
@@ -50,7 +50,23 @@ export type PushOptions = {
 	settleDelayMs?: number;
 };
 
-type Open = { sessionId: string; bot: string; title: string; reached: Map<PushTransport, Set<string>>; question: boolean };
+type Open = { sessionId: string; botId: string; reached: Map<PushTransport, Set<string>>; question: boolean };
+
+// Keep the chat on the same line as the bot. An automatic title can still be the opening prompt.
+const characters = new Intl.Segmenter();
+function heading(bot: string, title: string, action?: string): string {
+	const topic = redact(title).replace(/\s+/g, " ").trim();
+	const parts = [bot, action];
+	if (topic && topic !== "New chat") {
+		const chars: string[] = [];
+		for (const { segment } of characters.segment(topic)) {
+			chars.push(segment);
+			if (chars.length > 32) break;
+		}
+		parts.push(chars.length > 32 ? chars.slice(0, 31).join("").trimEnd() + "…" : topic);
+	}
+	return parts.filter(Boolean).join(" · ");
+}
 
 export class Push implements OptionalNotifier {
 	readonly name = "push";
@@ -107,7 +123,7 @@ export class Push implements OptionalNotifier {
 		const run = async () => {
 			if (e.type === "approval.requested") await this.approvalRequested(e.request);
 			else if (e.type === "approval.resolved") this.later(this.o.settleDelayMs, () => this.settle(e.requestId, e.reason));
-			else await this.turnFinished(sid, { text: e.text, status: e.status, error: e.error });
+			else await this.turnFinished(sid, { text: e.answer, status: e.status, error: e.error });
 		};
 		run().catch((error) => log.warn("push failed", { error: String(error).slice(0, 300) }));
 	}
@@ -115,25 +131,27 @@ export class Push implements OptionalNotifier {
 	private about(sessionId: string, fallbackBot = "") {
 		const row = this.o.sessions()?.get(sessionId);
 		const botId = row?.bot ?? fallbackBot;
-		return { row, botId, bot: this.o.bots.get(botId)?.displayName ?? (botId || "nHermes"), title: row?.title || "New chat" };
+		return { row, botId, bot: this.o.bots.get(botId)?.displayName ?? (botId || "nHermes"), title: row?.title ?? "" };
 	}
 
 	private async approvalRequested(r: Extract<SessionEvent, { type: "approval.requested" }>["request"]): Promise<void> {
 		const { row, botId, bot, title } = this.about(r.sessionId, r.bot);
 		if (drivenElsewhere(row)) return;
-		// A question reads as its caption and questions (src/core/questions.ts); tapping it opens the chat at its card.
-		const what = r.kind === "question" ? [r.caption, ...r.questions.map((q) => q.prompt)].join("\n") : r.description || r.command || "A command is waiting for your decision";
+		// Lead with the actual question. Keep raw commands in the chat, even when the rule has no description.
+		const what = redact(r.kind === "question"
+			? r.questions.map((q) => q.prompt.trim()).filter(Boolean).join("\n") || r.caption || r.description
+			: r.description.trim() || "A command is waiting for your decision.");
 		const reached = await this.pushAll({
-			kind: r.kind === "question" ? "question" : "approval",
-			title: r.kind === "question" ? `${bot} · has a question` : `${bot} · approval needed`,
-			body: `${title}: ${what.slice(0, 180)}`,
+			kind: r.kind,
+			title: heading(bot, title, r.kind === "question" ? "Question" : "Approval"),
+			body: what.slice(0, 180),
 			...(r.kind === "question" ? { text: what.slice(0, 1200) } : {}),
 			sessionId: r.sessionId,
 			botId,
 			approvalId: r.requestId,
 			collapse: `approval-${r.requestId}`,
 		});
-		this.open.set(r.requestId, { sessionId: r.sessionId, bot, title, reached, question: r.kind === "question" });
+		this.open.set(r.requestId, { sessionId: r.sessionId, botId, reached, question: r.kind === "question" });
 	}
 
 	/** The approval is no longer waiting: its banner is replaced, quietly, on every device it reached. */
@@ -141,13 +159,14 @@ export class Push implements OptionalNotifier {
 		const o = this.open.get(requestId);
 		if (!o) return;
 		this.open.delete(requestId);
-		const answered = reason === "answered";
+		const { bot, botId, title } = this.about(o.sessionId, o.botId);
+		const request = o.question ? "Question" : "Approval";
 		const m: PushMessage = {
 			kind: "settled",
-			title: answered ? `${o.bot} · ${o.question ? "question" : "approval"} answered` : o.bot,
-			body: answered ? `${o.title}: answered.` : `${o.title}: no longer waiting for an answer.`,
+			title: heading(bot, title),
+			body: reason === "answered" ? `${request} answered.` : `${request} no longer pending.`,
 			sessionId: o.sessionId,
-			botId: this.about(o.sessionId).botId,
+			botId,
 			approvalId: requestId,
 			collapse: `approval-${requestId}`,
 		};
@@ -158,13 +177,17 @@ export class Push implements OptionalNotifier {
 		const { row, botId, bot, title } = this.about(sid);
 		if (!row || row.kind !== "chat" || drivenElsewhere(row)) return;
 		if (e.status === "interrupted") return;
-		if (e.status === "error") {
-			const err = e.error || "The turn failed.";
-			await this.pushAll({ kind: "error", title: `${bot} · turn failed`, body: `${title}: ${err.slice(0, 300)}`, text: err.slice(0, 1200), sessionId: sid, botId, collapse: `turn-${sid}` });
-			return;
-		}
-		const text = e.text.trim() || "Done";
-		await this.pushAll({ kind: "turn", title: bot, body: `${title}: ${text.slice(0, 300)}`, text: text.slice(0, 1200), sessionId: sid, botId, collapse: `turn-${sid}` });
+		const failed = e.status === "error";
+		const text = redact(failed ? e.error?.trim() || "The turn failed." : e.text.trim() || "Done");
+		await this.pushAll({
+			kind: failed ? "error" : "turn",
+			title: heading(bot, title, failed ? "Failed" : undefined),
+			body: text.slice(0, 300),
+			text: text.slice(0, 1200),
+			sessionId: sid,
+			botId,
+			collapse: `turn-${sid}`,
+		});
 	}
 
 	private async pushAll(m: PushMessage): Promise<Map<PushTransport, Set<string>>> {

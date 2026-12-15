@@ -37,7 +37,7 @@ async function networkScreen() {
 			"read the system prompts of all its bots, private ones included",
 			"add, edit, remove and test its MCP servers",
 			"in your own chats with its bots from another machine's app, let a bot change its own settings (the self tools), asking you first as here",
-			"change its gateway settings: default model, reasoning and approvals, how long approvals and questions wait, time zone, hidden model providers, the permission review, and the rules added for every bot",
+			"change its gateway settings: default model, reasoning and approvals, automatic chat titles, how long approvals and questions wait, time zone, hidden model providers, the permission review, and the rules added for every bot",
 		], "Only this machine can change its bots' hosts, workspaces, SOUL files and key names, and its address and port; the built-in ground rules come with nHermes. Without this switch, other machines can still chat with its shared bots, read their skills and system prompts, and list and test its MCP servers."),
 		h("div", { class: "field" }),
 		h("label", {}, logins, " ", h("strong", {}, "Let other machines sign this machine in to model providers")),

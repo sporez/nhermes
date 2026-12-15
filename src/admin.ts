@@ -152,7 +152,7 @@ export function adminRoutes(core: Core): Router {
 	});
 	r.on("PATCH", "/admin/bots/:name", (q) => settingsCall(() => core.settings.editBot(q.params.name!, botFields(obj(q.body), false))));
 	r.on("DELETE", "/admin/bots/:name", (q) => settingsCall(() => core.settings.removeBot(q.params.name!)));
-	r.on("PATCH", "/admin/gateway", (q) => settingsCall(() => core.settings.setGateway(obj(q.body) as GatewayPatch)));
+	r.on("PATCH", "/admin/gateway", (q) => settingsCall(() => core.settings.editGateway(obj(q.body) as GatewayPatch, core.models)));
 	r.on("GET", "/admin/software", () => core.updates.status());
 	r.on("POST", "/admin/software/check", () => updateCall(() => core.updates.check()));
 	r.on("POST", "/admin/software/update", () => updateCall(() => core.updates.update()));
@@ -252,9 +252,9 @@ function secretCall<T>(fn: () => T): T {
 	}
 }
 
-function settingsCall<T>(fn: () => T): T {
+async function settingsCall<T>(fn: () => T | Promise<T>): Promise<T> {
 	try {
-		return fn();
+		return await fn();
 	} catch (error) {
 		if (error instanceof ConfigError) throw new HttpError(400, error.message);
 		throw error;
@@ -266,7 +266,7 @@ export function configView(core: Pick<Core, "config" | "toolGroups" | "bots">) {
 	const c = core.config;
 	return {
 		configPath: c.configPath,
-		gateway: { server: c.server, defaults: c.defaults, timezone: c.timezone },
+		gateway: { server: c.server, defaults: c.defaults, timezone: c.timezone, chatTitles: c.chatTitles },
 		toolGroups: [...core.toolGroups.keys()],
 		bots: core.bots.list().map((b) => ({
 			name: b.name,

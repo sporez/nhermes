@@ -406,6 +406,18 @@ that entry (or the file, and `pi.modelsPath` with it) to switch a machine to the
   Status, after it Status stayed. Every tab still renders and the Status tab still refreshes while open.
   No automated test: the suite has no browser.
 
+## Chat titles and notification previews
+
+- Automated with faux providers and temporary gateways. Tests cover opting in per machine, changing
+  providers and returning to the chat model, concurrent messages, delayed topics, manual title protection,
+  a disabled setting cancelling an in-flight request, failure handling, owner-only input, redaction
+  and propagation of a member's late title to a client that already closed the chat.
+- Fake APNs tests check compact headings, final replies after progress messages on local and relayed
+  chats, questions, errors and quiet replacements. The power rule test confirms that a match still asks
+  for approval while the banner keeps the command private.
+- Local panel check in light and dark with throwaway gateways. Saved a separate model and switched back
+  to the chat model, reloading after each save. No live provider or Apple delivery was used.
+
 ## Open items
 
 - Pick a second VM for `ops` (real remote host) and, if wanted, move the Mac peer to a VM.

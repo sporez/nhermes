@@ -14,6 +14,7 @@ import { Logins } from "./core/logins.ts";
 import { Rooms } from "./core/rooms.ts";
 import { Scheduler } from "./core/scheduler.ts";
 import { Sessions } from "./core/sessions.ts";
+import { ChatTitles } from "./core/chat-titles.ts";
 import { GATEWAY_TOOLS, gatewayFilesPattern } from "./core/policy.ts";
 import { JevReviewer, ReviewLog } from "./core/review.ts";
 import { Secrets } from "./core/secrets.ts";
@@ -407,7 +408,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	);
 	engineRef = engine;
 	mcpTools.attach(engine.registry);
-	sessions = new Sessions(engine, db, bots, hub, approvals, agentFor, (m) => logins.modelOutcome(m));
+	const titles = new ChatTitles(config, engine);
+	sessions = new Sessions(engine, db, bots, hub, approvals, agentFor, titles, (m) => logins.modelOutcome(m));
 	// The chats of a bot that are followed hear about its spaces; one space belongs to all of the bot's chats.
 	spaces.onChanged((bot) => {
 		const list = spaces.list(bot);
@@ -443,6 +445,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		botChanged: (name) => hosts.reset(name),
 		// The openchamber_alerts group turned on or off (the client API, the panel) takes effect without a restart.
 		applied: () => {
+			titles.settingsChanged();
 			void chamberWatcher.sync();
 			hub.publishGlobal({ type: "bots.changed" });
 		},
@@ -510,6 +513,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			logins.close();
 			updates.stop();
 			catalogs.stop();
+			titles.close();
 			push.stop();
 			apns.close();
 			await chamberWatcher.stop();

@@ -108,22 +108,21 @@ export function manageRoutes(core: Core): Router {
 	// This machine's MCP servers (src/mcp/manage.ts), under the same switch. Key values never travel: headers
 	// name keys as {{secret:NAME}}, set on this machine (or copied with the Keys tab, under its own switch).
 	const mcpChanged = (q: Req, what: string, name: string) => log.info(`mcp server ${what} by a member`, { server: name, by: q.member!.name });
-	// This machine's gateway settings (defaults, time zone, model lists, review, added rules), as its own client API
+	// This machine's gateway settings (defaults, chat titles, time zone, model lists, review, added rules), as its own client API
 	// reads and changes them. Ports, addresses, keys and the built-in ground rules stay as they are here.
 	r.on("GET", "/federation/manage/settings", (q) => (allowed(q), gatewaySettingsJson(core)));
-	r.on("PATCH", "/federation/manage/settings", (q) => {
+	r.on("PATCH", "/federation/manage/settings", async (q) => {
 		allowed(q);
-		const patch = settingsCall(() => {
-			try {
-				return settingsPatch(new Params(obj(q.body)), core);
-			} catch (error) {
-				if (error instanceof ApiError) throw new HttpError(error.status, error.message);
-				throw error;
-			}
-		});
-		const { restartNeeded } = settingsCall(() => core.settings.setGateway(patch));
-		log.info("gateway settings changed by a member", { fields: Object.keys(patch), by: q.member!.name });
-		return { settings: gatewaySettingsJson(core), restartNeeded };
+		try {
+			const patch = settingsPatch(new Params(obj(q.body)), core);
+			const { restartNeeded } = await core.settings.editGateway(patch, core.models);
+			log.info("gateway settings changed by a member", { fields: Object.keys(patch), by: q.member!.name });
+			return { settings: gatewaySettingsJson(core), restartNeeded };
+		} catch (error) {
+			if (error instanceof ApiError) throw new HttpError(error.status, error.message);
+			if (error instanceof ConfigError) throw new HttpError(400, error.message);
+			throw error;
+		}
 	});
 	r.on("GET", "/federation/manage/mcp", (q) => (allowed(q), { node: core.members.self().name, ...mcpList(core) }));
 	r.on("GET", "/federation/manage/mcp/:name", (q) => (allowed(q), mcpCall(() => mcpDetail(core, q.params.name!))));

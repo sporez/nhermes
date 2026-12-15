@@ -1,5 +1,5 @@
 // The Gateway tab. Registers itself with the shell in core.js.
-import { THINKING, ago, api, ask, badge, copyText, field, fill, h, loadState, refreshUpdateBadge, registerTab, run, same, select, selectable, showLogin, state, toast, when } from "./core.js";
+import { THINKING, ago, api, ask, badge, copyText, field, fill, h, loadState, refreshUpdateBadge, registerTab, restartNote, run, same, select, selectable, showLogin, state, toast, when } from "./core.js";
 
 const show = registerTab("gateway", gatewayScreen);
 
@@ -11,6 +11,17 @@ async function gatewayScreen() {
 	const models = [...state.models];
 	if (g.defaults.model && !models.includes(g.defaults.model)) models.unshift(g.defaults.model);
 	const model = select(models, g.defaults.model);
+	const titles = g.chatTitles;
+	const titleModels = ["", ...state.models];
+	const titleLabels = { "": "Use chat model" };
+	if (titles.model && !titleModels.includes(titles.model)) {
+		titleModels.push(titles.model);
+		titleLabels[titles.model] = `${titles.model} (unavailable)`;
+	}
+	const titleModel = select(titleModels, titles.model ?? "", titleLabels);
+	const titleOn = h("input", { type: "checkbox", checked: titles.enabled });
+	titleModel.disabled = !titleOn.checked;
+	titleOn.addEventListener("change", () => { titleModel.disabled = !titleOn.checked; });
 	const thinking = select(THINKING, g.defaults.thinking);
 	const mode = select(["smart", "manual", "off"], g.defaults.approvals);
 	const timeout = h("input", { type: "number", value: g.defaults.approvalTimeoutS, min: 1 });
@@ -32,6 +43,10 @@ async function gatewayScreen() {
 		if (Number(timeout.value) !== g.defaults.approvalTimeoutS) defaults.approvalTimeoutS = Number(timeout.value);
 		if (Object.keys(server).length) patch.server = server;
 		if (Object.keys(defaults).length) patch.defaults = defaults;
+		const chatTitles = {};
+		if (titleOn.checked !== titles.enabled) chatTitles.enabled = titleOn.checked;
+		if (titleModel.value !== (titles.model ?? "")) chatTitles.model = titleModel.value || null;
+		if (Object.keys(chatTitles).length) patch.chatTitles = chatTitles;
 		if (tz.value.trim() !== (g.timezone ?? "")) patch.timezone = tz.value.trim();
 		const review = {};
 		if (rvOn.checked !== rv.enabled) review.enabled = rvOn.checked;
@@ -69,6 +84,9 @@ async function gatewayScreen() {
 		h("div", { class: "card" }, h("strong", {}, state.node.name), h("div", { class: "muted small" }, state.node.url), h("div", { class: "muted small mono" }, state.configPath)),
 		h("div", { class: "card" }, h("h3", {}, "Defaults"),
 			h("div", { class: "grid2" }, field("Model", model), field("Thinking", thinking), field("Approval mode", mode), field("Approval timeout (seconds)", timeout, "Takes effect after a restart")),
+			h("h3", {}, "Chat titles"),
+			h("div", { class: "checks" }, h("label", {}, titleOn, "Automatically name new chats")),
+			field("Title model", titleModel, "The selected model sees the start of your first message and, if needed, your next one. Extra requests may cost money. Chats you name yourself keep their titles."),
 			h("h3", {}, "Server"),
 			h("div", { class: "grid2" }, field("Host", host), field("Port", port), field("Public name", pname), field("Time zone", tz)),
 			h("div", { class: "hint" }, "Server and time zone changes take effect after a restart."),

@@ -231,13 +231,13 @@ test("a question notifies at once, without approval actions, and its banner is r
 		const push = await apple.next((s) => s.body.nh.approvalId === approval.id && s.body.nh.kind === "question");
 		assert.equal(push.body.aps.category, "NH_QUESTION");
 		assert.equal(push.body.aps["interruption-level"], "time-sensitive");
-		assert.equal(push.body.aps.alert.title, "Main · has a question");
-		assert.equal(push.body.aps.alert.body, "plan dinner: Dinner plans\nWhich cuisine?\nWhat time?");
+		assert.equal(push.body.aps.alert.title, "Main · Question · plan dinner");
+		assert.equal(push.body.aps.alert.body, "Which cuisine?\nWhat time?");
 		assert.equal(push.body.nh.sessionId, sid, "tapping it opens the chat");
 		assert.equal(push.headers["apns-collapse-id"], `approval-${approval.id}`);
 		await a.call("approvals.answer", { id: approval.id, values: { cuisine: "pizza" } });
 		const settled = await apple.next((s) => s.body.nh.approvalId === approval.id && s.body.nh.kind === "settled");
-		assert.equal(settled.body.aps.alert.title, "Main · question answered");
+		assert.deepEqual(settled.body.aps.alert, { title: "Main · plan dinner", body: "Question answered." });
 		await a.waitEvent(finished(sid), 10000);
 	} finally {
 		await a.close();

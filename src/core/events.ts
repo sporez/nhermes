@@ -58,7 +58,8 @@ export type SessionEvent =
 	| { type: "reasoning.delta"; text: string; turnId: string; itemId: string }
 	| { type: "tool.output"; callId: string; name: string; text: string; turnId: string }
 	| { type: "tool.finished"; callId: string; name: string; resultText: string; isError: boolean; durationS: number }
-	| { type: "run.finished"; text: string; reasoning: string; status: RunStatus; error?: string; usage: UsageSummary }
+	/** `text` is the full run. `answer` is only the final model reply, including any cards it showed. */
+	| { type: "run.finished"; text: string; answer: string; reasoning: string; status: RunStatus; error?: string; usage: UsageSummary }
 	| { type: "usage"; usage: UsageSummary }
 	| { type: "title"; title: string }
 	| { type: "approval.requested"; request: ApprovalRequest }

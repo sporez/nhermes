@@ -21,7 +21,7 @@ type ToolItem = Extract<TurnItem, { type: "tool" }>;
 
 export type LiveHooks = {
 	/** A user prompt was placed (counts and titles). */
-	onUserPlaced(sessionId: string, text: string): void;
+	onUserPlaced(sessionId: string, text: string, ownerWords?: string): void;
 	/** A model response was recorded. */
 	onAssistant(sessionId: string): void;
 	/** How a model call ended, for the provider's sign-in record. */
@@ -46,7 +46,7 @@ export class LiveSession {
 	/** Finished assistant texts of this run, in order. */
 	private runParts: string[] = [];
 	private runReasoning: string[] = [];
-	private lastAssistant: { stopReason?: string; errorMessage?: string } | undefined;
+	private lastAssistant: { start: number; stopReason?: string; errorMessage?: string } | undefined;
 	private toolStarts = new Map<string, number>();
 	/** The turn open now (named after its user message), its model replies so far, and its tool calls. */
 	private turn: string | undefined;
@@ -206,6 +206,7 @@ export class LiveSession {
 			}
 		}
 		this.runParts = [];
+		this.lastAssistant = undefined;
 		this.turn = lastUser >= 0 ? turnId(entries[lastUser]!.id as number) : undefined;
 		this.ordinal = 0;
 		this.answered = false;
@@ -215,10 +216,7 @@ export class LiveSession {
 		if (running) {
 			for (const entry of entries.slice(lastUser + 1)) {
 				const m = entry.model?.[0] as Msg | undefined;
-				if (m?.role === "assistant") {
-					const t = textOf(m.content);
-					if (t) this.runParts.push(t);
-				}
+				if (m?.role === "assistant") this.recordReply(m);
 			}
 			if (!this.running) this.turnStartedAt = Date.now() / 1000;
 			// The calls the open turn is still waiting on, so their results finish the same items.
@@ -331,8 +329,8 @@ export class LiveSession {
 		if (!m) return;
 		if (m.role === "user") {
 			this.prompt = userDisplay(m.content);
-			this.startTurn(entry, m);
-			this.hooks.onUserPlaced(this.sessionId, this.prompt);
+			const user = this.startTurn(entry, m);
+			this.hooks.onUserPlaced(this.sessionId, this.prompt, user.from ? undefined : textOf(user.content));
 			return;
 		}
 		if (m.role !== "assistant") return;
@@ -344,21 +342,27 @@ export class LiveSession {
 			else if (b.type === "thinking") this.setThinking(i, b.thinking ?? "");
 		});
 		this.hooks.onAssistant(this.sessionId);
-		const text = textOf(m.content);
-		if (text) this.runParts.push(text);
+		const text = this.recordReply(m);
 		const thought = this.thinking.filter(Boolean).join("\n");
 		if (thought) this.runReasoning.push(thought);
 		this.finishReply(m, text, thought);
 		this.answered = isAnswer(m);
-		this.lastAssistant = { stopReason: m.stopReason, errorMessage: m.errorMessage };
 		this.hooks.onModelOutcome?.({ provider: m.provider, stopReason: m.stopReason, errorMessage: m.errorMessage });
 		this.blocks = [];
 		this.thinking = [];
 		this.streaming = false;
 	}
 
+	/** Keep the reply boundary even if the answer is just cards. Their captions follow in finishTool. */
+	private recordReply(m: Msg): string {
+		this.lastAssistant = { start: this.runParts.length, stopReason: m.stopReason, errorMessage: m.errorMessage };
+		const text = textOf(m.content);
+		if (text) this.runParts.push(text);
+		return text;
+	}
+
 	/** A new owner message opens a turn; one still open (an owner message mid-run) ends here. */
-	private startTurn(entry: EntryRecord, m: Msg): void {
+	private startTurn(entry: EntryRecord, m: Msg) {
 		if (this.turn && this.running) this.endTurn("complete");
 		this.turn = turnId(entry.id as number);
 		this.ordinal = 0;
@@ -367,7 +371,9 @@ export class LiveSession {
 		this.shows.clear();
 		this.turnUsage = undefined;
 		const at = m.timestamp ?? Date.now();
-		this.emit({ type: "turn.started", turn: { id: this.turn, status: "running", startedAt: at, endedAt: null, user: turnUser(entry, m, at), items: [] } });
+		const user = turnUser(entry, m, at);
+		this.emit({ type: "turn.started", turn: { id: this.turn, status: "running", startedAt: at, endedAt: null, user, items: [] } });
+		return user;
 	}
 
 	/** A model reply is complete: its reasoning and text items finish, and the tool calls it asked for start. */
@@ -467,13 +473,14 @@ export class LiveSession {
 			error = this.lastAssistant.errorMessage ?? error ?? "The model request failed";
 		}
 		const text = this.runParts.join("\n\n");
+		const answer = this.lastAssistant ? this.runParts.slice(this.lastAssistant.start).join("\n\n") : "";
 		this.running = false;
 		this.streaming = false;
 		this.blocks = [];
 		this.endTurn(status, error);
 		const usage = await this.hooks.usage(this.sessionId);
 		log.debug("run finished", { session: this.sessionId, status });
-		this.emit({ type: "run.finished", text, reasoning: this.runReasoning.join("\n"), status, error, usage });
+		this.emit({ type: "run.finished", text, answer, reasoning: this.runReasoning.join("\n"), status, error, usage });
 		this.hooks.onRunFinished(this.sessionId, text, status);
 	}
 }

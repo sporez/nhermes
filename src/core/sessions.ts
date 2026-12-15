@@ -3,7 +3,8 @@
 // session never touches its bot.
 import { randomBytes } from "node:crypto";
 import type { AgentChange, ConvId, Engine, EntryRecord, SubmitOptions, UserInput, WaitingChange } from "../engine/engine.ts";
-import { logger } from "../log.ts";
+import { logger, redact } from "../log.ts";
+import type { ChatTitles } from "./chat-titles.ts";
 import type { AppDb } from "../store/db.ts";
 import type { Approvals } from "./approvals.ts";
 import type { Bot, Bots } from "./bots.ts";
@@ -94,10 +95,12 @@ export class Sessions {
 	private readonly agentFor: (bot: Bot) => AgentChange;
 	private remote: RemoteSessionHooks | undefined;
 	private readonly modelOutcome: LiveHooks["onModelOutcome"];
+	private readonly titles: ChatTitles;
 
-	constructor(engine: Engine, db: AppDb, bots: Bots, hub: Hub, approvals: Approvals, agentFor: (bot: Bot) => AgentChange, modelOutcome?: LiveHooks["onModelOutcome"]) {
+	constructor(engine: Engine, db: AppDb, bots: Bots, hub: Hub, approvals: Approvals, agentFor: (bot: Bot) => AgentChange, titles: ChatTitles, modelOutcome?: LiveHooks["onModelOutcome"]) {
 		this.agentFor = agentFor;
 		this.modelOutcome = modelOutcome;
+		this.titles = titles;
 		this.engine = engine;
 		this.db = db;
 		this.bots = bots;
@@ -164,9 +167,12 @@ export class Sessions {
 
 	/** Keeps a member chat's catalogue row current from what passes through (prompts, answers, titles). */
 	recordRemote(id: string, e: { prompt?: string; answer?: string; title?: string; model?: string; thinking?: string }): void {
-		if (e.prompt !== undefined) this.onUserPlaced(id, e.prompt, false);
+		if (e.prompt !== undefined) this.onUserPlaced(id, e.prompt);
 		if (e.answer !== undefined) this.onRunFinished(id, e.answer);
-		if (e.title !== undefined && e.title.trim()) this.db.run("UPDATE sessions SET title = ? WHERE id = ?", e.title.trim(), id);
+		const title = e.title?.trim();
+		if (title && this.db.run("UPDATE sessions SET title = ? WHERE id = ? AND title != ? AND deleted = 0", title, id, title).changes) {
+			this.hub.publish(id, { type: "title", title });
+		}
 		const row = this.get(id);
 		if (!row || ((e.model ?? row.remote_model) === row.remote_model && (e.thinking ?? row.remote_thinking) === row.remote_thinking)) return;
 		this.db.run("UPDATE sessions SET remote_model = ?, remote_thinking = ? WHERE id = ?", e.model ?? row.remote_model, e.thinking ?? row.remote_thinking, id);
@@ -256,6 +262,7 @@ export class Sessions {
 
 	update(id: string, patch: { title?: string; archived?: boolean; pinned?: boolean }): SessionRow {
 		const row = this.require(id);
+		if (patch.title !== undefined || patch.archived) this.titles.cancel(id);
 		if (patch.title !== undefined) this.db.run("UPDATE sessions SET title = ?, title_source = 'given' WHERE id = ?", patch.title.trim(), id);
 		if (patch.archived !== undefined) this.db.run("UPDATE sessions SET archived = ? WHERE id = ?", patch.archived ? 1 : 0, id);
 		if (patch.pinned !== undefined) this.db.run("UPDATE sessions SET pinned = ? WHERE id = ?", patch.pinned ? 1 : 0, id);
@@ -271,6 +278,7 @@ export class Sessions {
 	async delete(id: string): Promise<boolean> {
 		const row = this.get(id);
 		if (!row) return false;
+		this.titles.cancel(id);
 		if (row.remote_node) {
 			this.approvals.cancelSession(id);
 			this.db.run("UPDATE sessions SET deleted = 1 WHERE id = ?", id);
@@ -307,7 +315,7 @@ export class Sessions {
 		let live = this.lives.get(id);
 		if (!live) {
 			live = new LiveSession(id, row.conversation_id, this.engine, this.hub, {
-				onUserPlaced: (sid, text) => this.onUserPlaced(sid, text),
+				onUserPlaced: (sid, text, ownerWords) => this.onUserPlaced(sid, text, ownerWords),
 				onAssistant: (sid) => void this.db.run("UPDATE sessions SET model_calls = model_calls + 1 WHERE id = ?", sid),
 				onModelOutcome: this.modelOutcome,
 				onRunFinished: (sid, text) => this.onRunFinished(sid, text),
@@ -487,16 +495,27 @@ export class Sessions {
 		};
 	}
 
-	private onUserPlaced(id: string, shown: string, announceTitle = true): void {
+	private onUserPlaced(id: string, shown: string, ownerWords?: string): void {
 		const row = this.get(id);
 		if (!row) return;
 		const text = userPlain(shown);
 		const now = Date.now() / 1000;
 		this.db.run("UPDATE sessions SET last_active = ? WHERE id = ?", now, id);
 		if (!row.title && row.title_source === "auto" && text.trim()) {
-			const title = autoTitle(text);
+			const title = autoTitle(redact(text));
 			this.db.run("UPDATE sessions SET title = ? WHERE id = ?", title, id);
-			if (announceTitle) this.hub.publish(id, { type: "title", title });
+			if (!row.remote_node) this.hub.publish(id, { type: "title", title });
+		}
+		if (ownerWords !== undefined) {
+			// Only a greeting or an attachment without text leaves the next message eligible.
+			if (row.title_source === "awaiting-topic") this.db.run("UPDATE sessions SET title_source = 'auto' WHERE id = ?", id);
+			this.titles.prompt(row, ownerWords, (title) => {
+				const changed = this.db.run(
+					"UPDATE sessions SET title = COALESCE(?, title), title_source = ? WHERE id = ? AND title_source = 'auto' AND deleted = 0 AND archived = 0",
+					title, title ? "generated" : "awaiting-topic", id,
+				);
+				if (title && changed.changes) this.hub.publish(id, { type: "title", title });
+			});
 		}
 		if (!row.preview) this.db.run("UPDATE sessions SET preview = ? WHERE id = ?", text.replace(/\s+/g, " ").slice(0, 200), id);
 	}

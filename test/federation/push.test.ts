@@ -50,7 +50,7 @@ test("a member's bot: the connected gateway notifies, the member does not", asyn
 		const sid = session.id;
 		await app.call("sessions.subscribe", { id: sid });
 		b.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo apt-get install -y cowsay" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxText("Checking the pool."), fauxToolCall("bash", { command: "sudo apt-get install -y cowsay" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Skipped cowsay. The pool is healthy.")]),
 		]);
 		await app.call("sessions.submit", { id: sid, text: "Install cowsay and check the pool" });
@@ -59,11 +59,12 @@ test("a member's bot: the connected gateway notifies, the member does not", asyn
 
 		// alpha: the approval and the reply, both opening the chat with beta's bot.
 		const ask = await a.apple.next((s) => s.body.nh.kind === "approval");
-		assert.match(ask.body.aps.alert.title, /Nasbot.* · approval needed/);
-		assert.match(ask.body.aps.alert.body, /from beta: /);
+		assert.match(ask.body.aps.alert.title, /^Nasbot.* · Approval · Install cowsay and check the po…$/);
+		assert.match(ask.body.aps.alert.body, /^from beta: /);
 		assert.deepEqual([ask.body.nh.sessionId, ask.body.nh.botId], [sid, "nasbot-beta"]);
 		const reply = await a.apple.next((s) => s.body.nh.kind === "turn");
-		assert.match(reply.body.aps.alert.body, /The pool is healthy\./);
+		assert.match(reply.body.aps.alert.title, /^Nasbot.* · Install cowsay and check the po…$/);
+		assert.equal(reply.body.aps.alert.body, "Skipped cowsay. The pool is healthy.");
 		assert.deepEqual([reply.body.nh.sessionId, reply.body.nh.botId], [sid, "nasbot-beta"]);
 
 		// A chat beta's own client starts is still beta's to notify.

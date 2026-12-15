@@ -200,3 +200,31 @@ test("turning the OpenChamber Alerts group on or off in a bot edit starts or sto
 		await cleanup();
 	}
 });
+
+test("turning off chat titles cancels a pending request and keeps the opening line", async () => {
+	const { core, faux, cleanup } = await setup();
+	const gate = Promise.withResolvers<void>();
+	try {
+		const row = await core.sessions.create("main");
+		await core.settings.editGateway({ chatTitles: { enabled: true } }, core.models);
+		let signal: AbortSignal | undefined;
+		core.models.completeSimple = async (_m, _c, options) => {
+			signal = options?.signal;
+			await gate.promise;
+			return fauxAssistantMessage([fauxText("Too late")]);
+		};
+		faux.setResponses([fauxAssistantMessage([fauxText("Done.")])]);
+		const events = collect(core.hub, row.id);
+		await core.sessions.submit(row.id, "Check the bus schedule");
+		await events.until((e) => e.type === "run.finished");
+		await core.settings.editGateway({ chatTitles: { enabled: false } }, core.models);
+		assert.ok(signal?.aborted);
+		gate.resolve();
+		await core.sessions.turns(row.id);
+		assert.equal(core.sessions.require(row.id).title, "Check the bus schedule");
+	} finally {
+		gate.resolve();
+		await core.close();
+		await cleanup();
+	}
+});

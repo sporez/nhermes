@@ -11,7 +11,7 @@ import type { Core } from "../../src/app.ts";
 import { registerSecret } from "../../src/log.ts";
 import { type GatewayServer, startServer } from "../../src/server.ts";
 import { ApiSocketClient, http } from "../api/client.ts";
-import { tempDir, testConfig, testCore } from "../helpers.ts";
+import { collect, tempDir, testConfig, testCore } from "../helpers.ts";
 import { FakeApns } from "./fake-apns.ts";
 
 const TOKEN_A = "a1".repeat(32);
@@ -77,7 +77,8 @@ test("an approval goes to Apple with a signed provider token, and is replaced qu
 	const app = await ApiSocketClient.connect(server.port);
 	const { session } = await app.call<{ session: { id: string } }>("sessions.create", {});
 	await app.call("sessions.subscribe", { id: session.id });
-	faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "rm -rf ./tmpdir" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Cleaned.")])]);
+	const events = collect(core.hub, session.id);
+	faux.setResponses([fauxAssistantMessage([fauxText("Checking the folder."), fauxToolCall("bash", { command: "rm -rf ./tmpdir" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Cleaned.\n\nNothing else changed.")])]);
 	await app.call("sessions.submit", { id: session.id, text: "clean tmpdir" });
 	const ask = await app.waitEvent("approval.requested");
 	const approvalId = (ask.data.approval as { id: string }).id;
@@ -87,6 +88,7 @@ test("an approval goes to Apple with a signed provider token, and is replaced qu
 	assert.equal(push.headers["apns-priority"], "10");
 	assert.equal(push.headers["apns-collapse-id"], `approval-${approvalId}`);
 	assert.equal(push.body.aps.category, "NH_APPROVAL");
+	assert.deepEqual(push.body.aps.alert, { title: "Main · Approval · clean tmpdir", body: "recursive forced delete" });
 	assert.equal(push.body.aps["interruption-level"], "time-sensitive");
 	assert.equal(push.body.nh.sessionId, session.id);
 	assert.equal(push.body.nh.gateway, core.members.self().id);
@@ -102,9 +104,60 @@ test("an approval goes to Apple with a signed provider token, and is replaced qu
 	assert.equal(settled.headers["apns-priority"], "5");
 	assert.equal(settled.body.aps["interruption-level"], "passive");
 	assert.equal(settled.body.aps.sound, undefined);
+	assert.deepEqual(settled.body.aps.alert, { title: "Main · clean tmpdir", body: "Approval answered." });
 	const done = await apple.next((s) => s.body.nh.kind === "turn" && s.body.nh.sessionId === session.id);
-	assert.match(done.body.aps.alert.body, /Cleaned\./);
+	assert.deepEqual(done.body.aps.alert, { title: "Main · clean tmpdir", body: "Cleaned.\n\nNothing else changed." });
+	const all = await events.until((e) => e.type === "run.finished");
+	assert.ok(all.type === "run.finished" && all.text === "Checking the folder.\n\nCleaned.\n\nNothing else changed.", "the full run still includes progress");
+	events.off();
 	await app.close();
+});
+
+test("a power match names the rule and keeps the shell command in the chat", async () => {
+	const app = await ApiSocketClient.connect(server.port);
+	try {
+		const { session } = await app.call<{ session: { id: string } }>("sessions.create", { title: "System   logs" });
+		await app.call("sessions.subscribe", { id: session.id });
+		const command = "printf 'last reboot for example'";
+		faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Skipped.")])]);
+		await app.call("sessions.submit", { id: session.id, text: "Find the latest entries" });
+		const ask = (await app.waitEvent("approval.requested")).data.approval as { id: string; patternKey: string; command: string };
+		assert.equal(ask.patternKey, "power");
+		assert.equal(ask.command, command);
+		const alert = await apple.next((s) => s.body.nh.approvalId === ask.id);
+		assert.deepEqual(alert.body.aps.alert, { title: "Main · Approval · System logs", body: "A shell command matched the shutdown or reboot rule." });
+		await app.call("approvals.answer", { id: ask.id, choice: "deny" });
+		await app.waitEvent("turn.finished");
+	} finally {
+		await app.close();
+	}
+});
+
+test("an empty description keeps the command private and the quiet replacement uses the latest title", async () => {
+	const { id } = await core.sessions.create("main");
+	const controller = new AbortController();
+	try {
+		const pending = core.approvals.ask({ sessionId: id, bot: "main", toolName: "bash", command: "echo private-input", description: "", patternKey: "test" }, controller.signal);
+		const first = await apple.next((s) => s.body.nh.sessionId === id && s.body.nh.kind === "approval");
+		assert.deepEqual(first.body.aps.alert, { title: "Main · Approval", body: "A command is waiting for your decision." });
+		core.sessions.update(id, { title: "Folder permissions" });
+		controller.abort();
+		assert.equal(await pending, "deny");
+		const settled = await apple.next((s) => s.body.nh.sessionId === id && s.body.nh.kind === "settled");
+		assert.deepEqual(settled.body.aps.alert, { title: "Main · Folder permissions", body: "Approval no longer pending." });
+	} finally {
+		controller.abort();
+	}
+});
+
+test("a failure leads with its reason and redacts the topic before shortening it", async () => {
+	const secret = "example-long-private-value-123456";
+	registerSecret(secret);
+	const session = await core.sessions.create("main", { title: `Network check ${secret}` });
+	faux.setResponses([fauxAssistantMessage([], { stopReason: "error", errorMessage: `Connection failed for ${secret}.` })]);
+	await core.sessions.submit(session.id, "Check the status");
+	const error = await apple.next((s) => s.body.nh.sessionId === session.id && s.body.nh.kind === "error");
+	assert.deepEqual(error.body.aps.alert, { title: "Main · Failed · Network check [redacted]", body: "Connection failed for [redacted]." });
 });
 
 test("a token Apple calls gone is removed; scheduled results and the notify tool go out; no secret leaves", async () => {

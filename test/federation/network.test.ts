@@ -13,6 +13,7 @@ import type { BotConfig } from "../../src/config.ts";
 import { federationAdminRoutes } from "../../src/federation/routes.ts";
 import { type GatewayServer, startServer } from "../../src/server.ts";
 import { ApiClient, setPeerHeartbeat } from "../../src/remote/api-client.ts";
+import { ApiSocketClient } from "../api/client.ts";
 import { collect, pngBytes, tempDir, testConfig, testCore } from "../helpers.ts";
 
 type Gw = { core: Core; server: GatewayServer; faux: ReturnType<typeof fauxProvider>; port: number };
@@ -374,6 +375,46 @@ test("a member that freezes mid-task is noticed, and a task it lost is reported 
 		for (const [down, up] of pairs) (down.destroy(), up.destroy());
 		relay.close();
 		for (const g of [a, b]) {
+			await g.server.close();
+			await g.core.close();
+		}
+		await cleanup();
+	}
+});
+
+test("the member hosting an owner chat names it once and a late topic reaches the connected gateway's sidebar", async () => {
+	const { dir, cleanup } = await tempDir();
+	const a = await gateway(dir, "alpha", [{ name: "main", default: true }]);
+	const b = await gateway(dir, "beta", [{ name: "helper", default: true }]);
+	const gate = Promise.withResolvers<void>();
+	let app: ApiSocketClient | undefined;
+	try {
+		await link(a, b);
+		a.core.config.chatTitles.enabled = b.core.config.chatTitles.enabled = true;
+		let here = 0;
+		let there = 0;
+		a.core.models.completeSimple = async () => { here++; return fauxAssistantMessage([fauxText("Unexpected")]); };
+		b.core.models.completeSimple = async () => {
+			there++;
+			await gate.promise;
+			return fauxAssistantMessage([fauxText("Greenhouse temperature")]);
+		};
+		b.faux.setResponses([fauxAssistantMessage([fauxText("18 degrees.")])]);
+		app = await ApiSocketClient.connect(a.port);
+		const { session: { id } } = await app.call<{ session: { id: string } }>("sessions.create", { botId: "helper-beta" });
+		await app.call("sessions.subscribe", { id });
+		await app.call("sessions.submit", { id, text: "How warm is it in the greenhouse?" });
+		await app.waitEvent("turn.finished");
+		await app.call("sessions.unsubscribe", { id });
+		gate.resolve();
+		await app.waitEvent((e) => e.event === "session.updated" && (e.data.session as { title: string }).title === "Greenhouse temperature");
+		assert.equal(a.core.sessions.require(id).title, "Greenhouse temperature");
+		assert.equal(b.core.sessions.require(id).title, "Greenhouse temperature");
+		assert.deepEqual([here, there], [0, 1]);
+	} finally {
+		gate.resolve();
+		await app?.close();
+		for (const g of [b, a]) {
 			await g.server.close();
 			await g.core.close();
 		}

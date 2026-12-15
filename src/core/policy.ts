@@ -56,7 +56,7 @@ const SHELL_PATTERNS: Pattern[] = [
 	{ key: "dd of=", re: /\bdd\b[^|;&]*\bof=\/dev\//, description: "write raw to a device", trustedAsks: true },
 	{ key: "zfs destroy", re: /\b(zfs|zpool)\s+(destroy|labelclear)\b/, description: "destroy ZFS data", trustedAsks: true },
 	{ key: "lvremove", re: /\b(lvremove|vgremove|pvremove)\b/, description: "remove LVM volumes", trustedAsks: true },
-	{ key: "power", re: /\b(shutdown|poweroff|halt|reboot)\b|\bsystemctl\s+(poweroff|reboot|halt)\b/, description: "power off or reboot a machine", trustedAsks: true },
+	{ key: "power", re: /\b(shutdown|poweroff|halt|reboot)\b|\bsystemctl\s+(poweroff|reboot|halt)\b/, description: "A shell command matched the shutdown or reboot rule.", trustedAsks: true },
 	{ key: "proxmox destroy", re: /\b(qm|pct)\s+(destroy|stop|shutdown)\b/, description: "stop or destroy a VM/container", trustedAsks: true },
 	{ key: "credentials", re: /\b(passwd|chpasswd|usermod\s+-p|ssh-keygen\s+-R|visudo)\b|authorized_keys|\/etc\/shadow|\/etc\/sudoers/, description: "change credentials or access", trustedAsks: true },
 	{ key: "firewall flush", re: /\b(iptables|ip6tables|nft)\s+(-F|--flush|flush)\b|\bufw\s+(disable|reset)\b/, description: "flush the firewall", trustedAsks: true },

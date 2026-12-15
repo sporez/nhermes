@@ -229,7 +229,7 @@ export class Panel {
 			c.skills.setEnabled(c.bots, this.localBot(q.params.name!), q.params.skill!, enabled);
 			return { ok: true, enabled };
 		});
-		r.on("PATCH", "/panel/api/gateway", (q) => c.settings.setGateway(obj(q.body) as GatewayPatch));
+		r.on("PATCH", "/panel/api/gateway", (q) => c.settings.editGateway(obj(q.body) as GatewayPatch, c.models));
 
 		// MCP servers (src/mcp/manage.ts); bots get one through its tool group in the bot editor.
 		r.on("GET", "/panel/api/mcp", () => mcpList(c));

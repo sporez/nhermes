@@ -78,6 +78,18 @@ one gets HTTP 401 / WebSocket close 4401. Keep the port off the internet: use Ta
 other client can use the same API; `node scripts/api-fixtures.ts <folder>` records sample answers and event
 streams from a throwaway gateway, for a client's tests.
 
+### Automatic chat titles
+
+In the panel, open **Gateway → Chat titles**, turn on **Automatically name new chats**, choose a title
+model and save. The setting is off by default and takes effect immediately on the machine running the bot.
+Use the chat's own model or choose a separate model from the providers connected to that machine.
+The equivalent in `config.yaml` is `chatTitles: { enabled: true, model: null }`. Replace `null` with
+`provider/model` to use a specific model.
+
+Naming sends the start of your opening message to that model, with known secrets removed. If the topic
+is unclear, it may also use the next message. These extra requests can incur charges. The title model
+gets no attachments, tool output or bot replies. Chats you name yourself keep their titles.
+
 ### Notifications
 
 The nHermes app gets push notifications straight from Apple: approvals (with Approve once and Deny on the

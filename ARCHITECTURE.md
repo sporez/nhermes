@@ -85,11 +85,22 @@ Durable's extension API, `defineTool`/`hook`/`section`, since that is how tools 
 `test/upstream/` exercises exactly this surface against the real packages with the faux provider, so a
 Pi upgrade that changes it fails there first.
 
+## Chat titles
+
+The session catalogue holds one title and its source. A new unnamed chat gets the start of its first
+message immediately. When enabled on the bot's machine, `core/chat-titles.ts` asks Pi's authenticated
+model runtime for a brief topic in parallel with the reply. It makes a tool-free completion using the
+chat model or a configured alternative. Only visible owner text is eligible, with known secrets removed.
+An attachment without text or a model response of `WAIT` leaves one more message eligible. This extra
+request is outside the chat's transcript and usage totals. Settings changes, manual renames and deletion
+can cancel pending work. A conditional catalogue update preserves a name the owner supplied.
+The usual title event updates clients and the member relaying the chat, even after the reply ends.
+
 ## Events
 
 `engine.watch()` turns Durable `AgentEvent` batches into canonical events:
 `run.started`, `text.delta`, `reasoning.delta`, `tool.output`, `tool.finished`,
-`run.finished {text, status, usage, error}`, `approval.requested/resolved`, `session.updated`, and the turn
+`run.finished {text, answer, status, usage, error}`, `approval.requested/resolved`, `session.updated`, and the turn
 events the client API streams (`turn.started`, `item.started/updated/finished`, `turn.finished`). A chat's
 history as turns is a pure projection of its entries (`core/turns.ts`) that names turns and items as the
 live projection (`core/live.ts`) does; each run's end is written to the transcript as an `nh.run` entry the
@@ -261,6 +272,9 @@ run is not submitted twice.
 it is answered, times out or is withdrawn), a chat's turn that finished or failed, and, through the
 `Notifier` interface, scheduled-task results, the `notify` tool and OpenChamber alerts. A chat another
 network member started here is that member's to notify, so a phone registered with both gets each one once.
+The chat alert puts a compact topic beside the bot. Its body leads with the question, approval reason,
+failure or final answer. The live projection tracks the last response boundary for `answer` while `text`
+keeps the full run. A relayed chat tracks that boundary from the member's item events.
 `notify/apns.ts` delivers it straight to Apple (token authentication with the owner's `.p8` key, HTTP/2, a
 token Apple calls gone removed) to the devices the app registered (`app.devices`, `notify/devices.ts`).
 Pushover is a second transport. A gateway with no transport forwards its own notifications to a member that

@@ -18,6 +18,7 @@ export function gatewaySettingsJson(core: Core) {
 		timeZone: c.timezone,
 		defaults: { model: c.defaults.model, thinking: c.defaults.thinking, approvals: c.defaults.approvals, approvalTimeoutS: c.defaults.approvalTimeoutS, questionTimeoutS: c.defaults.questionTimeoutS },
 		hiddenModelProviders: c.modelLists.hide,
+		chatTitles: c.chatTitles,
 		addedRules: c.addedRules ?? null,
 		builtInGroundRules: builtInGroundRules(c),
 		review: { enabled: c.review.enabled, allowThreshold: c.review.allowThreshold, timeoutMs: c.review.timeoutMs, keyEnv: c.review.keyEnv, keySet: Boolean(c.review.keyEnv && process.env[c.review.keyEnv]) },

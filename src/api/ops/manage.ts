@@ -73,6 +73,7 @@ export function settingsPatch(p: Params, core: Core): GatewayPatch {
 	}
 	const hide = p.optList("hiddenModelProviders");
 	if (hide) patch.modelLists = { hide };
+	if (p.raw.chatTitles !== undefined) patch.chatTitles = p.raw.chatTitles as GatewayPatch["chatTitles"];
 	if (p.raw.addedRules === null) patch.addedRules = null;
 	else if (p.has("addedRules")) patch.addedRules = p.optStr("addedRules")!;
 	const r = p.optObject("review");
@@ -222,7 +223,7 @@ export const manageOps: Op[] = [
 				const { node: _n, ...body } = p.raw;
 				return manageCall(cx.core, node, "PATCH", "/federation/manage/settings", body);
 			}
-			const { restartNeeded } = cx.core.settings.setGateway(settingsPatch(p, cx.core));
+			const { restartNeeded } = await cx.core.settings.editGateway(settingsPatch(p, cx.core), cx.core.models);
 			return { settings: gatewaySettingsJson(cx.core), restartNeeded };
 		}),
 	},
