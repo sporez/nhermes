@@ -112,9 +112,9 @@ Prerequisite for the panel and for a roster that changes while the gateway runs.
   by such a machine is refused before any request is sent.
 - The app's API and the panel stay plain HTTP on the main port; put them behind a TLS proxy (Caddy) or Tailscale
   for encryption there.
-- Migration: an existing `peer:` bot entry keeps working unchanged. Once its gateway joins, its bots
-  also appear as discovered remote bots (F4); remove the old entry and its `tokenEnv` in the panel or
-  config.yaml when convenient.
+- Migration: hand-listed `peer:` bot entries were supported until the simpler permission model
+  (`docs/PERMISSIONS.md`, P3); since then such an entry is skipped with a warning at load. Join its gateway
+  instead, and remove the old entry and its token from config.yaml and secrets.env.
 - Tests: two and three in-process gateways joining, introduction, removal, expired and reused codes,
   wrong secret.
 

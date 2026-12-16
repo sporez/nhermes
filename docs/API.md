@@ -259,8 +259,8 @@ description that starts with `from <machine>:`. Uploads into such a chat are kep
 }
 ```
 
-`kind` is `local` (this gateway's), `member` (a network member's, `node` set) or `peer` (a configured
-`peer:` agent; not listed today). `toolGroups` and `skillCount` are a local bot's. `thinking` is one of
+`kind` is `local` (this gateway's) or `member` (a network member's, `node` set). (`peer`, for bots listed by
+hand as `peer:`, is no longer sent: such bots are gone.) `toolGroups` and `skillCount` are a local bot's. `thinking` is one of
 `off`, `minimal`, `low`, `medium`, `high`, `xhigh`. `avatar` is reserved.
 
 With feature `logins`, a local bot whose model's provider cannot be used also has

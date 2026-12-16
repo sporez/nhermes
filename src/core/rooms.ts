@@ -263,7 +263,7 @@ export class Rooms {
 		let outcome: Append[];
 		try {
 			const bot = member ? this.d.bots.get(member.profile) : undefined;
-			if (!member || !bot || (bot.isPeer && !bot.remote)) throw new Error(`${member?.display_name || coords.member_id} is no longer a bot in this network`);
+			if (!member || !bot) throw new Error(`${member?.display_name || coords.member_id} is no longer a bot in this network`);
 			const text = bot.remote ? await this.remoteTurn(room, member, bot, coords, prompt) : await this.localTurn(room, member, coords, prompt);
 			if (text === undefined) return; // shutting down: picked up after the restart
 			if (isPass(text)) {
@@ -484,8 +484,6 @@ export class Rooms {
 			const profile = typeof m.profile === "string" && m.profile ? m.profile : "";
 			const bot = profile ? this.d.bots.get(profile) : undefined;
 			if (!bot) throw new RoomError(4110, `member ${i + 1}: there is no bot named "${profile}"`);
-			// A member's bot answers on its own machine; a configured peer agent (`peer:`) cannot join.
-			if (bot.isPeer && !bot.remote) throw new RoomError(4110, `${bot.displayName} is an agent on another gateway that is not in this network; it cannot join a group chat`);
 			const member: RoomMember = {
 				member_id: m.member_id === undefined ? bot.name : identifier(m.member_id, `member ${i + 1} member_id`, 4110),
 				profile: bot.name,

@@ -18,7 +18,7 @@ export function memberOwns(row: SessionRow | undefined, caller: Caller): boolean
 /** The bots a caller sees: the owner every local and member bot (not configured `peer:` agents), a member the shareable ones. */
 export function visibleBots(cx: OpContext): Bot[] {
 	const all = cx.core.bots.list();
-	return cx.caller.kind === "member" ? shareable(all) : all.filter((b) => !b.isPeer || b.remote);
+	return cx.caller.kind === "member" ? shareable(all) : all;
 }
 
 /** The network member a call names with `node`; none (or this gateway's own name) is this gateway. */

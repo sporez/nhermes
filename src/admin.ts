@@ -216,7 +216,6 @@ const BOT_KEYS = new Set<string>([
 	"private",
 	"workspace",
 	"host",
-	"peer",
 	"secrets",
 	"browser",
 	"desktop",

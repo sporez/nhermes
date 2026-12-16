@@ -51,7 +51,6 @@ export type BotConfig = {
 	workspace?: string;
 	host?: { ssh: SshHostConfig };
 	/** Mode B: this bot is an independent nHermes gateway elsewhere (its `profile` there). */
-	peer?: { url: string; tokenEnv: string; profile?: string };
 	/** Environment variables this bot's http_request may reference as {{secret:NAME}}. */
 	secrets?: string[];
 	/** Browser: headless (default true), or attach to a browser elsewhere over CDP. */
@@ -279,8 +278,6 @@ function parseBot(raw: unknown, i: number): BotConfig {
 			},
 		};
 	}
-	const peerRaw = asRecord(r.peer, `${where}.peer`);
-	const peerUrl = str(peerRaw.url, `${where}.peer.url`);
 	return {
 		name,
 		displayName: str(r.displayName, `${where}.displayName`),
@@ -298,7 +295,6 @@ function parseBot(raw: unknown, i: number): BotConfig {
 		private: r.private === true,
 		workspace: str(r.workspace, `${where}.workspace`),
 		host,
-		peer: peerUrl ? { url: peerUrl, tokenEnv: str(peerRaw.tokenEnv, `${where}.peer.tokenEnv`) ?? "", profile: str(peerRaw.profile, `${where}.peer.profile`) } : undefined,
 		secrets: strList(r.secrets, `${where}.secrets`),
 		browser: r.browser === undefined ? undefined : { headless: asRecord(r.browser, `${where}.browser`).headless !== false, cdpUrl: str(asRecord(r.browser, `${where}.browser`).cdpUrl, `${where}.browser.cdpUrl`) },
 		desktop: r.desktop === undefined ? undefined : { display: str(asRecord(r.desktop, `${where}.desktop`).display, `${where}.desktop.display`) },
@@ -404,22 +400,21 @@ export function loadConfig(configPath: string): Config {
 	if (token.length < 16) throw new ConfigError(`${tokenEnv} must be set (in ${secretsFile} or the environment) to at least 16 characters`);
 	registerSecret(token);
 
-	const bots = (Array.isArray(doc.bots) ? doc.bots : []).map(parseBot);
+	// Bots listed by hand as `peer:` (another gateway reached with its token) gave way to network members.
+	const listed = Array.isArray(doc.bots) ? doc.bots : [];
+	for (const raw of listed) {
+		const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+		if (r.peer !== undefined) logger("config").warn(`bot ${String(r.name)} is a hand-listed peer, which this version no longer supports; it is skipped. Join that machine to the network instead (nhermes invite / join).`, { bot: String(r.name) });
+	}
+	const bots = listed.filter((raw) => !(raw && typeof raw === "object" && (raw as Record<string, unknown>).peer !== undefined)).map(parseBot);
 	for (const b of bots) for (const name of b.secrets ?? []) registerSecret(process.env[name]);
-	for (const b of bots) if (b.peer) registerSecret(process.env[b.peer.tokenEnv]);
-	for (const b of bots) if (b.peer && cleartextRemote(b.peer.url)) logger("config").warn(`peer ${b.name} sends its token over plain http:// to another machine; use https:// or a private network`, { bot: b.name });
 	if (bots.length === 0) throw new ConfigError("config needs at least one bot under `bots:`");
 	const names = new Set<string>();
 	for (const b of bots) {
 		if (names.has(b.name)) throw new ConfigError(`duplicate bot name "${b.name}"`);
 		names.add(b.name);
 	}
-	if (bots.some((b) => b.default && b.peer)) throw new ConfigError("the default bot cannot be a peer");
-	if (!bots.some((b) => b.default)) {
-		const first = bots.find((b) => !b.peer);
-		if (!first) throw new ConfigError("config needs at least one local (non-peer) bot");
-		first.default = true;
-	}
+	if (!bots.some((b) => b.default)) bots[0]!.default = true;
 	if (bots.filter((b) => b.default).length > 1) throw new ConfigError("only one bot may be `default: true`");
 
 	const mcp = parseMcp(doc.mcp);

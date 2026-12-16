@@ -29,7 +29,7 @@ for Mac, iPhone and iPad speaks.
                  │ data/durable.sqlite           │ data/app.sqlite
                  ▼ (Pi Durable owns)             ▼ (we own)
                                   SSH ──► managed hosts (Mode A: tools run there)
-                                  HTTPS ─► peer agents (Mode B: `nhermes agent` on another VM)
+                                  TLS-PSK ─► network members (Mode B: their bots, on their machines)
 ```
 
 ## Principles applied
@@ -38,7 +38,7 @@ for Mac, iPhone and iPad speaks.
   retries, compaction, the inbox (follow-ups and steering), abort and restart recovery are Pi Durable's.
 - **One process owns each Durable database.** `nhermes serve` opens `durable.sqlite` once; the CLI never
   opens it. It talks to the running service over the local admin API, so there are never two owners.
-  A peer agent has its own database on its own machine.
+  A network member has its own database on its own machine.
 - **The API layer only translates.** `src/api/` (the client API, `docs/API.md`) maps operations onto `core/`
   calls and canonical events onto its own events, from one operation table for HTTP and the socket. It holds no
   agent state beyond per-socket bookkeeping (followed chats) and a short buffer of recent chat events for
@@ -299,17 +299,16 @@ has one (`federation/notify.ts`), one hop at most.
 - **Mode A (remote execution):** a bot with `host: { ssh: ... }` runs its file and shell tools on that
   host through `pi-env`'s `RemoteExecutionEnv`; conversations, credentials and state stay central.
   Host keys are pinned in the gateway's own known-hosts file.
-- **Mode B (peer agent):** a peer is simply another `nhermes serve` on another machine, with its own
-  Durable database and bots. No second protocol: the central gateway talks to it over its client API
-  (`/api/v1/ws`, `src/remote/api-client.ts`) as any client does (`sessions.create`, `sessions.submit` with a
-  `requestId` → the peer's Durable request id, `sessions.subscribe` after a dropped connection). A peer is configured as a bot with
-  `peer: { url, tokenEnv, profile }` (the token goes in an `Authorization: Bearer` header, never the URL; a
-  plain `http://` URL to another machine logs a warning at load); local bots reach it with `delegate`, and its approval requests are
-  relayed to the owner's chat on the central gateway. `wait: false` works for bots on other machines
+- **Mode B (a bot on another machine):** another `nhermes serve` in the network, with its own Durable
+  database and bots. No second protocol: this gateway talks to it over its client API (`/api/v1/ws`,
+  `src/remote/peer.ts`, `src/remote/api-client.ts`) as any client does (`sessions.create`, `sessions.submit`
+  with a `requestId` → the other side's Durable request id, `sessions.subscribe` after a dropped connection),
+  over the members' TLS-PSK link. Local bots reach its bots with `delegate`, and its approval requests are
+  relayed to the owner's chat here. Bots listed by hand as `peer:` (another gateway's token in config.yaml)
+  are gone: such an entry is skipped with a warning at load; join that machine to the network instead. `wait: false` works for bots on other machines
   too: a background task (`nh.delegate-remote`) starts the chat there, records its id, submits under a
   fixed key and waits (reconnecting, for up to a day), then posts the answer into the caller's chat; a
-  restart of either side resumes it without sending the task twice. Peers are not listed as bots to chat
-  with; to chat with one directly, connect the app to it as its own gateway.
+  restart of either side resumes it without sending the task twice.
 - **The owner's chats with a member's bot (`src/federation/chats.ts`):** on the client API, the chat is
   catalogued here under the id its conversation has on the member, and every call about it goes to the
   member over its `/api/v1/ws` socket, with the member's events coming back (bot ids made local). The

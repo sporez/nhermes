@@ -40,17 +40,12 @@ export type DelegateDeps = {
 	stopped: (conversationId: number, text: string, call: string) => Promise<void>;
 };
 
-/** Where a bot on another machine is reached: a network member (pair secret) or a configured peer (token). */
+/** Where a network member's bot is reached: its machine, over the pair secret's encrypted link. */
 function peerTarget(deps: DelegateDeps, target: Bot): PeerTarget {
-	if (target.remote) {
-		const t = deps.members().target(target.remote.nodeId);
-		if (!t) throw new Error(`${target.remote.node} is no longer a member of the network`);
-		return { ...t, profile: target.remote.bot };
-	}
-	const peer = target.config.peer!;
-	const token = process.env[peer.tokenEnv];
-	if (!token) throw new Error(`the token for ${target.name} (${peer.tokenEnv}) is not set on this gateway`);
-	return { url: peer.url, token, profile: peer.profile };
+	if (!target.remote) throw new Error(`${target.name} is not on another machine`);
+	const t = deps.members().target(target.remote.nodeId);
+	if (!t) throw new Error(`${target.remote.node} is no longer a member of the network`);
+	return { ...t, profile: target.remote.bot };
 }
 
 function textOf(message: AssistantMessage | undefined): string {
@@ -173,7 +168,7 @@ function remoteReporter(deps: DelegateDeps) {
 				try {
 					const target = deps.bots().get(bot);
 					if (!target?.isPeer) throw new Error(`${bot} is no longer in the network`);
-					const machine = target.remote?.node ?? new URL(peerTarget(deps, target).url).host;
+					const machine = target.remote?.node ?? "another machine";
 					const r = await runOnPeer(peerTarget(deps, target), task.input.task, {
 						key: task.input.key,
 						sessionId: checkpoint.sessionId,
@@ -263,7 +258,7 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 			}
 			if (target.isPeer) {
 				const where = peerTarget(deps, target);
-				const machine = target.remote?.node ?? new URL(where.url).host;
+				const machine = target.remote?.node ?? "another machine";
 				// The remote session survives a rerun of this call (memo), and the submission key deduplicates it there.
 				const remembered = await api.memo<string>("peer-session", ctx);
 				const attention = deps.attentionSession(caller.id);

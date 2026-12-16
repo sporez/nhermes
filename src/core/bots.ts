@@ -187,7 +187,7 @@ export class Bots {
 				mode: b.approvals?.mode ?? this.config.defaults.approvals,
 			},
 			private: o.private ?? b.private === true,
-			isPeer: b.peer !== undefined,
+			isPeer: false,
 			workspace,
 			skillsDir: join(botDir, "skills"),
 			config: b,

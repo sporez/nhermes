@@ -364,7 +364,7 @@ export class Panel {
 		r.on("GET", "/panel/api/sessions", async (q) => {
 			const name = q.query.get("bot");
 			const archived = (q.query.get("archived") ?? "exclude") as "exclude" | "only" | "include";
-			const bots = name ? [this.bot(name)] : c.bots.list().filter((b) => !b.isPeer || b.remote);
+			const bots = name ? [this.bot(name)] : c.bots.list();
 			const rows = bots.flatMap((b) => c.sessions.list(b.name, { limit: 100, offset: 0, archived, order: "recent" }).rows);
 			rows.sort((a, b) => b.last_active - a.last_active);
 			const shown = rows.slice(0, 200);

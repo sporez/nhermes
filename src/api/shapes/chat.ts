@@ -26,7 +26,7 @@ export function botJson(core: Core, bot: Bot, caller?: Caller) {
 		displayName: bot.remote ? (bot.config.displayName ?? bot.displayName) : bot.displayName,
 		description: bot.description,
 		isDefault: bot.isDefault,
-		kind: bot.remote ? "member" : bot.isPeer ? "peer" : "local",
+		kind: bot.remote ? "member" : "local",
 		node: bot.remote ? { id: bot.remote.nodeId, name: bot.remote.node, online: bot.remote.reachable } : null,
 		model: { provider: bot.model.provider, id: bot.model.modelId },
 		thinking: bot.thinking,

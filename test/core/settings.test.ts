@@ -243,3 +243,20 @@ test("a config.yaml from before the simpler permission model loads with the old 
 		await t.cleanup();
 	}
 });
+
+test("a bot listed by hand as a peer is skipped with a warning, and the rest of the file loads", async () => {
+	const t = await tempDir();
+	process.env.NHERMES_TOKEN = TOKEN;
+	const path = join(t.dir, "config.yaml");
+	writeFileSync(path, `${CONFIG}  - name: nas
+    peer: { url: "https://nas.example.com:9119", tokenEnv: NAS_TOKEN }
+`);
+	const { models } = fauxModels();
+	const core = await createCore(loadConfig(path), { models });
+	try {
+		assert.deepEqual(core.bots.list().map((b) => b.name).sort(), ["main", "ops"]);
+	} finally {
+		await core.close();
+		await t.cleanup();
+	}
+});
