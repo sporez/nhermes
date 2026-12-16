@@ -93,7 +93,7 @@ gets no attachments, tool output or bot replies. Chats you name yourself keep th
 ### Notifications
 
 The nHermes app gets push notifications straight from Apple: approvals (with Approve once and Deny on the
-notification), a bot's questions, finished and failed turns, scheduled-task results, the `notify` tool and OpenChamber alerts. It
+notification), a bot's questions, finished and failed turns, scheduled-task results and the `notify` tool. It
 needs an APNs key from the Apple developer account the app is signed with (Certificates, Identifiers &
 Profiles → Keys → a key with Apple Push Notifications service). Download its `.p8` file once, then:
 
@@ -285,36 +285,6 @@ and work another machine's bot started (your own chat relayed from the app on an
 like a local one). Commands, your last 8 messages in that chat and the bot's reply just before your latest
 message go to OpenRouter/TypeSafe, with known secrets removed. Settings: Gateway tab or `review: { jev: { enabled,
 allowThreshold, timeoutMs, keyEnv } }` in config.yaml. Every review is listed in the panel's Status tab.
-
-## OpenChamber threads
-
-The `openchamber` tool group lets a bot read and run the threads in OpenChamber on the same Mac:
-`oc_sessions`, `oc_read`, `oc_waiting` and `oc_diff` read; `oc_approve`, `oc_answer`, `oc_stop`,
-`oc_prompt` and `oc_start` act. It reads OpenChamber's port and token from
-`~/.config/openchamber/settings.json` on every call, so a restarted OpenChamber needs nothing here; or
-set `openchamber.url` and `openchamber.tokenEnv` (an environment variable or a key from `secrets.env`
-holding the token) to reach it another way.
-
-The control tools always ask the owner in smart and manual mode (YOLO and off skip asks as usual);
-Jev never answers them. `oc_approve` is answered call by call, once or deny: no "always" answer covers
-it. New threads use the default model, variant (thinking level) and agent picked in OpenChamber, read
-at each start, so changing the default there is enough; `openchamber.model` (`provider/model`),
-`openchamber.variant` and `openchamber.agent` override them for this bot.
-
-The **OpenChamber Alerts** tool group (`openchamber_alerts`, no tools of its own) makes the gateway keep
-one event subscription to OpenChamber and notify the owner when a thread asks for permission, asks a
-question, or fails (not when it simply finishes, which would be every turn; delegated sub-threads are
-skipped; at most one notification per thread and kind per minute). Switch it like any tool group, in the client API (`bots.update` tool groups) or in the panel; it starts
-or stops at once, no restart. It reconnects quietly while OpenChamber is closed. It only listens: Jev
-and the second-opinion reviewer decide before a permission card exists, and the watcher sees a card
-only once they have passed it to the owner.
-
-```yaml
-  - name: chamber
-    displayName: Chamber
-    description: Reads and runs my OpenChamber threads
-    tools: [openchamber, openchamber_alerts, memory, notify]
-```
 
 ## Spaces
 

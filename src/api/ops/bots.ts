@@ -18,7 +18,7 @@ import { botJson } from "../shapes/chat.ts";
 import { choicesJson, type EditorEntry, mcpJson, settingsJson, toolGroupsJson } from "../shapes/bots.ts";
 
 /** Every setting of a bot's config entry the owner may change on this machine. */
-const LOCAL_KEYS = [...MEMBER_BOT_KEYS, "soulFile", "workspace", "host", "secrets", "browser", "desktop", "openchamber"];
+const LOCAL_KEYS = [...MEMBER_BOT_KEYS, "soulFile", "workspace", "host", "secrets", "browser", "desktop"];
 const MAX_RULE = 1000;
 
 const member = (bot: Bot) => bot.remote!;

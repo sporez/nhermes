@@ -297,7 +297,7 @@ prove they hold the secret in the handshake, the secret never travels, and ECDHE
 
 ## Notifications raised by a member
 
-Notifications a member raises on its own (scheduled jobs, the `notify` tool, OpenChamber alerts) go to a
+Notifications a member raises on its own (scheduled jobs, the `notify` tool) go to a
 member that has a transport (Pushover, or Vory's push relay to devices Vory registered earlier) when the raising member has none. It posts them to
 `POST /federation/notify`; the receiver delivers through its own transports only (never forwards again, so no
 loops), answers 409 if it has none either, and the sender then tries the next member. The bot is mapped to the

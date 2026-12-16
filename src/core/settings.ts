@@ -47,6 +47,9 @@ const SHADOWED: Partial<Record<keyof BotConfig, keyof BotOverrides>> = {
 	private: "private",
 };
 
+/** Tool groups earlier versions had, and the bot key that configured them; this version has neither. */
+const RETIRED = { groups: new Set(["openchamber", "openchamber_alerts"]), keys: ["openchamber"] };
+
 /** Settings that are read once at startup. */
 const RESTART_ONLY: [string, (c: Config) => unknown][] = [
 	["server", (c) => c.server],
@@ -70,7 +73,7 @@ export type SettingsDeps = {
 	toolGroups: () => string[];
 	/** Called for each bot whose entry changed or went away (drop cached connections). */
 	botChanged: (name: string) => void;
-	/** Called after every applied change (services that follow bot settings, e.g. the OpenChamber watcher). */
+	/** Called after every applied change (services that follow bot settings, e.g. chat titles). */
 	applied?: () => void;
 	/** Called when `mcp.servers` changed (connections follow it). */
 	mcpChanged?: () => void;
@@ -143,6 +146,30 @@ export class Settings {
 		}
 		if (Object.keys(cleared).length > 0) this.d.bots.setOverrides(name, cleared);
 		return result;
+	}
+
+	/**
+	 * Takes the tool groups and bot keys of retired features out of config.yaml, so a file written for an
+	 * earlier version still accepts edits. Leaves the file alone when there are none. Returns the bots changed.
+	 */
+	dropRetired(): string[] {
+		const path = this.d.config.configPath;
+		if (!existsSync(path)) return [];
+		const strip = (doc: Document): string[] =>
+			seqItems(doc)
+				.filter((item) => {
+					let changed = dropToolGroups(item, RETIRED.groups);
+					for (const k of RETIRED.keys) changed = item.delete(k) || changed;
+					return changed;
+				})
+				.map((item) => String(item.get("name")));
+		const doc = parseDocument(readFileSync(path, "utf8"));
+		if (doc.errors.length > 0 || strip(doc).length === 0) return [];
+		let changed: string[] = [];
+		this.write((d) => {
+			changed = strip(d);
+		});
+		return changed;
 	}
 
 	/**
@@ -231,12 +258,7 @@ export class Settings {
 			if (isMap(servers) && servers.items.length === 0) doc.deleteIn(["mcp", "servers"]);
 			const mcp = doc.get("mcp");
 			if (isMap(mcp) && mcp.items.length === 0) doc.delete("mcp");
-			for (const item of seqItems(doc)) {
-				const tools = item.get("tools");
-				if (!isSeq(tools)) continue;
-				const keep = tools.items.filter((t) => String((t as { value?: unknown }).value ?? t) !== group);
-				if (keep.length !== tools.items.length) tools.items = keep;
-			}
+			for (const item of seqItems(doc)) dropToolGroups(item, new Set([group]));
 		});
 	}
 
@@ -328,6 +350,16 @@ export class Settings {
 function seqItems(doc: Document): YAMLMap[] {
 	const seq = doc.get("bots");
 	return isSeq(seq) ? seq.items.filter((i): i is YAMLMap => isMap(i)) : [];
+}
+
+/** Takes the named groups out of a bot entry's `tools`; true when it had any. */
+function dropToolGroups(item: YAMLMap, groups: ReadonlySet<string>): boolean {
+	const tools = item.get("tools");
+	if (!isSeq(tools)) return false;
+	const keep = tools.items.filter((t) => !groups.has(String((t as { value?: unknown }).value ?? t)));
+	if (keep.length === tools.items.length) return false;
+	tools.items = keep;
+	return true;
 }
 
 function botItem(doc: Document, name: string): YAMLMap {

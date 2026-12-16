@@ -2,8 +2,6 @@
 // comments, are checked before they replace it, and reach running sessions.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai";
@@ -35,10 +33,8 @@ async function setup() {
 	const path = join(t.dir, "config.yaml");
 	writeFileSync(path, CONFIG);
 	const { models, faux } = fauxModels();
-	// Never the real OpenChamber: the file is written only by the tests that want one.
-	const openchamberSettingsPath = join(t.dir, "openchamber-settings.json");
-	const core = await createCore(loadConfig(path), { models, openchamberSettingsPath });
-	return { ...t, path, core, faux, openchamberSettingsPath };
+	const core = await createCore(loadConfig(path), { models });
+	return { ...t, path, core, faux };
 }
 
 test("reload picks up a hand-edited bot; a broken file keeps the running configuration", async () => {
@@ -170,34 +166,27 @@ test("admin API: config view, bot edits, unknown settings refused", async () => 
 	}
 });
 
-test("turning the OpenChamber Alerts group on or off in a bot edit starts or stops the watcher", async () => {
-	const { core, cleanup, openchamberSettingsPath } = await setup();
-	let connects = 0;
-	const streams: ServerResponse[] = [];
-	const server = createServer((req, res) => {
-		if (req.url !== "/api/event") return void res.writeHead(404).end("{}");
-		connects++;
-		res.writeHead(200, { "content-type": "text/event-stream" }).write(": hi\n\n");
-		streams.push(res);
-	});
-	await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
-	writeFileSync(openchamberSettingsPath, JSON.stringify({ desktopLocalPort: (server.address() as AddressInfo).port, desktopLocalClientToken: "oc-test-token-0123456789" }));
-	const until = async (fn: () => boolean) => {
-		for (let i = 0; i < 200 && !fn(); i++) await new Promise((r) => setTimeout(r, 20));
-		assert.ok(fn(), "condition not reached");
-	};
+test("a config.yaml from before OpenChamber was removed still loads and accepts edits", async () => {
+	const t = await tempDir();
+	process.env.NHERMES_TOKEN = TOKEN;
+	const path = join(t.dir, "config.yaml");
+	const old = CONFIG.replace("tools: [files, shell]", "tools: [files, openchamber, shell, openchamber_alerts]\n    openchamber:\n      model: faux/faux-1");
+	writeFileSync(path, old);
+	const { models } = fauxModels();
+	const core = await createCore(loadConfig(path), { models });
 	try {
-		core.settings.editBot("ops", { tools: ["files", "shell", "openchamber_alerts"] });
-		await until(() => connects === 1);
-		core.settings.editBot("ops", { tools: ["files", "shell"] });
-		await until(() => streams.every((s) => s.destroyed || s.writableEnded || s.closed));
-		await new Promise((r) => setTimeout(r, 100));
-		assert.equal(connects, 1, "no new subscription once the group is off");
+		const text = readFileSync(path, "utf8");
+		assert.match(text, /tools: \[ files, shell \]/);
+		assert.doesNotMatch(text, /openchamber/);
+		assert.match(text, /# infrastructure/, "comments kept");
+		assert.equal(readFileSync(`${path}.prev`, "utf8"), old, "the file before the change is kept");
+		assert.deepEqual(core.bots.require("ops").toolGroups, ["files", "shell"]);
+		core.settings.editBot("main", { description: "Everyday" });
+		assert.equal(core.bots.require("main").description, "Everyday");
+		assert.deepEqual(core.settings.dropRetired(), [], "nothing left to remove");
 	} finally {
-		streams.forEach((s) => s.destroy());
-		server.close();
 		await core.close();
-		await cleanup();
+		await t.cleanup();
 	}
 });
 

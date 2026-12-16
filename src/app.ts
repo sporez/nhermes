@@ -56,8 +56,6 @@ import { browserFeature } from "./tools/browser.ts";
 import { desktopFeature } from "./tools/desktop.ts";
 import { spacesFeature } from "./tools/spaces.ts";
 import { describeConfigCall, type SelfServices, selfFeature } from "./tools/self.ts";
-import { OpenChamberWatcher } from "./openchamber/watcher.ts";
-import { openchamberFeature } from "./tools/openchamber.ts";
 import { skillsFeature } from "./tools/skills.ts";
 import { coreToolGroups, type ToolGroups, toolsFor } from "./tools/index.ts";
 
@@ -139,8 +137,6 @@ export type CoreOptions = {
 	spaces?: Partial<Omit<SpacesOptions, "config">>;
 	/** Feature modules built once the late-bound services exist. */
 	features?: (late: LateServices) => Feature[];
-	/** OpenChamber's settings file (tests point this away from the real one). */
-	openchamberSettingsPath?: string;
 	/** Notification transport override (tests). */
 	notifier?: Notifier;
 	/** Apple's push servers (tests point them at a local server). */
@@ -330,7 +326,6 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		browserFeature(late, () => browsers),
 		desktop,
 		spacesFeature(late, desktop.groups!.get("desktop")!),
-		openchamberFeature(late, { settingsPath: options.openchamberSettingsPath }),
 		...(options.features?.(late) ?? []),
 	];
 	// Two features may add to one group (wake_me joins the schedule tools).
@@ -433,20 +428,13 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		},
 	});
 
-	const chamberWatcher = new OpenChamberWatcher({
-		configs: () => bots.list().filter((b) => b.toolGroups.includes("openchamber_alerts")).map((b) => b.config?.openchamber ?? {}),
-		notifier: () => notifier,
-		settingsPath: options.openchamberSettingsPath,
-	});
 	const settings = new Settings({
 		config,
 		bots,
 		toolGroups: () => [...toolGroups.keys()],
 		botChanged: (name) => hosts.reset(name),
-		// The openchamber_alerts group turned on or off (the client API, the panel) takes effect without a restart.
 		applied: () => {
 			titles.settingsChanged();
-			void chamberWatcher.sync();
 			hub.publishGlobal({ type: "bots.changed" });
 		},
 		mcpChanged: () => {
@@ -454,11 +442,13 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			mcpTools?.republish();
 		},
 	});
+	// Before folding: an edit is refused while config.yaml still names a tool group this version lacks.
+	const retired = settings.withBackup(() => settings.dropRetired());
+	if (retired.length > 0) log.info("removed retired tool groups and settings from config.yaml", { bots: retired });
 	const folded = settings.withBackup(() => settings.foldOverrides());
 	if (folded.length > 0) log.info("moved bot overrides into config.yaml", { bots: folded });
 
 	push.start();
-	chamberWatcher.start();
 	engine.resume();
 	const reattached = await sessions.attachBusy();
 	if (reattached > 0) log.info("re-attached interrupted runs", { count: reattached });
@@ -516,7 +506,6 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			titles.close();
 			push.stop();
 			apns.close();
-			await chamberWatcher.stop();
 			memberChats.close();
 			await scheduler!.stop();
 			await rooms!.stop();

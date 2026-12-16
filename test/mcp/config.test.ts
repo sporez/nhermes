@@ -69,7 +69,7 @@ test("settings: add, edit and remove an MCP server; removing takes its group off
 	writeFileSync(path, `# Household gateway\n${BASE.replace("tools: [memory, mcp:cal] # calendar too", "tools: [memory]")}`);
 	const fake = await FakeMcpServer.start([{ name: "list" }]);
 	const { models } = fauxModels();
-	const core = await createCore(loadConfig(path), { models, openchamberSettingsPath: join(dir, "oc.json") });
+	const core = await createCore(loadConfig(path), { models });
 	try {
 		assert.throws(() => core.settings.editBot("main", { tools: ["memory", "mcp:cal"] }), /unknown tool group mcp:cal/);
 		core.settings.addMcpServer("cal", { url: fake.url, description: "The owner's calendar", tools: { readOnly: ["list"] } });

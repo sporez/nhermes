@@ -28,7 +28,7 @@ type Reason = "answered" | "timeout" | "cancelled";
 type Resolution = { choice: string; reason: Reason; values?: Answers };
 type Pending = { request: ApprovalRequest; finish: (r: Resolution) => void; timer: NodeJS.Timeout };
 
-type ApprovalInput = Omit<CommandApproval, "kind" | "requestId" | "createdAt" | "choices"> & { noAlways?: boolean; onceOnly?: boolean };
+type ApprovalInput = Omit<CommandApproval, "kind" | "requestId" | "createdAt" | "choices"> & { noAlways?: boolean };
 type QuestionInput = Omit<QuestionRequest, "kind" | "requestId" | "createdAt" | "choices" | "toolName" | "description"> & {
 	toolName?: string;
 	description?: string;
@@ -75,8 +75,8 @@ export class Approvals {
 
 	/** Waits for an approval. Rejects never; aborting resolves "deny". */
 	ask(input: ApprovalInput, signal: AbortSignal): Promise<Choice> {
-		const { noAlways, onceOnly, ...rest } = input;
-		const choices: Choice[] = onceOnly ? ["once", "deny"] : noAlways ? ["once", "session", "deny"] : ["once", "session", "always", "deny"];
+		const { noAlways, ...rest } = input;
+		const choices: Choice[] = noAlways ? ["once", "session", "deny"] : ["once", "session", "always", "deny"];
 		const request: CommandApproval = { ...rest, kind: "approval", requestId: newId(), createdAt: Date.now() / 1000, choices };
 		return this.hold(request, this.timeoutMs, signal, "deny", (r) => {
 			const choice = r.choice as Choice;

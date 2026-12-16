@@ -166,7 +166,6 @@ with only the high-impact patterns asking.
 | `schedule` | `schedule_create/list/update/delete/run/history`, `wake_me`, `wake_cancel` | Same service the app's Scheduled section uses. `wake_me` (`src/tools/wake.ts`) wakes the bot later in the same chat: a background `nh.wake` task owned by the chat's conversation sleeps (Durable's task `sleep`), then posts the bot's note as a follow-up. The task is the only record; `core/wakeups.ts` lists the ones sleeping for clients, so a restart refills it as Durable resumes them, and Stop aborts them with the chat's other background work |
 | `delegate` | `delegate` (ask another bot, wait or not) | Durable child conversations / peer HTTP |
 | `notify` | `notify` (push to the owner's devices, and/or Pushover) | |
-| `openchamber` | `oc_sessions/read/waiting/diff`, `oc_approve/answer/stop/prompt/start` | OpenChamber's local server on the same Mac (`src/openchamber/`); control tools always ask the owner. The tool-less `openchamber_alerts` group turns on the event watcher that notifies about requests and failed threads |
 | `browser` | `browser_open/snapshot/click/type/select/press/scroll/back/wait/screenshot/tabs` | Playwright, persistent isolated profile per bot |
 | `desktop` | `desktop_screenshot/click/type/key/scroll/windows/focus/launch/accessibility` | X11 on the bot's host (gateway or SSH): `import`, `xdotool`, `wmctrl`, AT-SPI |
 | `mcp:<server>` | `mcp__<server>__<tool>` for each tool the server lists (narrowed by its include/exclude) | One group per configured MCP server (`src/tools/mcp.ts`). The server's last known list, kept while it is offline; re-installed as Durable's `mcp` extension when a list or the config changes. `exposure: deferred` leaves them out of the request until `tool_search` loads them. Not read-only (by the owner's `tools.readOnly`) → asks; read-only → `replay: "safe"` |
@@ -270,7 +269,7 @@ run is not submitted twice.
 
 `notify/push.ts` decides what reaches the owner's devices: an approval asked in a chat (replaced quietly once
 it is answered, times out or is withdrawn), a chat's turn that finished or failed, and, through the
-`Notifier` interface, scheduled-task results, the `notify` tool and OpenChamber alerts. A chat another
+`Notifier` interface, scheduled-task results and the `notify` tool. A chat another
 network member started here is that member's to notify, so a phone registered with both gets each one once.
 The chat alert puts a compact topic beside the bot. Its body leads with the question, approval reason,
 failure or final answer. The live projection tracks the last response boundary for `answer` while `text`

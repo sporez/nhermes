@@ -12,8 +12,6 @@ export type Decision = {
 	reviewable?: boolean;
 	/** The owner may answer this once or for the session, never "always" (config changes). */
 	noAlways?: boolean;
-	/** The owner answers this call alone: once or deny, and no stored answer covers it (approving an OpenChamber request). */
-	onceOnly?: boolean;
 };
 
 /**
@@ -77,9 +75,6 @@ const SENSITIVE_PATHS = [/(^|\/)\.ssh\//, /^\/etc\//, /(^|\/)\.pi\/agent\/auth\.
 
 /** Tools with side effects outside the transcript (subject to "manual" mode). */
 const SIDE_EFFECT_TOOLS = new Set(["bash", "write", "edit", "http_request", "browser_type", "browser_click", "browser_press", "desktop_click", "desktop_type", "desktop_key", "space_open", "space_close", "space_list", "space_shell", "space_copy", "notify", "schedule_create", "schedule_update", "schedule_delete"]);
-
-/** Tools that act on the user's OpenChamber threads: they ask in smart and manual mode, never reach a reviewer. */
-export const OPENCHAMBER_CONTROL_TOOLS: ReadonlySet<string> = new Set(["oc_approve", "oc_answer", "oc_stop", "oc_prompt", "oc_start"]);
 
 /** Tools that exist only for trusted bots: not offered to others, refused through an untrusted delegation chain. */
 export const GATEWAY_TOOLS: ReadonlySet<string> = new Set(["gateway_bot_update", "gateway_bot_add", "gateway_bot_remove", "gateway_update", "gateway_reload", "gateway_skill_write", "gateway_skill_delete", "gateway_software"]);
@@ -195,7 +190,6 @@ export function decide(call: { name: string; arguments: Record<string, unknown> 
 	}
 	if (call.name === "read" && path !== undefined && pc.gatewayFiles?.test(path)) reasons.push({ key: "gateway files", description: "read the gateway's own config, secrets or databases", review: true });
 	if (bot.approvals.mode === "manual" && SIDE_EFFECT_TOOLS.has(call.name)) reasons.push({ key: `tool:${call.name}`, description: `run ${call.name}`, review: false });
-	if (OPENCHAMBER_CONTROL_TOOLS.has(call.name)) reasons.push({ key: `tool:${call.name}`, description: `act on an OpenChamber thread (${call.name})`, review: false });
 	// An MCP tool asks unless the owner marked it read-only (a server's own hints are untrusted unless the owner
 	// trusts that server); in smart mode Jev may answer, in manual mode the owner does.
 	const mcp = pc.mcpTool?.(call.name);
@@ -205,9 +199,7 @@ export function decide(call: { name: string; arguments: Record<string, unknown> 
 	// Answers ("session", "always") are stored as the pattern key they were asked for and match only that
 	// key; configured allow rules are matched against the call like ask/deny rules.
 	if (bot.approvals.allow.some((r) => ruleMatches(r, call.name, command))) return { action: "allow", patternKey: reasons[0]!.key, description: reasons[0]!.description, command };
-	// Approving a permission request in OpenChamber is answered call by call: no "session" or "always" answer counts.
-	const onceOnly = call.name === "oc_approve";
-	const open = onceOnly ? reasons : reasons.filter((r) => !pc.botRules.includes(r.key) && !pc.sessionRules.includes(r.key));
+	const open = reasons.filter((r) => !pc.botRules.includes(r.key) && !pc.sessionRules.includes(r.key));
 	if (open.length === 0) return { action: "allow", patternKey: reasons[0]!.key, description: reasons[0]!.description, command };
-	return { action: "ask", patternKey: open[0]!.key, description: open.map((r) => r.description).join("; "), command, reviewable: open.every((r) => r.review), ...(onceOnly ? { onceOnly } : {}) };
+	return { action: "ask", patternKey: open[0]!.key, description: open.map((r) => r.description).join("; "), command, reviewable: open.every((r) => r.review) };
 }

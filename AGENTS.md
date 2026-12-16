@@ -189,10 +189,10 @@ Conventional Commits with a scope, one logical change each:
 ```text
 fix(api): a chat deleted on another device leaves every client's list at once
 feat(federation): members with no notification transport forward to one that has it
-docs(openchamber): oc_approve verified on a live permission card
+docs(spaces): space_copy verified on a live desktop
 ```
 
-- Scopes name the area: `api`, `panel`, `federation`, `rooms`, `sessions`, `openchamber`,
+- Scopes name the area: `api`, `panel`, `federation`, `rooms`, `sessions`, `spaces`,
   `scheduler`, `memory`, `skills`, `tools`, `engine`, `models`, `install`, and so on.
 - The subject says what is now true for the user, in plain words, not the mechanism. Put mechanism and
   reasoning in the body when it helps.
