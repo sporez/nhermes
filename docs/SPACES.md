@@ -42,8 +42,8 @@ Decided so far:
   follow their usual policy). `space_shell` is not scanned like `bash`: a space has no route to the LAN and is
   thrown away, so its commands (`sudo`, installs) are ordinary there; `space_copy` asks when it would write a
   sensitive file on the bot's machine, read the gateway's own files, or send a sensitive file into a space. Work
-  a network member's bot started cannot open a space; the owner's own chat relayed from a member can (the app
-  talks to one gateway at a time). Tool output goes through the same secret redaction as every tool's (the guard's `afterTool`).
+  a network member's bot started opens a space like any other change, under the mode the work was sent with
+  (`docs/SECURITY.md`). Tool output goes through the same secret redaction as every tool's (the guard's `afterTool`).
 - The owner watches a space live, or takes control of it, through Cua's own viewer served by the gateway (see "Live
   viewer"). Bots can still show a screenshot (`show {from}`).
 

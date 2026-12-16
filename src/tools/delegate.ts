@@ -18,6 +18,7 @@ import {
 	type Extension,
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
+import type { ApprovalMode } from "../config.ts";
 import { type Approvals, fromMachine } from "../core/approvals.ts";
 import type { Bot, Bots } from "../core/bots.ts";
 import { withCardNotes } from "../core/cards.ts";
@@ -36,16 +37,18 @@ export type DelegateDeps = {
 	/** The root chat a session's approvals are asked in. */
 	attentionSession: (sessionId: string) => string;
 	members: () => Members;
+	/** The mode work in a session runs in here (src/agent/extensions.ts workMode); it travels to other machines. */
+	workMode: (sessionId: string) => ApprovalMode;
 	/** Tells the caller's chat that a task handed over in the background was stopped (a notice naming the call). */
 	stopped: (conversationId: number, text: string, call: string) => Promise<void>;
 };
 
 /** Where a network member's bot is reached: its machine, over the pair secret's encrypted link. */
-function peerTarget(deps: DelegateDeps, target: Bot): PeerTarget {
+function peerTarget(deps: DelegateDeps, target: Bot, mode?: ApprovalMode): PeerTarget {
 	if (!target.remote) throw new Error(`${target.name} is not on another machine`);
 	const t = deps.members().target(target.remote.nodeId);
 	if (!t) throw new Error(`${target.remote.node} is no longer a member of the network`);
-	return { ...t, profile: target.remote.bot };
+	return { ...t, profile: target.remote.bot, ...(mode ? { mode } : {}) };
 }
 
 function textOf(message: AssistantMessage | undefined): string {
@@ -135,7 +138,8 @@ const reporter = (deps: DelegateDeps) => defineTask<ReporterInput, ReporterState
 	},
 });
 
-type RemoteInput = { bot: string; task: string; key: string; attention: string; call?: string };
+/** `mode`: the mode the work ran in here when it was handed over, which travels with it. */
+type RemoteInput = { bot: string; task: string; key: string; attention: string; call?: string; mode?: ApprovalMode };
 type RemoteState = { phase: "start" } | { phase: "wait"; sessionId: string } | { phase: "report"; report: Report | string };
 
 /**
@@ -155,7 +159,7 @@ function remoteReporter(deps: DelegateDeps) {
 				try {
 					const target = deps.bots().get(task.input.bot);
 					if (!target?.isPeer) throw new Error(`${task.input.bot} is no longer in the network`);
-					next = { phase: "wait", sessionId: await createPeerSession(peerTarget(deps, target)) };
+					next = { phase: "wait", sessionId: await createPeerSession(peerTarget(deps, target, task.input.mode)) };
 				} catch (error) {
 					next = { phase: "report", report: failure(error) };
 				}
@@ -169,7 +173,7 @@ function remoteReporter(deps: DelegateDeps) {
 					const target = deps.bots().get(bot);
 					if (!target?.isPeer) throw new Error(`${bot} is no longer in the network`);
 					const machine = target.remote?.node ?? "another machine";
-					const r = await runOnPeer(peerTarget(deps, target), task.input.task, {
+					const r = await runOnPeer(peerTarget(deps, target, task.input.mode), task.input.task, {
 						key: task.input.key,
 						sessionId: checkpoint.sessionId,
 						onApproval: (p) =>
@@ -251,13 +255,13 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 			if (target.isPeer && args.wait === false) {
 				const attention = deps.attentionSession(caller.id);
 				await api.commit(async (tx) => {
-					await tx.createTask(RemoteReporter, { bot: target.name, task: args.task, key: `delegate:${api.taskId}`, attention, call: api.callId }, { ownership: { kind: "conversation" }, background: true });
+					await tx.createTask(RemoteReporter, { bot: target.name, task: args.task, key: `delegate:${api.taskId}`, attention, call: api.callId, mode: deps.workMode(caller.id) }, { ownership: { kind: "conversation" }, background: true });
 				}, ctx);
 				await api.details({ peer: target.name, background: true }, ctx);
 				return { output: [{ type: "text", text: `Delegated to ${target.name} on another machine. Its answer will arrive as a new message.` }] };
 			}
 			if (target.isPeer) {
-				const where = peerTarget(deps, target);
+				const where = peerTarget(deps, target, deps.workMode(caller.id));
 				const machine = target.remote?.node ?? "another machine";
 				// The remote session survives a rerun of this call (memo), and the submission key deduplicates it there.
 				const remembered = await api.memo<string>("peer-session", ctx);

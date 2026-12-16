@@ -166,6 +166,24 @@ export function personaExtension(deps: AgentDeps): Extension {
 	});
 }
 
+/**
+ * The mode work in a session runs in (docs/SECURITY.md): the strictest of the chat it started in (the chat's own
+ * mode, a scheduled task's mode, or its bot's) and every bot it passed through. Work another machine started
+ * brings that machine's mode as the chat's own, and runs no looser than this machine's bot either.
+ */
+export function workMode(deps: Pick<AgentDeps, "sessions" | "attentionSession" | "delegationChain" | "jobMode">, sessionId: string): ApprovalMode {
+	const sessions = deps.sessions();
+	const row = sessions.require(sessionId);
+	const bot = sessions.botOf(row.conversation_id)!;
+	const attention = deps.attentionSession(row.id);
+	const chain = deps.delegationChain(row.id);
+	const rootBot = chain.at(-1) ?? bot;
+	const root = sessions.get(attention);
+	const own = rootBot.approvals.mode;
+	const chatMode = root?.source.startsWith("member:") ? strictest([root.mode ?? own, own]) : (root?.mode ?? deps.jobMode?.(attention) ?? own);
+	return strictest([...(row.id === attention ? [] : [bot, ...chain.slice(0, -1)]).map((b) => b.approvals.mode), chatMode]);
+}
+
 export function guardExtension(deps: AgentDeps): Extension {
 	return defineExtension({
 		name: "guard",
@@ -191,23 +209,15 @@ export function guardExtension(deps: AgentDeps): Extension {
 					const approvals = deps.approvals();
 					const attention = deps.attentionSession(row.id);
 					const chatRules = [...new Set([...approvals.rules(`session:${row.id}`), ...approvals.rules(`session:${attention}`)])];
-					// Delegation never loosens: work runs in the strictest mode of the chat it started in (its YOLO switch,
-					// else its bot's mode) and every bot it passed through.
-					const chain = deps.delegationChain(row.id);
-					const rootBot = chain.at(-1) ?? bot;
-					// The chat's own mode, a scheduled task's mode, or the bot's.
+					const mode = workMode(deps, row.id);
 					const root = sessions.get(attention);
-					const chatMode = root?.mode ?? deps.jobMode?.(attention) ?? rootBot.approvals.mode;
 					const job = root?.kind === "job";
-					const mode = strictest([...(row.id === attention ? [] : [bot, ...chain.slice(0, -1)]).map((b) => b.approvals.mode), chatMode]);
-					const source = sessions.get(attention)?.source ?? "";
+					const source = root?.source ?? "";
 					const fromMember = source.startsWith("member:");
-					// The owner's own chat relayed from their client on a member (memberSource in src/federation/members.ts).
+					// The owner's own chat relayed from their client on a member (memberSource in src/federation/members.ts):
+					// the words in it are the owner's, so Jev may review it like a local chat.
 					const relayed = fromMember && source.endsWith(":owner");
 					const args = call.arguments as Record<string, unknown>;
-					// Opening a space starts software on this host: work another machine's bot started cannot. The
-					// owner's own chat relayed from a member can, since the app talks to one gateway at a time.
-					if (call.name === "space_open" && fromMember && !relayed) return { block: "space_open is not available to work another machine started" };
 					// Changing this machine's settings, or using the gateway-wide tools, from work another machine started
 					// needs the owner's "let my other machines manage this one"; even then each change asks the owner.
 					const config = isConfigCall(call.name, args);

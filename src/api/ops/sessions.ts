@@ -67,7 +67,11 @@ async function create(p: Params, cx: OpContext) {
 		return { session: await sessionJson(cx.core, await cx.core.memberChats.create(bot, { title, source: p.optStr("source") ?? "app" })) };
 	}
 	const source = cx.caller.kind === "member" ? memberSource(cx.caller.member.node_id, p.optBool("relay") === true) : (p.optStr("source") ?? "app");
-	const row = await cx.core.sessions.create(bot.name, { kind, source, title });
+	// The chat's own mode. From a member, the mode the work ran in there: it runs here no looser than that, nor
+	// than this machine's bot (src/agent/extensions.ts workMode).
+	const mode = modeParam(p);
+	let row = await cx.core.sessions.create(bot.name, { kind, source, title });
+	if (mode) row = cx.core.sessions.setMode(row.id, mode);
 	await cx.core.sessions.live(row.id);
 	return { session: await sessionJson(cx.core, row) };
 }

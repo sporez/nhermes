@@ -150,8 +150,8 @@ work on the owner's machine and apps with the tools it has, but say so rather th
 config, secrets, databases and API alone. A bot's shell runs as the gateway's user, so these
 rules, the approval guard and the operating-system user are what keep it from the gateway's secrets.
 
-Jev permission review (`src/core/review.ts`): in Smart mode, every change (not the always-ask list; not a
-job or another machine's work) goes to Jev first. It gets the call, the bot's description and last few
+Jev permission review (`src/core/review.ts`): in Smart mode, every change (not the always-ask list; not work
+another machine's bot started) goes to Jev first. It gets the call, the bot's description and last few
 calls, the owner's recent messages from the chat where the work started, the bot's reply just before the
 latest of them (so "yes, option 1" has a meaning; it authorizes nothing), and the delegated task texts
 (marked as not the owner's). It judges what a call does rather than how it gets there, allows ordinary work
@@ -179,7 +179,7 @@ work to such a bot gains nothing a card would not show. Work another machine sta
 | `browser` | `browser_open/snapshot/click/type/select/press/scroll/back/wait/screenshot/tabs` | Playwright, persistent isolated profile per bot |
 | `desktop` | `desktop_screenshot/click/type/key/scroll/windows/focus/launch/accessibility` | X11 on the bot's host (gateway or SSH): `import`, `xdotool`, `wmctrl`, AT-SPI |
 | `mcp:<server>` | `mcp__<server>__<tool>` for each tool the server lists (narrowed by its include/exclude) | One group per configured MCP server (`src/tools/mcp.ts`). The server's last known list, kept while it is offline; re-installed as Durable's `mcp` extension when a list or the config changes. `exposure: deferred` leaves them out of the request until `tool_search` loads them. Not read-only (by the owner's `tools.readOnly`) → asks; read-only → `replay: "safe"` |
-| `self` | `self_info`, `self_models` (the pickers' model list), `nhermes_docs`, `self_update`, `self_skill_write/delete`; trusted bots also `gateway_bot_update/add/remove`, `gateway_update`, `gateway_reload`, `gateway_skill_write/delete`, `gateway_software` | Adds the `about` prompt section (what nHermes is, the bot's live settings, a docs map). Edits go through `Settings`; every change asks the owner with a diff (never Jev, no "always"); refused in jobs, from network members, and (gateway tools) through an untrusted delegation chain. `src/tools/self.ts` |
+| `self` | `self_info`, `self_models` (the pickers' model list), `nhermes_docs`, `self_update`, `self_skill_write/delete`; with the `gateway` group ("Manage nHermes") also `gateway_bot_update/add/remove`, `gateway_update`, `gateway_reload`, `gateway_skill_write/delete`, `gateway_software` | Adds the `about` prompt section (what nHermes is, the bot's live settings, a docs map). Edits go through `Settings`; every change asks the owner with a diff (never Jev, no "always"); refused in work another machine started unless this machine lets the others manage it. `src/tools/self.ts` |
 
 Long-running tools stream output through Pi Durable's `api.output()`, honour cancellation through the
 call's context, declare timeouts, and are `replay: "unsafe"` unless they are read-only
@@ -320,8 +320,11 @@ has one (`federation/notify.ts`), one hop at most.
   socket (the operations marked for members), never its HTTP routes or `/admin/*`. Each member publishes its
   shareable bots (`/federation/roster`); the others list them as `<bot>-<node>` (`remote_bots`, kept while a
   member is offline) and delegate to them over that socket like a peer. On the owning gateway such a chat has source `member:<node id>`: a
-  member's connection sees only those chats and shareable bots, cannot set a chat's mode, and the work
-  cannot use the gateway-wide tools or change settings.
+  member's connection sees only those chats and shareable bots and cannot change a chat's mode. The
+  member sends the mode the work ran in there (`sessions.create` `mode`); here it runs in the stricter of that
+  and this machine's bot's mode (`workMode` in `src/agent/extensions.ts`), with cards asked in the chat that
+  started it. The work can use the gateway-wide tools or change settings only when this machine lets the
+  others manage it, and each such change asks the owner.
 - **Editing members' bots (`src/federation/manage.ts`, `docs/REMOTE-BOT-EDITS.md`):** when a gateway's
   owner allows it ("Let my other machines manage this one", panel, Network; one switch for edits, sign-ins and
   keys), the other members' panels list its bots, whoever can use them, with

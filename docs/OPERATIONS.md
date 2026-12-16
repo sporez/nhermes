@@ -310,8 +310,8 @@ The gateway keeps no record of spaces: at start and once a day it deletes every 
 that `cua sb ls` shows and it does not hold (`<tag>` is four hex characters of a hash of the gateway's data
 directory, so two gateways on one host never delete each other's spaces), and closing the gateway deletes the open ones. Without `cua`, a bot
 that tries to open a space is told the host needs it. A bot gets the tools from the **Spaces** tool group
-(`spaces`, which also holds the desktop tools for use inside a space; `docs/COMPUTER_USE.md`). Work another
-machine's bot started cannot open a space, but your own chat relayed through a member can; listing spaces reads, and every other space tool is a change.
+(`spaces`, which also holds the desktop tools for use inside a space; `docs/COMPUTER_USE.md`). Listing spaces
+reads, and every other space tool, opening one included, is a change, also in work another machine's bot started.
 
 The panel's Status tab lists the running spaces (bot, how long open, last used, "being watched" or "you have control") with Watch,
 Take control and Delete buttons for each; Watch and Take control open the space's live desktop in a new tab. A bot

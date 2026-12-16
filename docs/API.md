@@ -130,7 +130,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `bots.get` | `GET /bots/:id` | yes | `{bot}` |
 | `sessions.list` | `GET /sessions` | | `botId?`, `archived?` (`exclude` default, `only`, `include`; `include` when `q` is given), `order?` (`recent` default: pinned first, then last active; `created`), `kinds?`, `q?` (title and preview), `limit?` (50, at most 200), `cursor?`. `{items: [Session], total, nextCursor}`. Without `kinds`, group-chat and delegated sessions are left out, except one with an approval waiting |
 | `sessions.get` | `GET /sessions/:id` | yes | `{session}` |
-| `sessions.create` | `POST /sessions` | yes | `botId?` (the default bot), `title?`, `source?`. `{session}`. A member may pass `kind: "room"` and `relay` |
+| `sessions.create` | `POST /sessions` | yes | `botId?` (the default bot), `title?`, `source?`, `mode?` (`ask`, `smart` or `yolo`: the chat's own mode, as in `sessions.update`). `{session}`. A member may pass `kind: "room"` and `relay`, and passes `mode` as the mode the work ran in on its side; the work runs in the stricter of that and this machine's bot's mode |
 | `sessions.update` | `PATCH /sessions/:id` | yes | Any of `title`, `pinned`, `archived`, `model` (`"provider/id"` or `{provider, id}`), `thinking`, `mode` (`ask`, `smart`, `yolo`, or `null` for the bot's), `yolo` (older apps: `true` sets `yolo`, `false` clears the mode). `{session}`. A member may change only title, model and thinking |
 | `sessions.delete` | `DELETE /sessions/:id` | yes | `{deleted: true}`. The bot, its memory and its jobs are untouched |
 | `sessions.turns` | `GET /sessions/:id/turns` | yes | `limit?` (50, at most 500), `cursor?`. `{items: [Turn], nextCursor}`: the newest turns, oldest first; `nextCursor` names the page before |
@@ -723,8 +723,8 @@ gateway keeps it, `effective` what is in force (`displayName`, `description`, `m
 `thinking`, `tools`, `approvals`, `recentChats`, `audience`, `private`, `default`, `instructions`,
 `instructionsFrom`), `editableKeys` what may be changed from here, and `choices` the models, tool groups and
 shared memory spaces to pick from. For a member's bot it comes from that machine, which shows only what members
-may change (never its host, workspace or keys), and changes need its "Let other machines edit this machine's
-bots" switch (`not_allowed` until it is on). Without the switch a client can still read a shared bot's skills
+may change (never its host, workspace or keys), and changes need its "Let my other machines manage this
+one" switch (`not_allowed` until it is on). Without the switch a client can still read a shared bot's skills
 (`bots.skills`) and prompt (`bots.prompt`), list that machine's MCP servers and test one.
 
 `bots.choices` answers `{node, machines, models, toolGroups, spaces, defaults, editableKeys}`: `node` is the

@@ -1,7 +1,7 @@
 // The network's bots: a member's shareable bots appear on the others as `<bot>-<node>`, delegation
-// reaches them over the encrypted port (TLS-PSK keyed by the pair secret) (approvals asked in the chat that started it, and never trusted on
-// the owning machine), a member's WebSocket stays within its own chats, and an offline member is
-// reported as offline.
+// reaches them over the encrypted port (TLS-PSK keyed by the pair secret), approvals are asked in the chat that
+// started the work, which runs there no looser than the sender's mode or that machine's bot, a member's WebSocket
+// stays within its own chats, and an offline member is reported as offline.
 import assert from "node:assert/strict";
 import { createConnection, createServer, type Socket as NetSocket } from "node:net";
 import { join } from "node:path";
@@ -62,7 +62,7 @@ test("a member's bots are delegated to with approvals in the caller's chat and n
 			},
 			fauxAssistantMessage([fauxText("The NAS bot was not allowed to install it.")]),
 		]);
-		// nasbot is trusted at home, but this task comes from a member: sudo still asks.
+		// Smart on both machines with no Jev here: sudo asks, in the chat on alpha that started the work.
 		b.faux.setResponses([
 			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo apt-get install -y cowsay" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("I was not allowed to install cowsay.")]),
@@ -86,6 +86,61 @@ test("a member's bots are delegated to with approvals in the caller's chat and n
 		const onB = b.core.sessions.list("nasbot", { limit: 10, offset: 0, archived: "include", order: "recent" });
 		assert.equal(onB.total, 1);
 		assert.equal(onB.rows[0]!.source, `member:${a.core.members.self().id}`);
+	} finally {
+		for (const g of [a, b]) {
+			await g.server.close();
+			await g.core.close();
+		}
+		await cleanup();
+	}
+});
+
+test("the mode travels with work sent to another machine: it runs in the stricter of the sender's and its own bot's", async () => {
+	const { dir, cleanup } = await tempDir();
+	const a = await gateway(dir, "alpha", [{ name: "main", default: true }]);
+	const b = await gateway(dir, "beta", [
+		{ name: "loose", default: true, approvals: { mode: "yolo" } },
+		{ name: "strict", approvals: { mode: "ask" } },
+	]);
+	try {
+		await link(a, b);
+		const handOff = async (chatMode: "ask" | "yolo", bot: string) => {
+			const s = await a.core.sessions.create("main");
+			a.core.sessions.setMode(s.id, chatMode);
+			const ev = collect(a.core.hub, s.id);
+			let seen = "";
+			a.faux.setResponses([
+				fauxAssistantMessage([fauxToolCall("delegate", { bot: `${bot}-beta`, task: "Leave a note" })], { stopReason: "toolUse" }),
+				fauxAssistantMessage([fauxText("Handed over.")]),
+			]);
+			b.faux.setResponses([
+				fauxAssistantMessage([fauxToolCall("bash", { command: "touch note.txt && echo made" })], { stopReason: "toolUse" }),
+				(context) => {
+					seen = JSON.stringify(context.messages);
+					return fauxAssistantMessage([fauxText("Done.")]);
+				},
+			]);
+			await a.core.sessions.submit(s.id, "leave a note");
+			return { s, ev, seen: () => seen };
+		};
+		const sentModes = () => b.core.sessions.list(undefined, { limit: 10, offset: 0, archived: "include", order: "recent" }).rows.map((r) => [r.bot, r.mode]);
+
+		// An Ask chat handing work to a YOLO bot on another machine still asks, in the chat that started it.
+		for (const [chatMode, bot] of [["ask", "loose"], ["yolo", "strict"]] as const) {
+			const { s, ev } = await handOff(chatMode, bot);
+			const asked = await ev.until((e) => e.type === "approval.requested", 15000);
+			assert.ok(asked.type === "approval.requested");
+			assert.equal(asked.request.sessionId, s.id, `${chatMode} → ${bot}: asked in the chat on alpha`);
+			a.core.approvals.answer(asked.request.requestId, "deny");
+			await ev.until((e) => e.type === "run.finished", 20000);
+		}
+
+		// YOLO on both sides runs without a card: the travelling mode does not make everything ask.
+		const { ev, seen } = await handOff("yolo", "loose");
+		await ev.until((e) => e.type === "run.finished", 20000);
+		assert.equal(ev.events.filter((e) => e.type === "approval.requested").length, 0);
+		assert.match(seen(), /made/);
+		assert.deepEqual(sentModes().sort(), [["loose", "ask"], ["loose", "yolo"], ["strict", "yolo"]]);
 	} finally {
 		for (const g of [a, b]) {
 			await g.server.close();

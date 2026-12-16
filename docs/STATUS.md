@@ -105,6 +105,16 @@ and 17 made-up controls. Of the trusted infrastructure bot's 50 logged calls, 45
 sent out, a login sweep), and five of six harmless changes over ssh cleared it. Scores near the line move
 about 10 points between runs. Not yet seen on a deployed gateway.
 
+## Permissions (Ask, Smart, YOLO)
+
+Automated (2026-12-16, `docs/PERMISSIONS.md` P1 to P3, faux model, no network): reads never ask and changes
+follow the mode (`test/core/policy.test.ts`, `test/core/classify.test.ts`); delegation runs in the strictest
+mode of its chain, both ways (`test/core/delegate.test.ts`); a chat's and a scheduled task's own mode, and a
+task's cards waiting (`test/core/scheduler.test.ts`); across machines, an Ask chat handing work to another
+machine's YOLO bot still asks in the chat that started it, a YOLO chat handing work to an Ask bot asks too,
+and YOLO on both sides runs without a card (`test/federation/network.test.ts`). Not yet on a deployed
+gateway, and the app does not show the new modes or card answers yet (P4).
+
 ## Security findings fixed during live testing
 
 - Found in review before release: `schedule_update` passed every argument to the scheduler, and the tool's schema
@@ -294,7 +304,7 @@ gateway's `nhermes-<tag>-` names); the tools: `space_open`, `space_shell` (runs 
 code and stderr shown), `space_list`, `space_close`, `space_copy` both ways (folders made, a folder and a file over 100 MB
 refused); limits and foreign ids as plain tool errors; desktop tools with `space` running on display `:1` (stub
 xdotool, import) while the bot's own desktop stays `:0`; a space screenshot offering the picture card line; a bot
-without the `desktop` group refused the host's desktop; `space_open` refused for work a network member's bot started and allowed in the owner's chat relayed from a member; a space
+without the `desktop` group refused the host's desktop; `space_open` from work a network member's bot started asks or runs under the mode the work was sent with (the earlier refusal went with `docs/PERMISSIONS.md` P3); a space
 in use is not deleted as idle; the approval policy (space tools run in smart mode, ask in manual; `space_copy` to or from
 sensitive files asks). Not verified: on a real Cua space (the desktop tools there were run by hand in the spike, not
 through these tools), with a real model, the owner shown a space screenshot in the app.

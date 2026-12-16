@@ -217,21 +217,22 @@ test("a bot without the desktop group is refused the host's desktop but can driv
 	}
 });
 
-test("work a network member's bot started cannot open a space", async () => {
+test("work a network member's bot started opens a space like any other change, under the mode it was sent with", async () => {
 	const s = await setup();
 	try {
-		const r = await run(s, [ask(call("space_open", {}, "o"))], { source: "member:node-a" });
-		assert.match(finished(r.events, "o").resultText, /space_open is not available to work another machine started/);
+		// Sent in Ask mode: opening a space asks, here denied.
+		const session = await s.core.sessions.create("main", { source: "member:node-a" });
+		s.core.sessions.setMode(session.id, "ask");
+		const c = collect(s.core.hub, session.id);
+		s.faux.setResponses([ask(call("space_open", {}, "o")), fauxAssistantMessage([fauxText("done")])]);
+		await s.core.sessions.submit(session.id, "go");
+		const asked = await c.until((e) => e.type === "approval.requested", 20000);
+		assert.ok(asked.type === "approval.requested" && asked.request.toolName === "space_open");
+		s.core.approvals.answer(asked.request.requestId, "deny");
+		await c.until((e) => e.type === "run.finished", 20000);
 		assert.equal(s.core.spaces.list().length, 0);
-	} finally {
-		await s.cleanup();
-	}
-});
-
-test("the owner's chat relayed from a member can open a space", async () => {
-	const s = await setup();
-	try {
-		const r = await run(s, [ask(call("space_open", {}, "o"))], { source: "member:node-a:owner" });
+		// Sent in YOLO mode (this bot is YOLO too): it opens.
+		const r = await run(s, [ask(call("space_open", {}, "o"))], { source: "member:node-a" });
 		assert.doesNotMatch(finished(r.events, "o").resultText, /not available/);
 		assert.equal(s.core.spaces.list().length, 1);
 	} finally {

@@ -165,8 +165,8 @@ The first two bullets keep the original Hermes/Vory design; the later ones say h
   (`src/remote/peer.ts`).
 - Per-chat model and reasoning switches go to the member (`sessions.update`). Changing a member's bot
   (`bots.update`, `bots.setSkill`, `mcp.*` with that bot) goes to `/federation/manage/*` on the owning
-  machine (`docs/REMOTE-BOT-EDITS.md`) and needs that machine's "Let other machines edit this machine's
-  bots" switch. Reading a shared bot's skills and prompt (`bots.skills`, `bots.prompt`) and that machine's
+  machine (`docs/REMOTE-BOT-EDITS.md`) and needs that machine's "Let my other machines manage this
+  one" switch. Reading a shared bot's skills and prompt (`bots.skills`, `bots.prompt`) and that machine's
   MCP servers (`mcp.list`, `mcp.get`, `mcp.action` with `test`) goes to `/federation/read/*` and needs no
   switch.
 - Acceptance (first Vory's E2E suite and a Vory UI pass): now the client API's contract tests
@@ -231,21 +231,20 @@ sessions, memory and approvals.
 
 ## Security notes
 
-- A member can drive any non-private bot on every other member, subject to that bot's own approval
-  mode; approvals for a delegated run are still asked in the chat that started it. Joining needs a
+- A member can drive any bot shared with the network on every other member. The mode the work ran in on
+  the sending machine travels with it, and the receiving machine runs it in the stricter of that and its
+  own bot's mode; approvals for a delegated run are still asked in the chat that started it. Joining needs a
   single-use code made on a member and a confirmation on the joining machine for this reason, and
   `members remove` works from any member.
-- Trust does not cross machines: a run started by a member is never treated as `trusted` on the owning
-  gateway, whatever the caller's chain was.
-- Configuration changes (`self_*`, `gateway_*`) are refused in work a member started, with one exception:
-  the owner's own chat relayed from their client on a member (`sessions.create` with `relay: true`, which
-  only this gateway's own chat link to the member sends, `src/federation/chats.ts`; source `member:<node>:owner`). There the `self_*` tools ask the owner as in a
-  local chat when this machine has "Let other machines manage this machine" on; `gateway_*` tools
-  still need trust and stay refused. Delegated work (source `member:<node>`) is always refused. The mark
-  is the member's word, the same trust the switch already gives it.
+- Configuration changes (`self_*`, and `gateway_*` for a bot with the Manage nHermes group) are refused in
+  work a member started unless this machine has "Let my other machines manage this one" on. With it on,
+  each change asks the owner, as in a local chat. The owner's own chat relayed from their client on a member
+  (`sessions.create` with `relay: true`, which only this gateway's own chat link to the member sends,
+  `src/federation/chats.ts`; source `member:<node>:owner`) differs from delegated work (source
+  `member:<node>`) in one way: the words in it are the owner's, so Jev reviews its changes in Smart mode.
+  Delegated work's changes come to the owner as cards. The mark is the member's word.
 - Provider sign-ins on a member (`/federation/logins`, `src/federation/logins.ts`) are opt-in on the
-  machine being signed in ("Let other machines sign this machine in to model providers", off by default,
-  its own switch). It covers the other member's panel, its command line and the apps connected to it. Only the
+  machine being signed in (the same "Let my other machines manage this one" switch, off by default). It covers the other member's panel, its command line and the apps connected to it. Only the
   flow's device codes, links and prompts travel; the credential is saved by that
   machine's own store and never sent back. Calls are logged with the member's name and refused on a replaced
   key.

@@ -1,6 +1,6 @@
 # Simpler permissions (plan)
 
-Status: P0, P1 and P2 done. P3 is next.
+Status: P0 to P3 done. P4 is next.
 
 ## Goal
 
@@ -62,7 +62,12 @@ in their head, losing little real protection:
   changes in a scheduled run ask instead of being refused; `trusted` became the `gateway` tool group ("Manage
   nHermes"), and older configs are converted at startup. Found and fixed on the way: `schedule_update` let a
   bot set fields its schema does not offer.
-- [ ] P3. Federation: the mode travels; one switch; no configured peers
+- [x] P3. Federation: the mode travels; one switch; no configured peers. Work sent to a member carries the
+  mode it ran in (`sessions.create` `mode`), and the member runs it in the stricter of that and its own bot's
+  mode. "Who can use this bot" replaced `private`; the one switch replaced three (on only if all three were);
+  configured `peer:` bots are skipped with a warning. The `space_open` exception is gone. One deviation: the
+  owner's own chat relayed through a member (`member:<node>:owner`) keeps its mark, because Jev may review
+  that chat's changes (the owner's words are in it) and must not review delegated work's.
 - [ ] P4. Client API, panel and app
 - [ ] P5. Cleanup and docs pass
 

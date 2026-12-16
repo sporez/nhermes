@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Models } from "@earendil-works/pi-ai";
 import { defineExtension, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import { type AgentDeps, fullGroundRules, guardExtension, personaExtension, type PromptPart } from "./agent/extensions.ts";
+import { type AgentDeps, fullGroundRules, guardExtension, personaExtension, type PromptPart, workMode } from "./agent/extensions.ts";
 import { type Config, scrubbedShellEnv } from "./config.ts";
 import { Approvals } from "./core/approvals.ts";
 import { Attachments, type PdfRenderer } from "./core/attachments.ts";
@@ -268,6 +268,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		bots: late.bots,
 		agentFor,
 		maxDepth: 2,
+		// The guard's own rule (deps is the guard's, below; this runs only once a delegate call is made).
+		workMode: (id) => workMode(deps, id),
 		approvals: () => approvals,
 		attentionSession: (id) => rootSession(sessions!, id),
 		members: () => members,
