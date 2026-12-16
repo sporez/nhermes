@@ -1,6 +1,6 @@
 # Simpler permissions (plan)
 
-Status: P0 to P3 done. P4 is next.
+Status: P0 to P4 done. P5 is next.
 
 ## Goal
 
@@ -68,7 +68,12 @@ in their head, losing little real protection:
   configured `peer:` bots are skipped with a warning. The `space_open` exception is gone. One deviation: the
   owner's own chat relayed through a member (`member:<node>:owner`) keeps its mark, because Jev may review
   that chat's changes (the owner's words are in it) and must not review delegated work's.
-- [ ] P4. Client API, panel and app
+- [x] P4. Client API, panel and app. The client API already carried the new fields from P1 to P3; the older ones
+  (`yolo`, `approvalMode`, `private`, a task's `approvals`, the three network switches) are still sent for apps
+  that have not updated. The panel gained a scheduled task's mode. The app shows a chat's mode in its header menu,
+  the three card answers with `chatLabel`, the bot editor's mode and "Who can use this bot" (no Trusted switch or
+  Always Allowed screen), a task's mode, and the one Network switch, with refreshed contract fixtures. Found on the
+  way: `scripts/api-fixtures.ts` and `scripts/panel-dev.ts` still called the removed per-switch setters.
 - [ ] P5. Cleanup and docs pass
 
 ### P0. Jev replay (decision gate)

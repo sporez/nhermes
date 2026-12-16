@@ -407,11 +407,11 @@ try {
 	save("rooms-create.json", await a.api("POST /rooms", { name: "Main, Ops", members: [{ botId: "main" }, { botId: "ops" }] }));
 	save("rooms.json", await a.api("GET /rooms"));
 	save("gateway-settings.json", await a.api("GET /gateway/settings"));
-	// A key set here and on beta, which does not accept keys until its owner turns that on.
+	// A key set here and on beta, which refuses keys until its owner lets other machines manage it.
 	save("key-send-refused.json", await a.api("PUT /keys/WEATHER_API_KEY", { value: "sk-fixture-weather-000000001234", alsoOn: ["beta"] }));
 	// A key set on beta only, refused the same way.
 	await a.api("PUT /keys/NAS_API_KEY", { node: "beta", value: "sk-fixture-nas-000000005678" }).catch((error: { code: string; message: string }) => save("error-key-member-refused.json", { error: { code: error.code, message: error.message } }));
-	b.core.members.setAcceptsSecrets(true);
+	b.core.members.setManaged(true);
 	save("key-set-member.json", await a.api("PUT /keys/NAS_API_KEY", { node: "beta", value: "sk-fixture-nas-000000005678" }));
 	save("key-set.json", await a.api("PUT /keys/WEATHER_API_KEY", { value: "sk-fixture-weather-000000001234", alsoOn: ["beta"] }));
 	save("key-send.json", await a.api("POST /keys/WEATHER_API_KEY/send", { to: ["beta", "delta"] }));

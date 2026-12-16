@@ -113,7 +113,9 @@ mode of its chain, both ways (`test/core/delegate.test.ts`); a chat's and a sche
 task's cards waiting (`test/core/scheduler.test.ts`); across machines, an Ask chat handing work to another
 machine's YOLO bot still asks in the chat that started it, a YOLO chat handing work to an Ask bot asks too,
 and YOLO on both sides runs without a card (`test/federation/network.test.ts`). Not yet on a deployed
-gateway, and the app does not show the new modes or card answers yet (P4).
+gateway. The app (P4, 2026-12-16) against the app repository's test gateway run from this checkout: the three card
+answers on the Mac and the iPhone simulator, "Allow all touch commands in this chat" letting the next call run, a
+chat's own Ask mode making a YOLO bot ask, the bot and task editors, and the one Network switch.
 
 ## Security findings fixed during live testing
 

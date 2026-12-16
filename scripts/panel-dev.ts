@@ -142,7 +142,7 @@ const b = await gateway(
     description: Runs on the NAS
 `,
 );
-(b.core.members as unknown as { setAcceptsLogins?(on: boolean): void }).setAcceptsLogins?.(true);
+b.core.members.setManaged(true);
 await b.core.members.join(a.core.members.invite().code);
 await Promise.all([a.core.roster.sync(), b.core.roster.sync()]);
 
