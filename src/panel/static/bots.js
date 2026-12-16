@@ -48,7 +48,7 @@ async function botsScreen(refresh = true) {
 	const botItem = (ctx, b) => item(botKey(ctx, b.name), [
 		h("div", { class: "trunc" }, b.effective.displayName || b.name),
 		b.signIn && signInMark(b.signIn),
-		h("div", { class: "row small muted" }, b.name, b.effective.default && badge("default"), b.effective.private && badge("private"))]);
+		h("div", { class: "row small muted" }, b.name, b.effective.default && badge("default"), b.effective.audience === "me" && badge("just me"), b.effective.audience === "bots" && badge("this machine"))]);
 
 	const list = h("ul", { class: "list" }, local.bots.map((b) => botItem(local, b)), item("+new", "+ New bot"));
 
@@ -117,7 +117,8 @@ function botEditor(bot, ctx) {
 	const thinking = select(THINKING, effective.thinking);
 	const tools = ctx.toolGroups.map((g) => h("input", { type: "checkbox", value: g, checked: effective.tools.includes(g) }));
 	const mode = select(["ask", "smart", "yolo"], effective.approvals, MODE_LABELS);
-	const priv = h("input", { type: "checkbox", checked: effective.private });
+	// Who can use this bot: just the owner, this machine's bots too, or the network's too.
+	const audience = select(["network", "bots", "me"], effective.audience ?? "network", { network: "My network: my bots and my other machines' bots", bots: "My bots on this machine", me: "Just me" });
 	const dflt = h("input", { type: "checkbox", checked: effective.default });
 	const shared = h("input", { type: "text", value: (config.sharedMemory ?? []).join(", "), placeholder: "household, work" });
 	// A member on an older version has no recentChats: the field stays hidden for its bots.
@@ -136,7 +137,7 @@ function botEditor(bot, ctx) {
 		const picked = tools.filter((t) => t.checked).map((t) => t.value);
 		if (!same([...picked].sort(), [...effective.tools].sort())) patch.tools = picked;
 		if (mode.value !== effective.approvals) patch.approvals = { mode: mode.value };
-		if (priv.checked !== effective.private) patch.private = priv.checked;
+		if (audience.value !== (effective.audience ?? "network")) patch.audience = audience.value;
 		if (dflt.checked !== effective.default) patch.default = dflt.checked;
 		const spaces = shared.value.split(",").map((s) => s.trim()).filter(Boolean);
 		if (!same(spaces, config.sharedMemory ?? [])) patch.sharedMemory = spaces.length ? spaces : null;
@@ -169,7 +170,8 @@ function botEditor(bot, ctx) {
 		h("div", { class: "grid2" }, field("Approval mode", mode), field("Shared memory spaces", shared, "Comma separated")),
 		recent && h("div", { class: "grid2" }, field("Recent chats", recent,
 			`How many of its latest chats a new chat is told about (0 turns it off; default 5).${effective.tools.includes("memory") ? "" : " Needs the memory tool group, which is off."}`)),
-		h("div", { class: "checks" }, check(priv, "Private"), check(dflt, ctx.node ? `Default bot on ${ctx.node}` : "Default bot")),
+		field("Who can use this bot", audience, "Besides you. Bots that can't use it don't see it."),
+		h("div", { class: "checks" }, check(dflt, ctx.node ? `Default bot on ${ctx.node}` : "Default bot")),
 		h("div", { class: "field" }),
 		field("Instructions", instr, `Currently from ${sourceNote}. Saving writes them to the bot's config entry${ctx.node ? ` on ${ctx.node}` : ""}.`),
 		h("div", { class: "row between" }, h("button", { class: "primary", on: { click: save } }, "Save"), h("button", { class: "danger", on: { click: remove } }, "Remove bot")),

@@ -323,7 +323,7 @@ has one (`federation/notify.ts`), one hop at most.
   member's connection sees only those chats and shareable bots, cannot set a chat's mode, and the work
   cannot use the gateway-wide tools or change settings.
 - **Editing members' bots (`src/federation/manage.ts`, `docs/REMOTE-BOT-EDITS.md`):** when a gateway's
-  owner allows it (panel, Network), the other members' panels list its bots, private ones included, with
+  owner allows it (panel, Network), the other members' panels list its bots, whoever can use them, with
   the same editor as local bots. The panel calls `/federation/manage/*` on the owning gateway with the
   pair secret, which applies the edit through its own `Settings` and skills; host, workspace, keys and
   gateway settings stay editable only on that machine. The client API's bot settings for a `<bot>-<node>`
@@ -334,9 +334,10 @@ has one (`federation/notify.ts`), one hop at most.
 - **Signing members in (`src/federation/logins.ts`, `docs/LOGINS.md`):** when a gateway's owner allows it
   (its own switch), other members' panels, their apps (`logins.*` with `node`) and `nhermes auth --machine`
   call `/federation/logins/*` over the pair secret. The login runs in that gateway's `core/logins.ts`; codes and prompts travel, credentials do not.
-- **Private bots:** `private: true` leaves a bot out of the other bots' roster and makes `delegate`
-  answer as if it did not exist; it is not shared with members either. It can still delegate to others
-  and is still listed on its own gateway.
+- **Who can use a bot (`audience`):** `network` (the default) shares it with this machine's bots and the
+  network's; `bots` keeps it to this machine's bots (it is left out of the roster members see); `me` also
+  leaves it out of the other bots' roster, and `delegate` answers as if it did not exist. Any bot can still
+  delegate to others and is still listed on its own gateway. Older configs' `private: true` is `me`.
 - **Privileges never escalate through delegation:** a delegated task runs under the strictest approval mode
   of its chat and every bot in the chain.
 

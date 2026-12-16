@@ -67,7 +67,7 @@ test("bot edits keep comments, clear shadowing overrides and reach existing sess
 		core.bots.setOverrides("ops", { model: "faux/faux-2" });
 		assert.equal(core.bots.get("ops")!.model.modelId, "faux-2");
 
-		core.settings.editBot("ops", { model: "faux/faux-1", tools: ["files", "shell", "web"], private: true, description: null });
+		core.settings.editBot("ops", { model: "faux/faux-1", tools: ["files", "shell", "web"], audience: "me", description: null });
 		const text = readFileSync(path, "utf8");
 		assert.match(text, /# Household gateway/);
 		assert.match(text, /# the cheap one/);
@@ -76,7 +76,7 @@ test("bot edits keep comments, clear shadowing overrides and reach existing sess
 		assert.doesNotMatch(text, /Infrastructure/);
 		const ops = core.bots.get("ops")!;
 		assert.equal(ops.model.modelId, "faux-1", "the override no longer shadows the edit");
-		assert.equal(ops.private, true);
+		assert.equal(ops.audience, "me");
 
 		const c = collect(core.hub, s.id);
 		faux.setResponses([fauxAssistantMessage([fauxText("ok")])]);
@@ -225,13 +225,15 @@ test("a config.yaml from before the simpler permission model loads with the old 
 	const path = join(t.dir, "config.yaml");
 	const old = CONFIG.replace("  model: faux/faux-1 # the cheap one", "  model: faux/faux-1 # the cheap one\n  approvals: off")
 		.replace("    instructions: You are main.", "    instructions: You are main.\n    trusted: true\n    approvals:\n      mode: manual\n      ask: [\"^make deploy\"]\n      allow: [\"npm test\"]")
-		.replace("    tools: [files, shell]", "    tools: [files, shell]\n    trusted: true\n    approvals: { mode: off, deny: [\"tool:forbidden\"] }");
+		.replace("    tools: [files, shell]", "    tools: [files, shell]\n    trusted: true\n    private: true\n    approvals: { mode: off, deny: [\"tool:forbidden\"] }");
 	writeFileSync(path, old);
 	const { models } = fauxModels();
 	const core = await createCore(loadConfig(path), { models });
 	try {
 		const text = readFileSync(path, "utf8");
-		assert.doesNotMatch(text, /trusted|make deploy|npm test|forbidden|manual|: off/);
+		assert.doesNotMatch(text, /trusted|private|make deploy|npm test|forbidden|manual|: off/);
+		assert.equal(core.bots.require("ops").audience, "me", "a private bot is for the owner only");
+		assert.equal(core.bots.require("main").audience, "network");
 		assert.match(text, /# infrastructure/, "comments kept");
 		// A trusted bot keeps its gateway-wide tools as the Manage nHermes group; one that listed no groups keeps the defaults.
 		assert.deepEqual(core.bots.require("main").toolGroups, [...DEFAULT_TOOL_GROUPS, "gateway"]);

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type SimpleStreamOptions, type TranscriptContext } from "@earendil-works/pi-ai";
 import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { collect, fauxModels, tempDir, testConfig, testCore } from "../helpers.ts";
+import { shareable } from "../../src/federation/roster.ts";
 
 test("foreground delegation: ops answers in its own session, main gets the result", async () => {
 	const { dir, cleanup } = await tempDir();
@@ -236,6 +237,26 @@ test("delegation never loosens: work runs in the strictest mode of its chat and 
 	}
 });
 
+test("who can use a bot: only network bots are shared with other machines; bots-only ones stay on this machine", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { models } = fauxModels();
+	const core = await testCore(dir, {
+		models,
+		config: testConfig(dir, [
+			{ name: "main", default: true, instructions: "main" },
+			{ name: "helper", instructions: "h", audience: "bots" },
+			{ name: "vault", instructions: "v", audience: "me" },
+		]),
+	});
+	try {
+		assert.deepEqual(shareable(core.bots.list()).map((b) => b.name), ["main"]);
+		assert.deepEqual(core.bots.list().map((b) => b.audience), ["network", "bots", "me"]);
+	} finally {
+		await core.close();
+		await cleanup();
+	}
+});
+
 test("a private bot is left out of other bots' rosters and refused as a delegation target", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
@@ -244,7 +265,7 @@ test("a private bot is left out of other bots' rosters and refused as a delegati
 		config: testConfig(dir, [
 			{ name: "main", default: true, instructions: "main" },
 			{ name: "ops", description: "Infrastructure" },
-			{ name: "vault", description: "Keeps secrets", private: true },
+			{ name: "vault", description: "Keeps secrets", audience: "me" },
 		]),
 	});
 	try {
@@ -267,9 +288,6 @@ test("a private bot is left out of other bots' rosters and refused as a delegati
 		assert.equal(tool.isError, true);
 		assert.match(tool.resultText, /no bot named "vault"; known bots: main, ops\n/);
 		assert.equal(core.sessions.list("vault", { limit: 10, offset: 0, archived: "include", order: "recent" }).total, 0);
-		// The flag can be switched at runtime (the panel does this).
-		core.bots.setOverrides("vault", { private: false });
-		assert.equal(core.bots.get("vault")!.private, false);
 	} finally {
 		await core.close();
 		await cleanup();

@@ -33,7 +33,9 @@ export function botJson(core: Core, bot: Bot, caller?: Caller) {
 		approvals: { mode: bot.approvals.mode },
 		toolGroups: local ? bot.toolGroups : [],
 		skillCount: local ? core.skills.catalog(bot).filter((s) => s.active).length : 0,
-		private: bot.private,
+		audience: bot.audience,
+		// For apps from before audiences: only the owner may use it.
+		private: bot.audience === "me",
 		avatar: null,
 		...(signIn ? { signIn } : {}),
 	};

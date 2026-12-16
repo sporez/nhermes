@@ -2,7 +2,7 @@
 // description, skill toggles, always-allow rules) stored in app.sqlite. Sessions come and go; a bot does not.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import { type ApprovalMode, type BotConfig, type Config, splitModel, type ThinkingLevel } from "../config.ts";
+import { type ApprovalMode, type Audience, type BotConfig, type Config, splitModel, type ThinkingLevel } from "../config.ts";
 import type { RemoteBot } from "../federation/roster.ts";
 import type { AppDb } from "../store/db.ts";
 
@@ -34,7 +34,8 @@ export type Bot = {
 	recentChats: number;
 	approvals: { mode: ApprovalMode };
 	/** Hidden from other bots' rosters and refused as a delegation target; never shared with members. */
-	private: boolean;
+	/** Who can use it besides the owner (docs/SECURITY.md "Who can use this bot"). */
+	audience: Audience;
 	/** Mode B: an independent agent on another machine, reached by delegation (configured peers and network members' bots). */
 	isPeer: boolean;
 	/** A network member's bot, discovered from its roster (named `<bot>-<node>` here). */
@@ -75,7 +76,7 @@ function remoteBot(r: RemoteBot, config: Config): Bot {
 		sharedMemory: [],
 		recentChats: 0,
 		approvals: { mode: config.defaults.approvals },
-		private: false,
+		audience: "network",
 		isPeer: true,
 		remote: { nodeId: r.nodeId, node: r.node, bot: r.bot, reachable: r.reachable },
 		workspace: "",
@@ -186,7 +187,7 @@ export class Bots {
 			approvals: {
 				mode: b.approvals?.mode ?? this.config.defaults.approvals,
 			},
-			private: o.private ?? b.private === true,
+			audience: b.audience ?? "network",
 			isPeer: false,
 			workspace,
 			skillsDir: join(botDir, "skills"),

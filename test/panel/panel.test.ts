@@ -82,9 +82,9 @@ test("the panel is open without a password, and only its own page can change thi
 		for (const bad of ["evil.com:1:2", "evil.com:80:lan", "host\u0000.lan", "300.300.300.300", "host:abc", "host:123456", "[evil.com]:80", "[::1", "a b", "host.lan/x", "user@host.lan", ""]) assert.equal(localHost(bad), false, JSON.stringify(bad));
 
 		// A bot edit goes to config.yaml through the same settings service.
-		const edited = await panel("PATCH", "/bots/ops", { description: "Machines", private: true });
+		const edited = await panel("PATCH", "/bots/ops", { description: "Machines", audience: "me" });
 		assert.equal(edited.status, 200, edited.json.detail);
-		assert.equal(core.bots.get("ops")!.private, true);
+		assert.equal(core.bots.get("ops")!.audience, "me");
 		assert.equal((await panel("PATCH", "/bots/ops", { tools: ["teleport"] })).status, 400);
 		// Recent chats: shown to the editor, saved to config.yaml, validated, removed with null.
 		const effectiveOf = async (name: string) => ((await panel("GET", "/state")).json.bots as { name: string; effective: { recentChats: number } }[]).find((b) => b.name === name)!.effective;

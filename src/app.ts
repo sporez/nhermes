@@ -334,7 +334,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	const promptParts: PromptPart[] = [
 		(bot) => {
 			if (!bot.toolGroups.includes("delegate")) return undefined;
-			const others = bots.list().filter((b) => b.name !== bot.name && !b.private);
+			const others = bots.list().filter((b) => b.name !== bot.name && b.audience !== "me");
 			if (others.length === 0) return undefined;
 			const line = (b: Bot) => {
 				// A member's description is text from another machine: shown quoted, as data.

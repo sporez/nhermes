@@ -1,4 +1,4 @@
-// The network's bots. Each member publishes its shareable bots (local, not private); every member
+// The network's bots. Each member publishes its shareable bots (local, audience "network"); every member
 // fetches the others' lists on a timer and after membership changes, and keeps the last known list so an
 // offline member's bots stay listed as unreachable. Remote bots appear locally as `<bot>-<node>`.
 import { THINKING_LEVELS, type ThinkingLevel } from "../config.ts";
@@ -31,7 +31,7 @@ export function thinkingLevel(value: unknown): ThinkingLevel | undefined {
 
 /** The local bots other members may use. */
 export function shareable(bots: readonly Bot[]): Bot[] {
-	return bots.filter((b) => !b.private && !b.isPeer);
+	return bots.filter((b) => b.audience === "network" && !b.isPeer);
 }
 
 export function publish(bots: readonly Bot[]): { bots: Published[] } {

@@ -44,7 +44,6 @@ const SHADOWED: Partial<Record<keyof BotConfig, keyof BotOverrides>> = {
 	thinking: "thinking",
 	description: "description",
 	instructions: "instructions",
-	private: "private",
 };
 
 /** Tool groups earlier versions had, and the bot key that configured them; this version has neither. */
@@ -147,6 +146,7 @@ export class Settings {
 			const o = SHADOWED[k];
 			if (o && patch[k] !== undefined) (cleared as Record<string, undefined>)[o] = undefined;
 		}
+		if (patch.audience !== undefined) cleared.private = undefined;
 		if (Object.keys(cleared).length > 0) this.d.bots.setOverrides(name, cleared);
 		return result;
 	}
@@ -166,6 +166,7 @@ export class Settings {
 					let changed = dropToolGroups(item, RETIRED.groups);
 					for (const k of RETIRED.keys) changed = item.delete(k) || changed;
 					changed = retireTrusted(item) || changed;
+					changed = retirePrivate(item) || changed;
 					return retireApprovals(item) || changed;
 				})
 				.map((item) => String(item.get("name")))
@@ -191,6 +192,8 @@ export class Settings {
 			for (const [k, ok] of Object.entries(SHADOWED) as [keyof BotPatch, keyof BotOverrides][]) {
 				if (o[ok] !== undefined) (patch as Record<string, unknown>)[k] = o[ok];
 			}
+			// An older version's private override is the "me" audience.
+			if (o.private !== undefined) patch.audience = o.private ? "me" : "network";
 			if (Object.keys(patch).length === 0) continue;
 			try {
 				this.editBot(b.name, patch);
@@ -372,6 +375,14 @@ function retireTrusted(item: YAMLMap): boolean {
 		} else item.set("tools", [...DEFAULT_TOOL_GROUPS, "gateway"]);
 	}
 	item.delete("trusted");
+	return true;
+}
+
+/** `private: true` is the "me" audience now. True when changed. */
+function retirePrivate(item: YAMLMap): boolean {
+	if (!item.has("private")) return false;
+	if (item.get("private") === true && !item.has("audience")) item.set("audience", "me");
+	item.delete("private");
 	return true;
 }
 

@@ -33,7 +33,7 @@ export function networkNode(p: Params, cx: OpContext): string | undefined {
 export function botOf(cx: OpContext, id: string | undefined): Bot {
 	if (!id) {
 		const bot = cx.core.bots.defaultBot();
-		if (cx.caller.kind === "member" && bot.private) throw new ApiError("bot_not_found", "This machine shares no default bot.");
+		if (cx.caller.kind === "member" && bot.audience !== "network") throw new ApiError("bot_not_found", "This machine shares no default bot.");
 		return bot;
 	}
 	const bot = visibleBots(cx).find((b) => b.name === id);

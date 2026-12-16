@@ -40,7 +40,7 @@ test("a member's bots are delegated to with approvals in the caller's chat and n
 	const a = await gateway(dir, "alpha", [{ name: "main", default: true, description: "Home assistant" }]);
 	const b = await gateway(dir, "beta", [
 		{ name: "nasbot", default: true, description: "Runs on the NAS", tools: [...DEFAULT_TOOL_GROUPS, "gateway"] },
-		{ name: "vault", description: "Keeps secrets", private: true },
+		{ name: "vault", description: "Keeps secrets", audience: "me" },
 	]);
 	for (const g of [a, b]) g.core.config.defaults.approvals = "smart";
 	try {
@@ -100,7 +100,7 @@ test("a member's WebSocket reaches only shareable bots and its own chats; offlin
 	const a = await gateway(dir, "alpha", [{ name: "main", default: true }]);
 	const b = await gateway(dir, "beta", [
 		{ name: "nasbot", default: true },
-		{ name: "vault", private: true },
+		{ name: "vault", audience: "me" },
 	]);
 	let ws: ApiClient | undefined;
 	try {

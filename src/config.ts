@@ -47,7 +47,8 @@ export type BotConfig = {
 	recentChats?: number;
 	approvals?: { mode?: ApprovalMode };
 	/** Kept to itself: other bots do not see it or delegate to it, and it is not shared with members. */
-	private?: boolean;
+	/** Who can use this bot: only the owner ("me"), this machine's bots too ("bots"), or the network's too ("network", the default). */
+	audience?: Audience;
 	workspace?: string;
 	host?: { ssh: SshHostConfig };
 	/** Mode B: this bot is an independent nHermes gateway elsewhere (its `profile` there). */
@@ -238,6 +239,16 @@ function strList(v: unknown, where: string): string[] | undefined {
 	return v as string[];
 }
 
+export type Audience = "me" | "bots" | "network";
+export const AUDIENCES: readonly Audience[] = ["me", "bots", "network"];
+
+/** A bot's audience, from `audience` or the older `private: true` ("me"); Settings.dropRetired rewrites the latter. */
+function audienceOf(r: Record<string, unknown>, where: string): Audience | undefined {
+	const a = str(r.audience, `${where}.audience`);
+	if (a !== undefined && !(AUDIENCES as readonly string[]).includes(a)) throw new ConfigError(`${where}.audience must be me, bots or network`);
+	return (a as Audience | undefined) ?? (r.private === true ? "me" : undefined);
+}
+
 function defaultMode(v: string | undefined): ApprovalMode {
 	if (v === undefined) return "smart";
 	const mode = parseApprovalMode(v);
@@ -292,7 +303,7 @@ function parseBot(raw: unknown, i: number): BotConfig {
 		sharedMemory: strList(r.sharedMemory, `${where}.sharedMemory`),
 		recentChats: recent as number | undefined,
 		approvals: { mode },
-		private: r.private === true,
+		audience: audienceOf(r, where),
 		workspace: str(r.workspace, `${where}.workspace`),
 		host,
 		secrets: strList(r.secrets, `${where}.secrets`),

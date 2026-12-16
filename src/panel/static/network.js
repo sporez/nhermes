@@ -32,7 +32,7 @@ async function networkScreen() {
 		h("div", { class: "field" }),
 		h("label", {}, edits, " ", h("strong", {}, "Let other machines manage this machine")),
 		allows("Other machines' panels and apps can:", [
-			"create, edit and remove this machine's bots, private ones included: name, description, model, reasoning, tools, memory spaces, recent chats, approvals, Private, Default and instructions",
+			"create, edit and remove this machine's bots, private ones included: name, description, model, reasoning, tools, memory spaces, recent chats, approvals, who can use them, Default and instructions",
 			"turn its bots' skills on and off",
 			"read the system prompts of all its bots, private ones included",
 			"add, edit, remove and test its MCP servers",

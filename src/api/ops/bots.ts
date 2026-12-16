@@ -38,6 +38,11 @@ function localOnly(bot: Bot, what: string): void {
 function fieldsOf(p: Params, keys: readonly string[]): Record<string, unknown> {
 	const out: Record<string, unknown> = {};
 	for (const k of keys) if (p.raw[k] !== undefined) out[k] = p.raw[k];
+	// Older apps send private (true is the "me" audience, false "network").
+	if (out.private !== undefined) {
+		if (out.audience === undefined) out.audience = out.private === true ? "me" : "network";
+		delete out.private;
+	}
 	return out;
 }
 
@@ -82,7 +87,7 @@ async function createOnMember(p: Params, cx: OpContext, node: string, name: stri
 	const fields = fieldsOf(p, [...MEMBER_BOT_KEYS]);
 	for (const [k, v] of Object.entries(fields)) if (v === null) delete fields[k];
 	await manageWrite(cx.core, node, "POST", "/federation/manage/bots", { ...fields, name });
-	// A private bot is not shared, so it is not listed here.
+	// A bot not shared with the network is not listed here.
 	const bot = cx.core.bots.list().find((b) => b.remote?.node === node && b.remote.bot === name);
 	return { bot: bot ? botJson(cx.core, bot) : null };
 }

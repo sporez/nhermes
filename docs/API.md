@@ -44,7 +44,8 @@ approval modes (`manual` is `ask`, `off` is `yolo`; both old names are still acc
 `session` and `always` answers with `chat` (both still accepted, as `chat`), replaced an approval's
 `patternKey` with `keys` and `chatLabel`, and removed `bots.rules`, `bots.addRule` and `bots.removeRule`. A
 chat's and a task's own `mode` replaced the in-memory `yolo` switch and a task's `approvals`; both older fields
-are still sent and accepted. A bot's `trusted` is gone: the `gateway` tool group ("Manage nHermes") gives the
+are still sent and accepted. A bot's `private` became `audience` (`private` is still sent and accepted). A
+bot's `trusted` is gone: the `gateway` tool group ("Manage nHermes") gives the
 gateway-wide tools, and an older client's `trusted` in an edit is ignored.
 
 ## Errors
@@ -162,7 +163,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `rooms.send` | `POST /rooms/:id/messages` | | `text`, `threadId?` (`main`), `eventId?` (the same id again is the same message). `{event}` |
 | `rooms.events` | `GET /rooms/:id/events` | | `afterSeq?` (0), `limit?` (100, at most 500). `{items: [RoomEvent], latestSeq, hasMore}` |
 | `rooms.disband` | `DELETE /rooms/:id` | | Stops the turn going and closes the room for good; its log and sessions stay. `{room}` |
-| `bots.create` | `POST /bots` | | `name`, `node?`, `cloneFrom?`, editor fields (see Bot settings). Clone copies settings and instructions, not name, default, display name, workspace, SOUL file or peer. `node`: a network member's name, to make the bot on that machine (with the fields members may set; no `cloneFrom`; needs its edit switch, as `bots.update` does). `{bot}`; `null` for a private bot on a member, which is not shared here |
+| `bots.create` | `POST /bots` | | `name`, `node?`, `cloneFrom?`, editor fields (see Bot settings). Clone copies settings and instructions, not name, default, display name, workspace, or SOUL file. `node`: a network member's name, to make the bot on that machine (with the fields members may set; no `cloneFrom`; needs its edit switch, as `bots.update` does). `{bot}`; `null` for a bot not shared with the network on a member, which is not shared here |
 | `bots.update` | `PATCH /bots/:id` | | Editor fields; `null` removes a setting. A member's bot takes only the fields its machine lets members change, and is changed there. `{bot}` |
 | `bots.delete` | `DELETE /bots/:id` | | `{deleted: true}`; the default bot answers `conflict`. Its chats, memory and workspace stay |
 | `bots.settings` | `GET /bots/:id/settings` | | What an editor needs: see Bot settings |
@@ -255,11 +256,14 @@ description that starts with `from <machine>:`. Uploads into such a chat are kep
   "id": "nasbot-beta", "name": "nasbot", "displayName": "NAS bot", "description": "…",
   "isDefault": false, "kind": "member", "node": {"id": "…", "name": "beta", "online": true},
   "model": {"provider": "openai", "id": "gpt-5.5"}, "thinking": "medium", "approvals": {"mode": "smart"},
-  "toolGroups": [], "skillCount": 0, "private": false, "avatar": null
+  "toolGroups": [], "skillCount": 0, "audience": "network", "private": false, "avatar": null
 }
 ```
 
-`kind` is `local` (this gateway's) or `member` (a network member's, `node` set). (`peer`, for bots listed by
+`kind` is `local` (this gateway's) or `member` (a network member's, `node` set). `audience` is who can use it
+besides the owner: `me`, `bots` (this machine's bots) or `network` (also other machines' bots, the default);
+an edit takes `audience`, or `private` from older apps (`true` is `me`, `false` `network`), and `private`
+(`audience` is `me`) is still sent. (`peer`, for bots listed by
 hand as `peer:`, is no longer sent: such bots are gone.) `toolGroups` and `skillCount` are a local bot's. `thinking` is one of
 `off`, `minimal`, `low`, `medium`, `high`, `xhigh`. `avatar` is reserved.
 
@@ -716,7 +720,7 @@ reads the log from any `seq`.
 
 `bots.settings` answers `{botId, config, effective, editableKeys, choices}`: `config` is the bot's entry as the
 gateway keeps it, `effective` what is in force (`displayName`, `description`, `model` as `provider/id`,
-`thinking`, `tools`, `approvals`, `recentChats`, `private`, `default`, `instructions`,
+`thinking`, `tools`, `approvals`, `recentChats`, `audience`, `private`, `default`, `instructions`,
 `instructionsFrom`), `editableKeys` what may be changed from here, and `choices` the models, tool groups and
 shared memory spaces to pick from. For a member's bot it comes from that machine, which shows only what members
 may change (never its host, workspace or keys), and changes need its "Let other machines edit this machine's
@@ -881,7 +885,7 @@ With feature `network`, the owner manages the network of machines this gateway i
   again. Members' versions are not known.
 - **The switches** are off until the owner turns them on, and are about this gateway only: what *other*
   machines may do *here*. `acceptKeys`: set keys in its secrets.env. `acceptBotEdits`: create, edit and
-  remove its bots (private ones too), switch skills, read their system prompts, add, edit, remove and test
+  remove its bots (also ones not shared with the network), switch skills, read their system prompts, add, edit, remove and test
   its MCP servers, change its gateway settings, and let its bots change their own settings in the owner's chats
   from another machine's app. Hosts, workspaces, SOUL files, key names and its address and port stay local.
   `acceptLogins`: start and answer sign-ins to model providers here (no token leaves this machine).

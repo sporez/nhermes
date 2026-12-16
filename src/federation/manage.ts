@@ -22,7 +22,7 @@ import { shareable } from "./roster.ts";
 const log = logger("manage");
 
 /** The bot settings a member may change: what the panel's bot editor sends. */
-export const MEMBER_BOT_KEYS = new Set<string>(["displayName", "description", "model", "thinking", "tools", "skills", "sharedMemory", "recentChats", "approvals", "private", "default", "instructions"]);
+export const MEMBER_BOT_KEYS = new Set<string>(["displayName", "description", "model", "thinking", "tools", "skills", "sharedMemory", "recentChats", "approvals", "audience", "private", "default", "instructions"]);
 
 function fields(body: Record<string, unknown>, creating: boolean): BotPatch {
 	const out: Record<string, unknown> = {};

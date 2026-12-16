@@ -326,7 +326,7 @@ test("the app on alpha watches a space of beta's bot through alpha", async () =>
 	const t = await tempDir();
 	const viewer = await fakeViewer();
 	const a = await gateway(t.dir, "alpha", [{ name: "main", default: true }], () => viewer.port);
-	const b = await gateway(t.dir, "beta", [{ name: "nasbot", default: true }, { name: "hidden", private: true }], () => viewer.port);
+	const b = await gateway(t.dir, "beta", [{ name: "nasbot", default: true }, { name: "hidden", audience: "me" }], () => viewer.port);
 	const c = await ApiSocketClient.connect(a.port);
 	try {
 		const { code } = a.core.members.invite();

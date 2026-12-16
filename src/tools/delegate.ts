@@ -242,8 +242,8 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 			// A private bot answers as if it did not exist, so its name is not revealed.
 			const target = deps.bots().get(args.bot);
 			if (!caller) throw new Error("this conversation is not a known session");
-			if (!target || (target.private && target.name !== caller.bot)) {
-				const known = deps.bots().list().filter((b) => !b.private).map((b) => b.name);
+			if (!target || (target.audience === "me" && target.name !== caller.bot)) {
+				const known = deps.bots().list().filter((b) => b.audience !== "me").map((b) => b.name);
 				throw new Error(`there is no bot named "${args.bot}"; known bots: ${known.join(", ")}`);
 			}
 			if (target.name === caller.bot) throw new Error("delegate to a different bot; you can do your own work directly");

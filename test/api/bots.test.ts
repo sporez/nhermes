@@ -233,7 +233,7 @@ test("a member's bot is edited on its own machine, once that machine allows it",
 		await fails(a.api("POST /bots", { name: "far", node: "beta", cloneFrom: "main" }), "invalid_params");
 		const hidden = await a.api<{ bot: Bot | null }>("POST /bots", { name: "hush", node: "beta", private: true });
 		assert.equal(hidden.bot, null, "a private bot is not shared");
-		assert.equal(b.core.bots.get("hush")!.private, true);
+		assert.equal(b.core.bots.get("hush")!.audience, "me", "an older app's private: true is the me audience");
 		const updated = await a.api<{ bot: Bot }>(`PATCH /bots/${id}`, { description: "Changed", displayName: "Nas" });
 		assert.deepEqual([updated.bot.id, updated.bot.description, updated.bot.displayName, updated.bot.kind], [id, "Changed", "Nas", "member"]);
 		assert.equal(b.core.bots.get("nasbot")!.description, "Changed");

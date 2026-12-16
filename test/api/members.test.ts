@@ -255,7 +255,7 @@ test("a dropped link tells the app to subscribe again; an offline member is repo
 
 test("a member on the encrypted port reaches only member operations, this machine's shareable bots and its own chats", async () => {
 	const { dir, cleanup } = await tempDir();
-	const a = await gateway(dir, "alpha", [{ name: "main", default: true }, { name: "secret", private: true }]);
+	const a = await gateway(dir, "alpha", [{ name: "main", default: true }, { name: "secret", audience: "me" }]);
 	const b = await gateway(dir, "beta", [{ name: "nasbot", default: true }]);
 	const { code } = a.core.members.invite();
 	await b.core.members.join(code);

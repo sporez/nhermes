@@ -391,7 +391,7 @@ Every machine runs the same gateway; together they form one network of equals (`
 - A gateway that moves (another port or IP) tells the other members by itself on its next tick.
 - "Let other machines manage this machine" (in Network settings, off by default; `federation.acceptBotEdits`) lets
   the other members' panels, and the app connected to them: create, edit and remove this machine's bots,
-  private ones included (`docs/REMOTE-BOT-EDITS.md`); turn their skills on and off; read every bot's system
+  whoever can use them (`docs/REMOTE-BOT-EDITS.md`); turn their skills on and off; read every bot's system
   prompt; add, edit, remove and test its MCP servers (key values stay here, see `docs/MCP.md`); change its
   gateway settings (defaults, time zone, hidden model providers, permission review, added rules); and, in
   the owner's chat relayed from a member, let a bot's `self_*` tools ask as in a local chat. The panel lists
