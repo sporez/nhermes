@@ -2,6 +2,9 @@
 
 Status: implemented (S1–S6); decisions recorded at the end.
 
+The review's place in the guard has since changed: in Smart mode it answers every change, not a pattern
+list. See `docs/SECURITY.md` and `docs/PERMISSIONS.md`.
+
 ## Goal
 
 1. Manage each gateway's environment variables (API keys, tokens) from the web panel and the CLI,

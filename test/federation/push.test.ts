@@ -37,6 +37,7 @@ test("a member's bot: the connected gateway notifies, the member does not", asyn
 	const { dir, cleanup } = await tempDir();
 	const a = await gateway(dir, "alpha", [{ name: "main", default: true }]);
 	const b = await gateway(dir, "beta", [{ name: "nasbot", default: true }]);
+	for (const g of [a, b]) g.core.config.defaults.approvals = "smart";
 	let app: ApiSocketClient | undefined;
 	let local: ApiSocketClient | undefined;
 	try {

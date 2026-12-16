@@ -448,7 +448,7 @@ export class Panel {
 		r.on("GET", "/panel/api/status", () => ({
 			running: c.sessions.runningCount(),
 			// Questions are answered in the app; the panel lists the approvals.
-			approvals: c.approvals.allPending().flatMap((a) => (a.kind !== "approval" ? [] : [{ id: a.requestId, sessionId: a.sessionId, bot: a.bot, tool: a.toolName, command: a.command, description: a.description, createdAt: a.createdAt }])),
+			approvals: c.approvals.allPending().flatMap((a) => (a.kind !== "approval" ? [] : [{ id: a.requestId, sessionId: a.sessionId, bot: a.bot, tool: a.toolName, command: a.command, description: a.description, choices: a.choices, chatLabel: a.chatLabel ?? null, createdAt: a.createdAt }])),
 			// Running spaces (times in seconds, like everything else here); the owner can delete one below.
 			spaces: c.spaces.list().map((x) => ({ id: x.id, bot: x.bot, createdAt: x.createdAt / 1000, lastUsed: x.lastUsed / 1000, watching: x.watching, controlling: x.controlling, idleMinutes: c.config.spaces.idleMinutes })),
 			jobs: c.scheduler.list().map((j) => {
@@ -473,7 +473,7 @@ export class Panel {
 		});
 		r.on("POST", "/panel/api/approvals/:id", (q) => {
 			const choice = obj(q.body).choice;
-			if (choice !== "once" && choice !== "session" && choice !== "always" && choice !== "deny") throw new HttpError(400, "choice must be once, session, always or deny");
+			if (choice !== "once" && choice !== "chat" && choice !== "deny") throw new HttpError(400, "choice must be once, chat or deny");
 			return { answered: c.approvals.answer(q.params.id!, choice) };
 		});
 		r.on("POST", "/panel/api/jobs/:id/:action", (q) => {

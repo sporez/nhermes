@@ -64,7 +64,7 @@ test("self tools: self_info shows the bot's own entry without secrets; trusted-o
 		assert.equal(list!.isError, false);
 		assert.match(list!.resultText, /- faux\/faux-1 \(current\)[^\n]*reasoning/);
 		assert.match(list!.resultText, /- faux\/faux-2\b/);
-		assert.equal(decide({ name: "self_models", arguments: {} }, { bot: core.bots.require("main"), sessionRules: [], botRules: [], yolo: false }).action, "allow");
+		assert.equal(decide({ name: "self_models", arguments: {} }, { mode: "ask", chatRules: [] }).action, "allow");
 		const t = await run("ops", [["self_info", { gateway: true }]]);
 		assert.equal(t[0]!.isError, false);
 		assert.doesNotMatch(t[0]!.resultText, new RegExp(TOKEN));
@@ -218,22 +218,22 @@ test("gateway tools: offered to trusted bots only; edits any bot and the gateway
 	}
 });
 
-test("config tools: always a card for the owner (even with approvals off), never \"always\", with a diff; deny changes nothing", async () => {
+test("config tools: always a card for the owner (even in YOLO), with a diff; deny changes nothing", async () => {
 	const { core, path, cards, run, off, answer, cleanup } = await setupFile(`${YAML}    approvals: { mode: off }\n`);
 	try {
 		const r = await run("ops", [["gateway_bot_update", { name: "main", patch: { description: "Front desk" } }]]);
 		assert.equal(r[0]!.isError, false);
 		assert.equal(cards.length, 1, "asked although the bot's approvals are off");
-		assert.deepEqual(cards[0]!.choices, ["once", "session", "deny"]);
+		assert.deepEqual(cards[0]!.choices, ["once", "chat", "deny"]);
 		assert.match(cards[0]!.command, /Change bot "main"/);
 		assert.match(cards[0]!.command, /description: \(unset\) → Front desk/);
-		// A trusted bot's ordinary calls are untouched.
-		assert.equal(decide({ name: "self_info", arguments: {} }, { bot: core.bots.require("ops"), sessionRules: [], botRules: [], yolo: true }).action, "allow");
-		// The decision is never reviewable, yolo does not skip it, and a bot rule does not cover it.
-		const d = decide({ name: "self_update", arguments: { description: "x" } }, { bot: core.bots.require("main"), sessionRules: [], botRules: ["config:self_update"], yolo: true, reviewActive: true });
-		assert.equal(d.action, "ask");
+		// Looking runs in any mode.
+		assert.equal(decide({ name: "self_info", arguments: {} }, { mode: "ask", chatRules: [] }).action, "allow");
+		// The decision is never reviewable and YOLO does not skip it; only a "chat" answer covers it.
+		const d = decide({ name: "self_update", arguments: { description: "x" } }, { mode: "yolo", chatRules: [] });
+		assert.ok(d.action === "ask");
 		assert.equal(d.reviewable, false);
-		assert.equal(d.noAlways, true);
+		assert.deepEqual(d.choices, ["once", "chat", "deny"]);
 		off();
 		const stop = answer("deny");
 		const denied = await run("main", [["self_update", { description: "Hacked" }]]);
@@ -241,11 +241,11 @@ test("config tools: always a card for the owner (even with approvals off), never
 		assert.equal(denied[0]!.isError, true);
 		assert.notEqual(core.bots.require("main").description, "Hacked");
 		assert.equal(cards.length, 2);
-		// An "always" answer to a card that did not offer it counts as "session".
+		// "always" from an older client counts as "chat", which keeps the answer for this chat only.
 		const s = await core.sessions.create("main");
-		const ask = core.approvals.ask({ sessionId: s.id, bot: "main", toolName: "self_update", command: "x", description: "x", patternKey: "config:self_update", noAlways: true }, new AbortController().signal);
+		const ask = core.approvals.ask({ sessionId: s.id, bot: "main", toolName: "self_update", command: "x", description: "x", keys: ["config:self_update"], choices: ["once", "chat", "deny"] }, new AbortController().signal);
 		core.approvals.answer(core.approvals.pendingFor(s.id)[0]!.requestId, "always");
-		assert.equal(await ask, "session");
+		assert.equal(await ask, "chat");
 		assert.deepEqual(core.approvals.rules("bot:main"), []);
 		assert.deepEqual(core.approvals.rules(`session:${s.id}`), ["config:self_update"]);
 	} finally {

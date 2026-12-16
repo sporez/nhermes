@@ -10,7 +10,7 @@ import type { Approvals } from "./approvals.ts";
 import type { Bot, Bots } from "./bots.ts";
 import type { Hub, UsageSummary } from "./events.ts";
 import { type LiveHooks, LiveSession } from "./live.ts";
-import { projectTranscript, type TranscriptRow, userPlain } from "./transcript.ts";
+import { projectTranscript, recentToolCalls, type ToolCallRecord, type TranscriptRow, userPlain } from "./transcript.ts";
 import { projectTurns, type Turn } from "./turns.ts";
 
 const log = logger("sessions");
@@ -417,6 +417,11 @@ export class Sessions {
 
 	async rows(id: string): Promise<TranscriptRow[]> {
 		return projectTranscript(await this.engine.entries(this.require(id).conversation_id));
+	}
+
+	/** A chat's last `limit` tool calls, oldest first (src/core/transcript.ts recentToolCalls). */
+	async toolCalls(id: string, limit: number): Promise<ToolCallRecord[]> {
+		return recentToolCalls(await this.engine.entries(this.require(id).conversation_id), limit);
 	}
 
 	/** Each model call's usage in a chat, with when it happened and on which model (for usage analytics). */

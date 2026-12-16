@@ -343,7 +343,7 @@ export class Rooms {
 				sessionId: session.id,
 				failFast: `${remote.node} is offline (its bots cannot be reached right now)`,
 				onApproval: (p) =>
-					this.d.approvals.relay(p, { sessionId: session.id, bot: bot.name, description: fromMachine(remote.node, p.description), patternKey: `member:${remote.nodeId}:${p.patternKey}` }, controller.signal),
+					this.d.approvals.relay(p, { sessionId: session.id, bot: bot.name, description: fromMachine(remote.node, p.description) }, controller.signal),
 				signal: controller.signal,
 				timeoutMs: 24 * 3600_000,
 				maxAttempts: 1000,

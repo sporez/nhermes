@@ -8,7 +8,15 @@ import { logger, registerSecret } from "./log.ts";
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 export const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
 
-export type ApprovalMode = "smart" | "manual" | "off";
+/** Ask: every change asks. Smart: Jev answers first. YOLO: changes run (docs/SECURITY.md). */
+export type ApprovalMode = "ask" | "smart" | "yolo";
+export const APPROVAL_MODES: readonly ApprovalMode[] = ["ask", "smart", "yolo"];
+
+/** A mode as written, including the names earlier versions used (`manual` is Ask, `off` is YOLO). */
+export function parseApprovalMode(v: string): ApprovalMode | undefined {
+	if ((APPROVAL_MODES as readonly string[]).includes(v)) return v as ApprovalMode;
+	return v === "manual" ? "ask" : v === "off" ? "yolo" : undefined;
+}
 
 export type SshHostConfig = {
 	host: string;
@@ -37,7 +45,7 @@ export type BotConfig = {
 	sharedMemory?: string[];
 	/** How many of its latest chats a new chat is told about (default 5; 0 turns it off). Needs the memory tools. */
 	recentChats?: number;
-	approvals?: { mode?: ApprovalMode; ask?: string[]; deny?: string[]; allow?: string[] };
+	approvals?: { mode?: ApprovalMode };
 	/** Owner-trusted infrastructure bot: broad shell, only high-impact patterns ask. */
 	trusted?: boolean;
 	/** Kept to itself: other bots do not see it or delegate to it, and it is not shared with members. */
@@ -233,6 +241,13 @@ function strList(v: unknown, where: string): string[] | undefined {
 	return v as string[];
 }
 
+function defaultMode(v: string | undefined): ApprovalMode {
+	if (v === undefined) return "smart";
+	const mode = parseApprovalMode(v);
+	if (!mode) throw new ConfigError("defaults.approvals must be ask, smart or yolo");
+	return mode;
+}
+
 function parseBot(raw: unknown, i: number): BotConfig {
 	const r = asRecord(raw, `bots[${i}]`);
 	const name = str(r.name, `bots[${i}].name`);
@@ -243,8 +258,11 @@ function parseBot(raw: unknown, i: number): BotConfig {
 	const model = str(r.model, `${where}.model`);
 	if (model) splitModel(model);
 	const ap = asRecord(r.approvals, `${where}.approvals`);
-	const mode = str(ap.mode, `${where}.approvals.mode`);
-	if (mode && !["smart", "manual", "off"].includes(mode)) throw new ConfigError(`${where}.approvals.mode is invalid`);
+	const modeText = str(ap.mode, `${where}.approvals.mode`);
+	const mode = modeText === undefined ? undefined : parseApprovalMode(modeText);
+	if (modeText !== undefined && !mode) throw new ConfigError(`${where}.approvals.mode must be ask, smart or yolo`);
+	// Per-bot rule lists went with the simpler permission model (docs/SECURITY.md); Settings.dropRetired removes them.
+	if (ap.ask !== undefined || ap.deny !== undefined || ap.allow !== undefined) logger("config").warn(`bot ${name} has approvals.ask, deny or allow lists, which are no longer used`, { bot: name });
 	const recent = r.recentChats;
 	if (recent !== undefined && (typeof recent !== "number" || !Number.isInteger(recent) || recent < 0 || recent > 20)) throw new ConfigError(`${where}.recentChats must be a whole number from 0 to 20`);
 	const hostRaw = asRecord(r.host, `${where}.host`);
@@ -278,12 +296,7 @@ function parseBot(raw: unknown, i: number): BotConfig {
 		skills: strList(r.skills, `${where}.skills`),
 		sharedMemory: strList(r.sharedMemory, `${where}.sharedMemory`),
 		recentChats: recent as number | undefined,
-		approvals: {
-			mode: mode as ApprovalMode | undefined,
-			ask: strList(ap.ask, `${where}.approvals.ask`),
-			deny: strList(ap.deny, `${where}.approvals.deny`),
-			allow: strList(ap.allow, `${where}.approvals.allow`),
-		},
+		approvals: { mode },
 		trusted: r.trusted === true,
 		private: r.private === true,
 		workspace: str(r.workspace, `${where}.workspace`),
@@ -463,7 +476,7 @@ export function loadConfig(configPath: string): Config {
 		defaults: {
 			model: defaultModel,
 			thinking,
-			approvals: (str(defaults.approvals, "defaults.approvals") ?? "smart") as ApprovalMode,
+			approvals: defaultMode(str(defaults.approvals, "defaults.approvals")),
 			approvalTimeoutS: typeof defaults.approvalTimeoutS === "number" ? defaults.approvalTimeoutS : 600,
 			// A bot's question waits longer than an approval: a day, unless set.
 			questionTimeoutS: typeof defaults.questionTimeoutS === "number" && defaults.questionTimeoutS > 0 ? defaults.questionTimeoutS : 86_400,

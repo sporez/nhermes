@@ -32,7 +32,8 @@ export function testConfig(dir: string, bots?: BotConfig[], extra: Partial<Confi
 		chatTitles: { enabled: false, model: null },
 		review: { enabled: true, keyEnv: "TEST_JEV_KEY", allowThreshold: 0.8, timeoutMs: 3000 },
 		pi: { authPath: join(dir, "auth.json"), modelsPath: join(dir, "models.json") },
-		defaults: { model: "faux/faux-1", thinking: "medium", approvals: "smart", approvalTimeoutS: 30, questionTimeoutS: 30 },
+		// YOLO by default so tool calls run; tests about approvals set a bot's mode themselves.
+		defaults: { model: "faux/faux-1", thinking: "medium", approvals: "yolo", approvalTimeoutS: 30, questionTimeoutS: 30 },
 		skillsDir: join(dir, "skills"),
 		timezone: "America/New_York",
 		node: {},

@@ -87,7 +87,7 @@ test("a member's MCP tools are used by delegating to its bot: the call goes out 
 		if (asked.type !== "approval.requested") return;
 		assert.equal(asked.request.sessionId, s.id, "asked in the chat on alpha");
 		assert.equal(asked.request.bot, "nasbot-beta");
-		assert.match(asked.request.description, /add_event on the MCP server "cal"/);
+		assert.match(asked.request.description, /use mcp__cal__add_event/);
 		assert.deepEqual(fake.calls.map((c) => c.name), ["list_events"], "the read-only call ran without asking; the write waits");
 		a.core.approvals.answer(asked.request.requestId, "once");
 		const done = await ev.until((e) => e.type === "run.finished", 20000);

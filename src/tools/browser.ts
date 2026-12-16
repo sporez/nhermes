@@ -38,7 +38,7 @@ const Target = {
 };
 
 export function browserFeature(late: LateServices, browsers: () => Browsers): Feature {
-	const gatewayFiles = gatewayFilesPattern(late.config.configDir, late.config.dataDir);
+	const gatewayFiles = gatewayFilesPattern(late.config.configDir, late.config.dataDir, [late.config.pi.authPath, late.config.pi.modelsPath]);
 	/** Why a bot may not open this URL, if it may not: the gateway's own panel, or the gateway's own files. */
 	const refusal = async (url: string): Promise<string | undefined> => {
 		if (isGatewayFileUrl(url, gatewayFiles)) return FILE_REFUSED;

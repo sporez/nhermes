@@ -102,6 +102,7 @@ test("a server's structured result is kept with the call for clients, beside the
 
 test("a tool that is not read-only asks first (and runs once approved); a read-only one does not", async () => {
 	const s = await setup((url) => mcpServerConfig("cal", url, { tools: { include: ["*"], exclude: [], readOnly: ["list_events"] } }));
+	s.core.config.defaults.approvals = "smart";
 	try {
 		const session = await s.core.sessions.create("main");
 		const c = collect(s.core.hub, session.id);
@@ -110,7 +111,7 @@ test("a tool that is not read-only asks first (and runs once approved); a read-o
 		const asked = await c.until((e) => e.type === "approval.requested", 10000);
 		if (asked.type !== "approval.requested" || asked.request.kind !== "approval") return assert.fail("an approval was asked");
 		assert.equal(asked.request.toolName, "mcp__cal__add_event");
-		assert.match(asked.request.description, /add_event on the MCP server "cal"/);
+		assert.match(asked.request.description, /use mcp__cal__add_event/);
 		assert.match(asked.request.command, /Dentist/, "the card shows the arguments");
 		assert.deepEqual(s.mcp.calls.map((x) => x.name), ["list_events"], "nothing sent before the answer");
 		s.core.approvals.answer(asked.request.requestId, "once");
@@ -122,25 +123,21 @@ test("a tool that is not read-only asks first (and runs once approved); a read-o
 	}
 });
 
-test("policy: MCP tools by approval mode, trusted bots, the server's hints and glob rules", () => {
-	const bot = (mode: "smart" | "manual" | "off", extra: Record<string, unknown> = {}) => ({ name: "b", displayName: "B", trusted: false, approvals: { mode, ask: [], deny: [], allow: [] }, ...extra }) as unknown as Parameters<typeof decide>[1]["bot"];
-	const lookup = (name: string) => (name === "mcp__cal__add" ? { server: "cal", tool: "add", readOnly: false } : name === "mcp__cal__list" ? { server: "cal", tool: "list", readOnly: true } : undefined);
-	const ctx = (b: ReturnType<typeof bot>) => ({ bot: b, sessionRules: [], botRules: [], yolo: false, mcpTool: lookup });
+test("policy: MCP tools by approval mode, and the owner's read-only marks", () => {
+	const readOnly = (name: string) => name === "mcp__cal__list";
+	const ctx = (mode: "ask" | "smart" | "yolo", chatRules: string[] = []) => ({ mode, chatRules, mcpReadOnly: readOnly });
 	const add = { name: "mcp__cal__add", arguments: { title: "x" } };
 	const list = { name: "mcp__cal__list", arguments: {} };
-	assert.equal(decide(list, ctx(bot("smart"))).action, "allow");
-	assert.equal(decide(list, ctx(bot("manual"))).action, "allow");
-	const smart = decide(add, ctx(bot("smart")));
-	assert.equal(smart.action, "ask");
-	assert.equal(smart.reviewable, true, "Jev may answer in smart mode");
-	assert.equal(smart.patternKey, "tool:mcp__cal__add");
-	assert.equal(decide(add, ctx(bot("manual"))).reviewable, false);
-	assert.equal(decide(add, ctx(bot("off"))).action, "allow");
-	assert.equal(decide(add, ctx(bot("smart", { trusted: true }))).action, "ask", "trusted bots ask too");
-	assert.equal(decide(add, { ...ctx(bot("smart")), botRules: ["tool:mcp__cal__add"] }).action, "allow", "an always answer covers that tool");
-	assert.equal(decide(add, ctx(bot("smart", { approvals: { mode: "smart", ask: [], deny: [], allow: ["tool:mcp__cal__*"] } }))).action, "allow");
-	assert.equal(decide(add, ctx(bot("smart", { approvals: { mode: "off", ask: [], deny: ["tool:mcp__*"], allow: [] } }))).action, "deny");
-	assert.equal(decide({ name: "mcp__cal_x__add", arguments: {} }, ctx(bot("smart", { approvals: { mode: "smart", ask: [], deny: [], allow: ["tool:mcp__cal__*"] } }))).action, "allow", "an unknown tool is not an MCP tool here");
+	assert.equal(decide(list, ctx("smart")).action, "allow");
+	assert.equal(decide(list, ctx("ask")).action, "allow");
+	const smart = decide(add, ctx("smart"));
+	assert.ok(smart.action === "ask");
+	assert.equal(smart.reviewable, true, "Jev may answer in Smart mode");
+	assert.deepEqual(smart.keys, ["tool:mcp__cal__add"]);
+	const ask = decide(add, ctx("ask"));
+	assert.equal(ask.action === "ask" && ask.reviewable, false);
+	assert.equal(decide(add, ctx("yolo")).action, "allow");
+	assert.equal(decide(add, ctx("ask", ["tool:mcp__cal__add"])).action, "allow", "a chat answer covers that tool");
 });
 
 test("offline server: its tools stay declared, a call says it was not sent, and the run goes on with other tools", async () => {
@@ -161,7 +158,7 @@ test("offline server: its tools stay declared, a call says it was not sent, and 
 });
 
 test("a write whose connection drops may have run: the model is told so, and it is never sent again", async () => {
-	const s = await setup((url) => mcpServerConfig("cal", url, { tools: { include: ["*"], exclude: [], readOnly: ["list_*"] } }), [{ name: "main", default: true, instructions: "t", tools: ["mcp:cal"], approvals: { mode: "off" } }]);
+	const s = await setup((url) => mcpServerConfig("cal", url, { tools: { include: ["*"], exclude: [], readOnly: ["list_*"] } }), [{ name: "main", default: true, instructions: "t", tools: ["mcp:cal"], approvals: { mode: "yolo" } }]);
 	try {
 		s.mcp.behavior.set("add_event", { drop: true });
 		s.mcp.behavior.set("list_events", { drop: true });
@@ -178,7 +175,7 @@ test("a write whose connection drops may have run: the model is told so, and it 
 });
 
 test("a server's changed tool list reaches chats: new tools are callable, removed ones are not", async () => {
-	const s = await setup((url) => mcpServerConfig("cal", url), [{ name: "main", default: true, instructions: "t", tools: ["mcp:cal"], approvals: { mode: "off" } }]);
+	const s = await setup((url) => mcpServerConfig("cal", url), [{ name: "main", default: true, instructions: "t", tools: ["mcp:cal"], approvals: { mode: "yolo" } }]);
 	try {
 		const changed = new Promise<void>((resolve) => s.core.mcp.onToolsChanged(() => resolve()));
 		await s.core.mcp.reconnect("cal");
@@ -265,7 +262,7 @@ test("restart mid-call: a write is not run again (the model hears it was interru
 			fake.calls.length = 0;
 			fake.behavior.set(tool, { hang: true });
 			const { models, faux } = fauxModels();
-			const config = testConfig(t.dir, [{ name: "main", default: true, instructions: "t", tools: ["mcp:cal"], approvals: { mode: "off" } }], { mcp: { servers: [mcpServerConfig("cal", fake.url, { tools: { include: ["*"], exclude: [], readOnly: readOnly ? [tool] : [] } })] } });
+			const config = testConfig(t.dir, [{ name: "main", default: true, instructions: "t", tools: ["mcp:cal"], approvals: { mode: "yolo" } }], { mcp: { servers: [mcpServerConfig("cal", fake.url, { tools: { include: ["*"], exclude: [], readOnly: readOnly ? [tool] : [] } })] } });
 			let core = await testCore(t.dir, { models, config, mcpTuning: FAST });
 			await online(core, "cal");
 			const session = await core.sessions.create("main");
@@ -298,7 +295,7 @@ test("restart mid-call: a write is not run again (the model hears it was interru
 
 test("a call that hangs holds up only its own chat: another bot answers meanwhile", async () => {
 	const s = await setup((url) => mcpServerConfig("cal", url, { timeoutS: 30 }), [
-		{ name: "main", default: true, instructions: "t", tools: ["mcp:cal"], approvals: { mode: "off" } },
+		{ name: "main", default: true, instructions: "t", tools: ["mcp:cal"], approvals: { mode: "yolo" } },
 		{ name: "other", instructions: "t", tools: ["memory"] },
 	]);
 	try {

@@ -93,6 +93,7 @@ test("a member's bot takes its turns in a group chat on its own machine", async 
 	const { dir, cleanup } = await tempDir();
 	const a = await gateway(dir, "alpha", [{ name: "main", default: true, instructions: "You are alpha's main bot." }]);
 	const b = await gateway(dir, "beta", [{ name: "nasbot", default: true, instructions: "You are beta's NAS bot." }]);
+	for (const g of [a, b]) g.core.config.defaults.approvals = "smart";
 	try {
 		const { code } = a.core.members.invite();
 		await b.core.members.join(code);
@@ -132,9 +133,9 @@ test("a member's bot takes its turns in a group chat on its own machine", async 
 		const listed = async () => (await http(a.port)<{ items: { id: string }[] }>("GET /sessions", { botId: "nasbot-beta" })).items.map((s) => s.id);
 		assert.deepEqual(await listed(), []);
 
-		// Work alpha started is not trusted on beta: sudo is asked, and the card is alpha's.
+		// A change in work alpha started is asked on beta (Smart mode, and Jev does not review another machine's work), and the card is alpha's.
 		b.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo du -sh /srv" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo mkdir -p /srv/reports" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("/srv is 3 TB.")]),
 		]);
 		a.core.rooms.send({ room_id: "net-1", event_id: "e2", payload: { text: "@nasbot-beta how big is /srv?", thread_id: "main" } });

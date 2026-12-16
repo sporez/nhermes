@@ -2,13 +2,13 @@
 // answering one from any device.
 // The rules themselves are the server's (core/approvals.ts, core/policy.ts); a client only answers what the
 // gateway asked. Every owner socket hears each request and each answer, whoever gave it.
-import type { Choice } from "../../core/approvals.ts";
 import { ApiError } from "../errors.ts";
 import { memberOwns, sessionOf } from "../lookup.ts";
 import type { Op } from "../ops.ts";
 import { approvalJson } from "../shapes/chat.ts";
 
-const CHOICES: Choice[] = ["once", "session", "always", "deny"];
+/** "session" and "always" are what clients from before the simpler permission model send; both mean "chat". */
+const CHOICES = ["once", "chat", "deny", "session", "always"] as const;
 
 export const approvalOps: Op[] = [
 	{
@@ -32,7 +32,7 @@ export const approvalOps: Op[] = [
 			const values = p.raw.values;
 			// A question is answered with its values (choice "answer", which may be left out) or dismissed.
 			const choice = request.kind === "question" ? (p.optEnum("choice", ["answer", "dismiss"] as const) ?? (values === undefined ? undefined : "answer")) : p.optEnum("choice", CHOICES);
-			if (!choice) throw new ApiError("invalid_params", request.kind === "question" ? "A question is answered with values, or choice \"dismiss\"." : `choice is required: ${CHOICES.join(", ")}.`);
+			if (!choice) throw new ApiError("invalid_params", request.kind === "question" ? "A question is answered with values, or choice \"dismiss\"." : `choice is required: ${request.choices.join(", ")}.`);
 			let answered: boolean;
 			try {
 				answered = cx.core.approvals.answer(id, choice, values);

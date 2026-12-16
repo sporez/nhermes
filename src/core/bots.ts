@@ -32,7 +32,7 @@ export type Bot = {
 	sharedMemory: string[];
 	/** Latest chats a new chat is told about (0: none). */
 	recentChats: number;
-	approvals: { mode: ApprovalMode; ask: string[]; deny: string[]; allow: string[] };
+	approvals: { mode: ApprovalMode };
 	trusted: boolean;
 	/** Hidden from other bots' rosters and refused as a delegation target; never shared with members. */
 	private: boolean;
@@ -75,7 +75,7 @@ function remoteBot(r: RemoteBot, config: Config): Bot {
 		disabledSkills: [],
 		sharedMemory: [],
 		recentChats: 0,
-		approvals: { mode: config.defaults.approvals, ask: [], deny: [], allow: [] },
+		approvals: { mode: config.defaults.approvals },
 		trusted: false,
 		private: false,
 		isPeer: true,
@@ -187,9 +187,6 @@ export class Bots {
 			recentChats: b.recentChats ?? 5,
 			approvals: {
 				mode: b.approvals?.mode ?? this.config.defaults.approvals,
-				ask: b.approvals?.ask ?? [],
-				deny: b.approvals?.deny ?? [],
-				allow: b.approvals?.allow ?? [],
 			},
 			trusted: b.trusted === true,
 			private: o.private ?? b.private === true,

@@ -6,7 +6,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, 
 import { dirname } from "node:path";
 import type { Models } from "@earendil-works/pi-ai";
 import { type Document, isMap, isSeq, parseDocument, type YAMLMap } from "yaml";
-import { type ApprovalMode, type BotConfig, chatTitlesPatch, type Config, ConfigError, loadConfig, MCP_SERVER_NAME, type McpServerConfig, type ThinkingLevel } from "../config.ts";
+import { type ApprovalMode, type BotConfig, parseApprovalMode, chatTitlesPatch, type Config, ConfigError, loadConfig, MCP_SERVER_NAME, type McpServerConfig, type ThinkingLevel } from "../config.ts";
 import { logger, redact } from "../log.ts";
 import type { Bots, BotOverrides } from "./bots.ts";
 
@@ -123,6 +123,9 @@ export class Settings {
 		const current = this.d.config.bots.find((b) => b.name === name);
 		if (!current) throw new ConfigError(`unknown bot "${name}"`);
 		if (current.default && patch.default === false) throw new ConfigError("make another bot the default instead");
+		// Clients from before the simpler permission model may still send "manual" or "off".
+		const mode = patch.approvals?.mode;
+		if (mode !== undefined) patch = { ...patch, approvals: { mode: parseApprovalMode(mode) ?? mode } };
 		const { instructions, ...rest } = patch;
 		// Instructions kept in a SOUL file stay there.
 		const soul = this.d.bots.soulPath(current);
@@ -150,7 +153,9 @@ export class Settings {
 
 	/**
 	 * Takes the tool groups and bot keys of retired features out of config.yaml, so a file written for an
-	 * earlier version still accepts edits. Leaves the file alone when there are none. Returns the bots changed.
+	 * earlier version still accepts edits: OpenChamber's, and the approval rule lists and mode names of the
+	 * permission model before docs/SECURITY.md. Leaves the file alone when there are none. Returns the bots
+	 * changed ("defaults" for the gateway's default mode).
 	 */
 	dropRetired(): string[] {
 		const path = this.d.config.configPath;
@@ -160,9 +165,10 @@ export class Settings {
 				.filter((item) => {
 					let changed = dropToolGroups(item, RETIRED.groups);
 					for (const k of RETIRED.keys) changed = item.delete(k) || changed;
-					return changed;
+					return retireApprovals(item) || changed;
 				})
-				.map((item) => String(item.get("name")));
+				.map((item) => String(item.get("name")))
+				.concat(retireDefaultMode(doc) ? ["defaults"] : []);
 		const doc = parseDocument(readFileSync(path, "utf8"));
 		if (doc.errors.length > 0 || strip(doc).length === 0) return [];
 		let changed: string[] = [];
@@ -280,7 +286,7 @@ export class Settings {
 	setGateway(patch: GatewayPatch): ReloadResult {
 		return this.write((doc) => {
 			for (const [k, v] of Object.entries(patch.server ?? {})) if (v !== undefined) doc.setIn(["server", k], v);
-			for (const [k, v] of Object.entries(patch.defaults ?? {})) if (v !== undefined) doc.setIn(["defaults", k], v);
+			for (const [k, v] of Object.entries(patch.defaults ?? {})) if (v !== undefined) doc.setIn(["defaults", k], k === "approvals" && typeof v === "string" ? (parseApprovalMode(v) ?? v) : v);
 			if (patch.timezone !== undefined) doc.set("timezone", patch.timezone);
 			if (patch.modelLists?.hide !== undefined) doc.setIn(["models", "hide"], doc.createNode(patch.modelLists.hide, { flow: true }));
 			for (const [k, v] of Object.entries(patch.chatTitles ?? {})) doc.setIn(["chatTitles", k], v);
@@ -350,6 +356,29 @@ export class Settings {
 function seqItems(doc: Document): YAMLMap[] {
 	const seq = doc.get("bots");
 	return isSeq(seq) ? seq.items.filter((i): i is YAMLMap => isMap(i)) : [];
+}
+
+/** A bot's `approvals` as this version reads it: the mode under its current name, no rule lists. True when changed. */
+function retireApprovals(item: YAMLMap): boolean {
+	const ap = item.get("approvals");
+	if (!isMap(ap)) return false;
+	let changed = false;
+	for (const k of ["ask", "deny", "allow"]) changed = ap.delete(k) || changed;
+	const mode = ap.get("mode");
+	if (typeof mode === "string" && parseApprovalMode(mode) && parseApprovalMode(mode) !== mode) {
+		ap.set("mode", parseApprovalMode(mode));
+		changed = true;
+	}
+	if (ap.items.length === 0) item.delete("approvals");
+	return changed;
+}
+
+function retireDefaultMode(doc: Document): boolean {
+	const mode = doc.getIn(["defaults", "approvals"]);
+	const next = typeof mode === "string" ? parseApprovalMode(mode) : undefined;
+	if (!next || next === mode) return false;
+	doc.setIn(["defaults", "approvals"], next);
+	return true;
 }
 
 /** Takes the named groups out of a bot entry's `tools`; true when it had any. */

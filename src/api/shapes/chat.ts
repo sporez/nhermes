@@ -129,7 +129,7 @@ export function approvalJson(r: ApprovalRequest) {
 		callSessionId: r.callSessionId ?? null,
 	};
 	if (r.kind === "question") return { ...common, caption: redact(r.caption), questions: redactJson(r.questions) };
-	return { ...common, command: redact(r.command), patternKey: r.patternKey };
+	return { ...common, command: redact(r.command), keys: r.keys, chatLabel: r.chatLabel ?? null };
 }
 
 export function usageJson(u: UsageSummary) {

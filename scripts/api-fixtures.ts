@@ -187,7 +187,9 @@ try {
 	save("bots.json", await a.api("GET /bots"));
 	save("models.json", await a.api("GET /models", { botId: "main" }));
 
-	// A turn that reasons, calls a tool that asks for approval, and answers.
+	// A turn that reasons, calls a tool that asks for approval, and answers. Smart mode with no review key asks
+	// the owner about a change; the other fixtures run in the tests' YOLO default.
+	a.core.config.defaults.approvals = "smart";
 	const { session } = await app.call<{ session: { id: string } }>("sessions.create", { botId: "main" });
 	save("session-create.json", { session });
 	await app.call("sessions.subscribe", { id: session.id });
@@ -212,6 +214,7 @@ try {
 	save("waiting-delete.json", await app.call("sessions.updateWaiting", { ...waiting, action: "delete" }));
 	await app.call("approvals.answer", { id: (ask.data.approval as { id: string }).id, choice: "once" });
 	await app.waitEvent((e) => e.event === "turn.finished" && e.sessionId === session.id, 15000);
+	a.core.config.defaults.approvals = "yolo";
 	writeFileSync(join(out, "events.jsonl"), `${app.events.map((e) => JSON.stringify(e)).join("\n")}\n`);
 	save("turns.json", await a.api(`GET /sessions/${session.id}/turns`));
 	save("subscribe.json", await app.call("sessions.subscribe", { id: session.id }));

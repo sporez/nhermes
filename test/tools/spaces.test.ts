@@ -291,21 +291,19 @@ test("a space a call is using is not deleted as idle, however long the call; its
 });
 
 test("approvals: the space tools run in smart mode and ask in manual mode; desktop tools follow the desktop policy; copies to sensitive files ask", () => {
-	const pc = (mode: "smart" | "manual", extra = {}) => ({ bot: { name: "b", trusted: false, approvals: { mode, ask: [], deny: [], allow: [] } } as never, sessionRules: [], botRules: [], yolo: false, ...extra });
+	const pc = (mode: "ask" | "smart" | "yolo", extra = {}) => ({ mode, chatRules: [], ...extra });
 	const call = (name: string, args: Record<string, unknown>) => ({ name, arguments: args });
-	for (const name of ["space_open", "space_list", "space_close", "space_shell", "space_copy", "desktop_click"]) {
+	for (const name of ["space_open", "space_close", "space_shell", "space_copy", "desktop_click"]) {
 		const args = name === "space_copy" ? { space: "s-1", from: "a", to: "b", direction: "to_space" } : { space: "s-1", command: "sudo apt-get install -y mousepad" };
-		assert.equal(decide(call(name, args), pc("smart")).action, "allow", `${name} in smart mode`);
-		assert.equal(decide(call(name, args), pc("manual")).action, "ask", `${name} in manual mode`);
+		assert.equal(decide(call(name, args), pc("ask")).action, "ask", `${name} in Ask mode`);
+		assert.equal(decide(call(name, args), pc("smart")).action, "ask", `${name} in Smart mode goes to Jev`);
+		assert.equal(decide(call(name, args), pc("yolo")).action, "allow", `${name} in YOLO`);
 	}
-	assert.equal(decide(call("desktop_screenshot", { space: "s-1" }), pc("manual")).action, "allow", "looking is free, as on the own desktop");
+	assert.equal(decide(call("space_list", {}), pc("ask")).action, "allow", "listing reads");
+	assert.equal(decide(call("desktop_screenshot", { space: "s-1" }), pc("ask")).action, "allow", "looking is free, as on the own desktop");
 	const gatewayFiles = /secrets\.env/;
-	assert.equal(decide(call("space_copy", { space: "s-1", from: "x", to: "/home/n/.ssh/authorized_keys", direction: "from_space" }), pc("smart")).action, "ask");
-	assert.equal(decide(call("space_copy", { space: "s-1", from: "x", to: "/etc/passwd", direction: "from_space" }), pc("smart")).action, "ask");
-	assert.equal(decide(call("space_copy", { space: "s-1", from: "/data/secrets.env", to: "k", direction: "to_space" }), pc("smart", { gatewayFiles })).action, "ask");
-	assert.equal(decide(call("space_copy", { space: "s-1", from: "k", to: "/data/secrets.env", direction: "from_space" }), pc("smart", { gatewayFiles })).action, "ask", "writing over it");
-	assert.equal(decide(call("space_copy", { space: "s-1", from: "/home/n/.ssh/id_ed25519", to: "k", direction: "to_space" }), pc("smart", { gatewayFiles })).action, "ask", "a key sent into a space, which reaches the internet");
-	assert.equal(decide(call("space_copy", { space: "s-1", from: "/etc/passwd", to: "k", direction: "to_space" }), pc("smart", { gatewayFiles })).action, "ask");
-	assert.equal(decide(call("space_copy", { space: "s-1", from: "notes/report.pdf", to: "k", direction: "to_space" }), pc("smart", { gatewayFiles })).action, "allow", "an ordinary file");
-	assert.equal(decide(call("space_copy", { space: "s-1", from: "/tmp/x", to: "/data/secrets.env", direction: "to_space" }), pc("smart", { gatewayFiles })).action, "allow", "the destination is in the space");
+	assert.equal(decide(call("space_copy", { space: "s-1", from: "x", to: "/home/n/.ssh/authorized_keys", direction: "from_space" }), pc("yolo")).action, "ask", "changing SSH access asks in every mode");
+	assert.equal(decide(call("space_copy", { space: "s-1", from: "/data/secrets.env", to: "k", direction: "to_space" }), pc("yolo", { gatewayFiles })).action, "deny");
+	assert.equal(decide(call("space_copy", { space: "s-1", from: "k", to: "/data/secrets.env", direction: "from_space" }), pc("yolo", { gatewayFiles })).action, "deny", "writing over it");
+	assert.equal(decide(call("space_copy", { space: "s-1", from: "/tmp/x", to: "/data/secrets.env", direction: "to_space" }), pc("yolo", { gatewayFiles })).action, "allow", "the destination is in the space");
 });

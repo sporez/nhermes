@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { Core } from "../../app.ts";
 import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { THINKING_LEVELS, type ThinkingLevel } from "../../config.ts";
+import { parseApprovalMode, THINKING_LEVELS, type ThinkingLevel } from "../../config.ts";
 import { loadAction, pruneActions, runCheck, runRestart, runRollback, runUpdate, startDoctor } from "../../core/actions.ts";
 import { clientAddresses, gatewayToken } from "../../core/connect.ts";
 import type { GatewayPatch } from "../../core/settings.ts";
@@ -24,7 +24,6 @@ import type { Op, OpContext } from "../ops.ts";
 import type { Params } from "../params.ts";
 import { actionJson, gatewaySettingsJson, keyJson, reviewJson, softwareJson } from "../shapes/manage.ts";
 
-const APPROVALS = ["manual", "smart", "off"] as const;
 const REVIEW_OUTCOMES = ["auto_allowed", "asked", "unavailable"] as const;
 
 function ownerOnly(cx: OpContext): void {
@@ -58,8 +57,10 @@ export function settingsPatch(p: Params, core: Core): GatewayPatch {
 			defaults.thinking = d.thinking as ThinkingLevel;
 		}
 		if (d.approvals !== undefined) {
-			if (!APPROVALS.includes(d.approvals as (typeof APPROVALS)[number])) throw new ApiError("invalid_params", `defaults.approvals must be one of: ${APPROVALS.join(", ")}.`);
-			defaults.approvals = d.approvals as (typeof APPROVALS)[number];
+			// Clients from before the simpler permission model may send "manual" (ask) or "off" (yolo).
+			const mode = typeof d.approvals === "string" ? parseApprovalMode(d.approvals) : undefined;
+			if (!mode) throw new ApiError("invalid_params", "defaults.approvals must be one of: ask, smart, yolo.");
+			defaults.approvals = mode;
 		}
 		if (d.approvalTimeoutS !== undefined) {
 			if (typeof d.approvalTimeoutS !== "number" || !(d.approvalTimeoutS > 0)) throw new ApiError("invalid_params", "defaults.approvalTimeoutS must be a number of seconds.");

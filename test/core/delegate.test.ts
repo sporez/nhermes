@@ -184,6 +184,7 @@ test("privileges do not escalate through delegation: an untrusted bot's task run
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const core = await testCore(dir, { models });
+	core.config.defaults.approvals = "smart";
 	try {
 		const s = await core.sessions.create("main"); // untrusted
 		const c = collect(core.hub, s.id);

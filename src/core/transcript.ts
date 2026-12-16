@@ -76,6 +76,33 @@ export function userPlain(display: string): string {
 }
 
 
+/** A tool call the bot made and how it went, for the permission review. Output is redacted. */
+export type ToolCallRecord = { id: string; name: string; args: Record<string, unknown>; isError: boolean; output: string };
+
+/** The last `limit` tool calls in a conversation, oldest first; a call still waiting has no output. */
+export function recentToolCalls(entries: readonly EntryRecord[], limit: number): ToolCallRecord[] {
+	const calls: ToolCallRecord[] = [];
+	const byId = new Map<string, ToolCallRecord>();
+	for (const entry of entries) {
+		const msg = entry.model?.[0] as Msg | undefined;
+		if (msg?.role === "assistant" && typeof msg.content !== "string") {
+			for (const b of msg.content) {
+				if (b.type !== "toolCall") continue;
+				const c: ToolCallRecord = { id: b.id ?? "", name: b.name ?? "tool", args: b.arguments ?? {}, isError: false, output: "" };
+				calls.push(c);
+				byId.set(c.id, c);
+			}
+		} else if (msg?.role === "toolResult") {
+			const c = byId.get(msg.toolCallId ?? "");
+			if (c) {
+				c.isError = msg.isError === true;
+				c.output = redact(textOf(msg.content).slice(0, TOOL_RESULT_PREVIEW));
+			}
+		}
+	}
+	return calls.slice(-limit);
+}
+
 export function projectTranscript(entries: readonly EntryRecord[]): TranscriptRow[] {
 	return projectRaw(entries).map((r) => ({
 		...r,

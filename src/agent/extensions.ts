@@ -6,8 +6,9 @@ import { defineExtension, type Extension, hook, section, ToolTask } from "@earen
 import type { Config } from "../config.ts";
 import type { Approvals } from "../core/approvals.ts";
 import type { Bot } from "../core/bots.ts";
-import { decide, isConfigCall, needsTrust } from "../core/policy.ts";
-import type { JevReviewer, ReviewLog } from "../core/review.ts";
+import { isConfigCall, needsTrust } from "../core/classify.ts";
+import { decide, describeCall, strictest } from "../core/policy.ts";
+import type { JevReviewer, ReviewLog, ReviewRequest } from "../core/review.ts";
 import type { Sessions } from "../core/sessions.ts";
 import type { TranscriptRow } from "../core/transcript.ts";
 import { logger, redact } from "../log.ts";
@@ -52,13 +53,15 @@ export const NOT_THE_OWNER = /^\[(Result from bot|[\w-]+ could not finish|Schedu
 
 /** A short answer's meaning is usually near the end of the reply it answers. */
 const REPLY_FOR_REVIEW_CHARS = 4000;
+/** How many of the bot's previous calls Jev sees. */
+const RECENT_CALLS = 5;
 
 /**
  * What the reviewer is told: the owner's recent words where the work started, any delegated task texts,
  * and the bot's reply the owner's latest message answers. That reply comes from before the message, so
  * the owner has seen it and a bot cannot write itself context for the call it is about to make.
  */
-async function reviewContext(sessions: Sessions, sessionId: string, attention: string, roomOwner?: (sessionId: string) => string[] | undefined): Promise<{ humanMessages: string[]; delegated: string[]; previousBotReply?: string }> {
+async function reviewContext(sessions: Sessions, sessionId: string, attention: string, callId: string, roomOwner?: (sessionId: string) => string[] | undefined): Promise<Pick<ReviewRequest, "humanMessages" | "delegated" | "previousBotReply" | "recentCalls">> {
 	const chat = await sessions.rows(attention);
 	const isOwner = (r: TranscriptRow) => r.role === "user" && Boolean(r.text.trim()) && !NOT_THE_OWNER.test(r.text);
 	// In a group chat a turn's prompt carries other bots' words too: the owner's come from the room's log.
@@ -72,7 +75,12 @@ async function reviewContext(sessions: Sessions, sessionId: string, attention: s
 		if (first) delegated.unshift(first.text);
 		row = row.parent_id ? sessions.get(row.parent_id) : undefined;
 	}
-	return { humanMessages, delegated, ...(reply ? { previousBotReply: reply } : {}) };
+	// The bot's last few calls in this work, so a step that continues them reads as part of the task.
+	const recentCalls = (await sessions.toolCalls(sessionId, RECENT_CALLS + 1))
+		.filter((c) => c.id !== callId)
+		.slice(-RECENT_CALLS)
+		.map((c) => ({ tool: c.name, command: describeCall(c.name, c.args).slice(0, 300), failed: c.isError, output: c.output.slice(0, 200) }));
+	return { humanMessages, delegated, ...(reply ? { previousBotReply: reply } : {}), recentCalls };
 }
 
 function today(tz: string): string {
@@ -176,18 +184,19 @@ export function guardExtension(deps: AgentDeps): Extension {
 					if (!row || !bot) return { block: "this conversation has no bot" };
 					const approvals = deps.approvals();
 					const attention = deps.attentionSession(row.id);
-					const sessionRules = [...new Set([...approvals.rules(`session:${row.id}`), ...approvals.rules(`session:${attention}`)])];
-					// Privileges never escalate through delegation: a delegated task is trusted only if every bot
-					// in the chain is, and runs under the strictest approval mode in the chain.
+					const chatRules = [...new Set([...approvals.rules(`session:${row.id}`), ...approvals.rules(`session:${attention}`)])];
+					// Delegation never loosens: work runs in the strictest mode of the chat it started in (its YOLO switch,
+					// else its bot's mode) and every bot it passed through; it is trusted only if every bot is.
 					const chain = deps.delegationChain(row.id);
-					const order = { manual: 0, smart: 1, off: 2 } as const;
-					const mode = [bot, ...chain].map((b) => b.approvals.mode).reduce((a, m) => (order[m] < order[a] ? m : a));
+					const rootBot = chain.at(-1) ?? bot;
+					const chatMode = approvals.isYolo(attention) ? "yolo" : rootBot.approvals.mode;
+					const mode = strictest([...(row.id === attention ? [] : [bot, ...chain.slice(0, -1)]).map((b) => b.approvals.mode), chatMode]);
 					// Trust does not cross machines: work a network member started is never trusted here.
 					const source = sessions.get(attention)?.source ?? "";
 					const fromMember = source.startsWith("member:");
 					// The owner's own chat relayed from their client on a member (memberSource in src/federation/members.ts).
 					const relayed = fromMember && source.endsWith(":owner");
-					const effective: Bot = { ...bot, trusted: bot.trusted && chain.every((b) => b.trusted) && !fromMember, approvals: { ...bot.approvals, mode } };
+					const effective: Bot = { ...bot, trusted: bot.trusted && chain.every((b) => b.trusted) && !fromMember };
 					const args = call.arguments as Record<string, unknown>;
 					// Trusted-only tools are refused, not asked, when the work is not trusted end to end.
 					if (needsTrust(call.name, args, bot.name) && !effective.trusted) {
@@ -205,8 +214,8 @@ export function guardExtension(deps: AgentDeps): Extension {
 					}
 					const reviewer = deps.reviewer?.active() ? deps.reviewer : undefined;
 					const decision = decide(
-						{ name: call.name, arguments: call.arguments as Record<string, unknown> },
-						{ bot: effective, sessionRules, botRules: approvals.rules(`bot:${bot.name}`), yolo: approvals.isYolo(attention), reviewActive: reviewer !== undefined, gatewayFiles: deps.gatewayFiles, mcpTool: deps.mcpTool },
+						{ name: call.name, arguments: args },
+						{ mode, chatRules, gatewayFiles: deps.gatewayFiles, mcpReadOnly: (name) => deps.mcpTool?.(name)?.readOnly === true },
 					);
 					if (decision.action === "allow") return undefined;
 					if (decision.action === "deny") return { block: decision.description };
@@ -215,26 +224,25 @@ export function guardExtension(deps: AgentDeps): Extension {
 					if (unattended === "deny") return { block: `needs the owner's approval (${decision.description}) and nobody is attending this run` };
 					const controller = new AbortController();
 					context.abortSignal?.addEventListener("abort", () => controller.abort(), { once: true });
-					// Jev answers what it may: the owner still gets the destructive group, their own rules, manual
-					// mode, scheduled jobs set to ask, and work another machine's bot started (its human is not
-					// here). The owner's own chat relayed from a member is reviewed like a local one.
+					// In Smart mode Jev answers ordinary changes; the owner still gets the always-ask list, Ask mode,
+					// scheduled jobs set to ask, and work another machine's bot started (its human is not here). The
+					// owner's own chat relayed from a member is reviewed like a local one. Without Jev, Smart asks.
 					let reviewId: number | undefined;
 					let note = "";
 					if (reviewer && decision.reviewable && (!fromMember || relayed) && sessions.get(attention)?.kind !== "job") {
-						const ctx = await reviewContext(sessions, row.id, attention, deps.roomOwnerMessages);
+						const ctx = await reviewContext(sessions, row.id, attention, call.id, deps.roomOwnerMessages);
 						const outcome = await reviewer.review(
 							{
-								bot: { name: bot.name, displayName: bot.displayName, description: bot.description, trusted: effective.trusted, machine: deps.machine?.() ?? "" },
+								bot: { name: bot.name, displayName: bot.displayName, description: bot.description, machine: deps.machine?.() ?? "" },
 								tool: call.name,
-								input: call.arguments as Record<string, unknown>,
+								input: args,
 								command: decision.command,
-								reasons: decision.description,
 								...ctx,
 							},
 							controller.signal,
 						);
 						reviewId = deps.reviewLog?.record({ sessionId: row.id, attentionId: attention, bot: bot.name, tool: call.name, command: decision.command, reasons: decision.description, outcome });
-						log.info("review", { session: row.id, tool: call.name, pattern: decision.patternKey, outcome: outcome.kind, reason: outcome.reason });
+						log.info("review", { session: row.id, tool: call.name, keys: decision.keys, outcome: outcome.kind, reason: outcome.reason });
 						if (outcome.kind === "allow") return undefined;
 						note = ` · ${outcome.reason}`;
 					}
@@ -246,13 +254,14 @@ export function guardExtension(deps: AgentDeps): Extension {
 							bot: bot.name,
 							toolName: call.name,
 							command: config ? (deps.describeConfig?.(effective, call.name, args) ?? decision.command) : decision.command,
-							noAlways: decision.noAlways,
 							description: `${attention === row.id ? decision.description : `${decision.description} (asked by ${bot.displayName} in a delegated task)`}${note}`,
-							patternKey: decision.patternKey,
+							keys: decision.keys,
+							choices: decision.choices,
+							...(decision.chatLabel ? { chatLabel: decision.chatLabel } : {}),
 						},
 						controller.signal,
 					);
-					log.info("approval", { session: row.id, tool: call.name, pattern: decision.patternKey, choice });
+					log.info("approval", { session: row.id, tool: call.name, keys: decision.keys, choice });
 					if (reviewId !== undefined) deps.reviewLog?.ownerAnswered(reviewId, choice);
 					if (choice === "deny") return { block: `the owner did not approve this (${decision.description})` };
 					return undefined;

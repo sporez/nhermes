@@ -49,8 +49,7 @@ async function statusScreen() {
 		h("div", { class: "field" }),
 		h("div", { class: "row" },
 			h("button", { class: "primary", on: { click: answer(a, "once") } }, "Allow once"),
-			h("button", { on: { click: answer(a, "session") } }, "Allow for this chat"),
-			h("button", { on: { click: answer(a, "always") } }, "Always allow"),
+			a.choices.includes("chat") && h("button", { on: { click: answer(a, "chat") } }, a.chatLabel || "Allow for this chat"),
 			h("button", { class: "danger", on: { click: answer(a, "deny") } }, "Deny"))));
 
 	const jobRow = (j) => h("tr", {},

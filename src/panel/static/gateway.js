@@ -1,5 +1,5 @@
 // The Gateway tab. Registers itself with the shell in core.js.
-import { THINKING, ago, api, ask, badge, copyText, field, fill, h, loadState, refreshUpdateBadge, registerTab, restartNote, run, same, select, selectable, showLogin, state, toast, when } from "./core.js";
+import { MODE_LABELS, THINKING, ago, api, ask, badge, copyText, field, fill, h, loadState, refreshUpdateBadge, registerTab, restartNote, run, same, select, selectable, showLogin, state, toast, when } from "./core.js";
 
 const show = registerTab("gateway", gatewayScreen);
 
@@ -23,7 +23,7 @@ async function gatewayScreen() {
 	titleModel.disabled = !titleOn.checked;
 	titleOn.addEventListener("change", () => { titleModel.disabled = !titleOn.checked; });
 	const thinking = select(THINKING, g.defaults.thinking);
-	const mode = select(["smart", "manual", "off"], g.defaults.approvals);
+	const mode = select(["ask", "smart", "yolo"], g.defaults.approvals, MODE_LABELS);
 	const timeout = h("input", { type: "number", value: g.defaults.approvalTimeoutS, min: 1 });
 	const tz = h("input", { type: "text", value: g.timezone ?? "", placeholder: "America/New_York" });
 	const rv = state.review;

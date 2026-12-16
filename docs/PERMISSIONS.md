@@ -1,6 +1,6 @@
 # Simpler permissions (plan)
 
-Status: P0 done (not committed). P1 is next.
+Status: P0 and P1 done. P2 is next.
 
 ## Goal
 
@@ -52,7 +52,11 @@ in their head, losing little real protection:
 ## Steps
 
 - [x] P0. Jev replay: measure and tune before switching (results below)
-- [ ] P1. New policy core (modes, reads, deadly list, command-keyed answers)
+- [x] P1. New policy core (modes, reads, deadly list, command-keyed answers). Also landed early: the
+  strictest-mode rule along a delegation chain, including the chat's YOLO switch (from P2); the blocked list
+  covers Pi's provider logins and leaves skill folders and workspaces out. Tests run in YOLO by default
+  (`test/helpers.ts`); approval tests choose their mode. Not yet done: the panel and app screens (P4) beyond
+  the panel's mode pickers and card buttons.
 - [ ] P2. Delegation, jobs and rooms under one rule
 - [ ] P3. Federation: the mode travels; one switch; no configured peers
 - [ ] P4. Client API, panel and app

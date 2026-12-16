@@ -273,17 +273,21 @@ rate limit is not a sign-in failure.
 
 ## Permission review (Jev)
 
-With `OPENROUTER_API_KEY` set (Keys tab), the approval guard asks Jev before showing an approval card:
-a confident allow (default 80%) runs without a card; otherwise the card shows Jev's view. While it is on,
-the guard also asks about more everyday commands (deleting files, git writes, ssh/rsync, inline scripts,
-containers, services), which Jev mostly answers. Jev is a net for a bot gone wrong, not a gate on ordinary
-work: it judges what a command does, including inside an ssh call. For a `trusted: true` bot, ssh and changes
-on other machines are normal when they serve your request; other bots still need you to have asked for that
-connection, and so does work a trusted bot was handed by an untrusted one. Never left to Jev: the destructive group (disk wipes and
-checks, power, credentials…), your own `approvals.ask` rules, manual mode, scheduled jobs set to ask,
-and work another machine's bot started (your own chat relayed from the app on another member is reviewed
-like a local one). Commands, your last 8 messages in that chat and the bot's reply just before your latest
-message go to OpenRouter/TypeSafe, with known secrets removed. Settings: Gateway tab or `review: { jev: { enabled,
+Bots run in one of three approval modes (`approvals.mode` per bot, `defaults.approvals` for the gateway;
+`docs/SECURITY.md`): **ask** (every change asks), **smart** (Jev answers first) and **yolo** (changes run).
+Reading never asks. The always-ask list (wiping or checking disks, rebooting, SSH access and passwords,
+firewalls) and changes to nHermes ask in every mode; the gateway's own files are refused. Older names still
+load: `manual` is ask and `off` is yolo, and the gateway rewrites them in config.yaml at startup, along with
+removing the per-bot `approvals.ask`, `deny` and `allow` lists, which are no longer used.
+
+In smart mode, with `OPENROUTER_API_KEY` set (Keys tab), every change goes to Jev before a card: a confident
+allow (default 80%) runs without a card; otherwise the card shows Jev's odds (Jev gives no reason). Without
+the key, smart asks like ask. Jev is a net for a bot gone wrong, not a gate on ordinary work: it judges what
+a command does, including inside an ssh call, and reads the bot's description to know its job. Never left to
+Jev: the always-ask list, ask mode, scheduled jobs set to ask, and work another machine's bot started (your own
+chat relayed from the app on another member is reviewed like a local one). The call, the bot's last few
+calls, your last 8 messages in that chat and the bot's reply just before your latest message go to
+OpenRouter/TypeSafe, with known secrets removed. Settings: Gateway tab or `review: { jev: { enabled,
 allowThreshold, timeoutMs, keyEnv } }` in config.yaml. Every review is listed in the panel's Status tab.
 
 ## Spaces
@@ -306,7 +310,7 @@ that `cua sb ls` shows and it does not hold (`<tag>` is four hex characters of a
 directory, so two gateways on one host never delete each other's spaces), and closing the gateway deletes the open ones. Without `cua`, a bot
 that tries to open a space is told the host needs it. A bot gets the tools from the **Spaces** tool group
 (`spaces`, which also holds the desktop tools for use inside a space; `docs/COMPUTER_USE.md`). Work another
-machine's bot started cannot open a space, but your own chat relayed through a member can; in `manual` approval mode each space tool asks.
+machine's bot started cannot open a space, but your own chat relayed through a member can; listing spaces reads, and every other space tool is a change.
 
 The panel's Status tab lists the running spaces (bot, how long open, last used, "being watched" or "you have control") with Watch,
 Take control and Delete buttons for each; Watch and Take control open the space's live desktop in a new tab. A bot
@@ -342,9 +346,8 @@ bots:
     tools: [memory, web, mcp:calendar]
 ```
 
-- **Approvals.** A call to a tool that is not read-only asks first in smart mode (Jev may answer) and in
-  manual mode, trusted bots included; `approvals.allow: ["tool:mcp__calendar__*"]` or an "always" answer
-  lets it through. Read-only comes from you (`tools.readOnly`); `trustReadOnlyHint: true` also counts the
+- **Approvals.** A call to a tool that is not read-only asks first in ask mode and goes to Jev in smart mode;
+  "Allow all … calls in this chat" on its card lets it through for the rest of that chat. Read-only comes from you (`tools.readOnly`); `trustReadOnlyHint: true` also counts the
   server's own hints, which the MCP spec says are untrusted unless you trust the server.
 - **Offline is normal.** The gateway starts and works whatever the servers do. A server that is away keeps
   its last known tools; a call to it fails within a few seconds and the bot is told the call was not sent.

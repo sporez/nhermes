@@ -15,6 +15,8 @@ const TABS = [];
 const SCREENS = {};
 const LABELS = {};
 export const THINKING = ["off", "minimal", "low", "medium", "high", "xhigh"];
+/** The three approval modes as the owner reads them (docs/SECURITY.md). */
+export const MODE_LABELS = { ask: "Ask: every change asks", smart: "Smart: Jev answers first", yolo: "YOLO: changes run" };
 export const view = document.getElementById("view");
 export let state = null;
 let timer = null;

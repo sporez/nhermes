@@ -19,7 +19,6 @@ import { choicesJson, type EditorEntry, mcpJson, settingsJson, toolGroupsJson } 
 
 /** Every setting of a bot's config entry the owner may change on this machine. */
 const LOCAL_KEYS = [...MEMBER_BOT_KEYS, "soulFile", "workspace", "host", "secrets", "browser", "desktop"];
-const MAX_RULE = 1000;
 
 const member = (bot: Bot) => bot.remote!;
 const botPath = (bot: Bot, tail = "") => `/federation/manage/bots/${encodeURIComponent(member(bot).bot)}${tail}`;
@@ -182,15 +181,6 @@ async function prompt(p: Params, cx: OpContext) {
 	return { prompt: v };
 }
 
-function ruleOf(p: Params): string {
-	const rule = p.str("rule").trim();
-	if (!rule) throw new ApiError("invalid_params", "rule is required.");
-	if (rule.length > MAX_RULE) throw new ApiError("invalid_params", `rule must be at most ${MAX_RULE} characters.`);
-	return rule;
-}
-
-const rulesOf = (cx: OpContext, bot: Bot) => cx.core.approvals.rules(`bot:${bot.name}`).map((rule) => ({ rule }));
-
 /** The bot an MCP call is about, when it names a member's: its machine answers. Without `botId`, this gateway. */
 function mcpTarget(p: Params, cx: OpContext, key = "botId"): Bot | undefined {
 	const id = p.optStr(key);
@@ -233,38 +223,6 @@ export const botOps: Op[] = [
 	{ name: "bots.skills", http: "GET /bots/:id/skills", handle: skills },
 	{ name: "bots.setSkill", http: "PUT /bots/:id/skills/:name", handle: setSkill },
 	{ name: "bots.prompt", http: "GET /bots/:id/prompt", handle: prompt },
-	{
-		name: "bots.rules",
-		http: "GET /bots/:id/rules",
-		handle: (p, cx) => {
-			const bot = target(p, cx);
-			localOnly(bot, "Its approval rules");
-			return { items: rulesOf(cx, bot), nextCursor: null };
-		},
-	},
-	{
-		name: "bots.addRule",
-		http: "POST /bots/:id/rules",
-		handle: (p, cx) => {
-			const bot = target(p, cx);
-			localOnly(bot, "Its approval rules");
-			const rule = ruleOf(p);
-			cx.core.approvals.addRule(`bot:${bot.name}`, rule);
-			return { rule: { rule } };
-		},
-	},
-	{
-		name: "bots.removeRule",
-		http: "DELETE /bots/:id/rules",
-		handle: (p, cx) => {
-			const bot = target(p, cx);
-			localOnly(bot, "Its approval rules");
-			const rule = ruleOf(p);
-			const had = cx.core.approvals.rules(`bot:${bot.name}`).includes(rule);
-			cx.core.approvals.removeRule(`bot:${bot.name}`, rule);
-			return { deleted: had };
-		},
-	},
 	{ name: "toolGroups.list", http: "GET /tool-groups", handle: (_p, cx) => ({ items: toolGroupsJson(cx.core), nextCursor: null }) },
 	{
 		name: "mcp.list",

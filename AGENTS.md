@@ -66,7 +66,7 @@ Keep it small. `ARCHITECTURE.md` ends with "Why not more"; read it before adding
 - **The client API only translates.** `src/api/` maps operations onto `core/` calls and canonical events
   onto its own events, from one operation table for HTTP and the socket. No agent state lives there beyond
   per-socket bookkeeping. The same goes for `src/panel/` and `src/federation/` routes: put behavior in
-  `core/` and call it. The API only grows within v1 (`docs/API.md` "Evolution").
+  `core/` and call it. The API changes together with the app (`docs/API.md` "Evolution").
 - **Upstream before custom.** Providers, OAuth and `models.json` come from Pi's `ModelRuntime`; SKILL.md
   discovery from Pi's skills loader; SSH from `pi-env`; file and shell tools from `pi-durable/tools`;
   browser control from Playwright. Check `reference/` before writing something Pi already has.
@@ -86,8 +86,8 @@ changes to these areas as security-relevant:
   in a client. A client can only answer a request the server raised.
 - Delegation never raises privileges. A denied action must not succeed by routing it through a trusted
   bot, a member gateway, a job or a room.
-- Every matching policy pattern must be allowed on its own. One remembered "always" never covers
-  another pattern.
+- Every command in a shell line must be allowed on its own. A chat's "Allow all …" answer covers only
+  its own commands, only in that chat, and never the always-ask list (`docs/SECURITY.md`).
 - Bot shells get a scrubbed environment. Known secret values are redacted from tool output, transcripts
   and events. Keep it that way when adding a tool, event or log line.
 - Secrets are write-only in the panel and CLI. Never log, return or echo a token, key or PSK.

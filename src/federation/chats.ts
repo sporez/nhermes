@@ -326,7 +326,7 @@ export class MemberChats {
 		this.asks.set(a.id, controller);
 		try {
 			const request = forwardedRequest(a);
-			const answer = await this.d.approvals.relay(request, { sessionId: row.id, bot: row.bot, description: fromMachine(node, request.description), patternKey: `member:${nodeId}:${request.patternKey}` }, controller.signal);
+			const answer = await this.d.approvals.relay(request, { sessionId: row.id, bot: row.bot, description: fromMachine(node, request.description) }, controller.signal);
 			if (!controller.signal.aborted) await this.link(nodeId).call("approvals.answer", { id: a.id, ...answer });
 		} catch (error) {
 			log.warn("approval for a member's chat not answered there", { session: row.id, error: String(error) });

@@ -175,6 +175,7 @@ test("unattended: an action that needs approval is denied, the run reports it, a
 	const { models, faux } = fauxModels();
 	const notifier = new Recorder();
 	const core = await testCore(dir, { models, notifier });
+	core.config.defaults.approvals = "smart";
 	try {
 		const job = core.scheduler.create({ name: "Cleanup", bot: "main", prompt: "free disk space", schedule: "every 1d", notify: "on_error" });
 		faux.setResponses([

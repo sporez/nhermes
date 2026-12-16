@@ -116,14 +116,21 @@ reply streaming now, open approvals).
 Every tool call passes the `guard` extension's `beforeTool` hook, which runs **before** Pi Durable
 records the call's intent:
 
-1. The bot's policy classifies the call: `allow`, `ask`, or `deny` (rules on tool name, and on shell
-   command patterns for `bash`/remote shell; for example `rm -rf`, `mkfs`, `zfs destroy`, `dd of=`,
-   credential files).
-2. `ask` creates an approval request, announces it to every owner socket (`approval.requested`, for every
+1. `src/core/classify.ts` says what the call does: it reads, it changes something, it is on the
+   always-ask list (deadly commands such as wiping a disk or rebooting a machine, and changes to nHermes),
+   or it touches the gateway's own files. A shell line is split into its commands, and wrappers (`sudo`,
+   `ssh host '…'`, `sh -c`) are looked inside; patterns match the command being run, never a word in an
+   argument.
+2. `src/core/policy.ts` applies the work's mode (`docs/SECURITY.md`): reads run; the gateway's own files are
+   refused; the always-ask list asks the owner in every mode; a change runs in `yolo`, asks in `ask`, and
+   goes to Jev first in `smart`. The mode is the strictest of the chat's (its YOLO switch, else its bot's)
+   and every bot the work passed through.
+3. `ask` creates an approval request, announces it to every owner socket (`approval.requested`, for every
    chat, followed or not), and waits (cancellable by interrupt, with a timeout that fails closed). The
    answer is an ordinary call from any device; every socket hears `approval.resolved`.
-3. `once` lets this call run; `session` adds the rule to the session's allow list; `always` adds it to
-   the bot's allow list (in `app.sqlite`); `deny`/timeout blocks the call and the model is told so.
+4. `once` lets this call run; `chat` allows the call's commands (`git`, `sudo apt`, `tool:write`) for the
+   rest of the chat (in `app.sqlite`); `deny`/timeout blocks the call and the model is told so. Nothing is
+   remembered beyond the chat; the always-ask list offers only `once` and `deny`.
 
 If the gateway restarts while a call waits, the call has no intent yet, so Pi Durable reruns the `call`
 phase and the question is asked again; nothing ran. Scheduled runs (no client) use the job's
@@ -141,19 +148,19 @@ work on the owner's machine and apps with the tools it has, but say so rather th
 config, secrets, databases and API alone. A bot's shell runs as the gateway's user, so these
 rules, the approval guard and the operating-system user are what keep it from the gateway's secrets.
 
-Jev permission review (`src/core/review.ts`): when the guard would ask and the reasons are all
-reviewable (not the destructive group, an owner ask rule or manual mode; not a job or another machine's
-work), Jev gets the owner's recent messages from the chat where the work started, the bot's reply just
-before the latest of them (so "yes, option 1" has a meaning; it authorizes nothing), the delegated task
-texts (marked as not the owner's), and the call. It judges what a call does rather than how it gets
-there: reaching machines is ordinary for trusted work (`trusted` is the whole delegation chain's), and it
-denies disasters. A confident allow runs; anything else is the card, with Jev's view. Reviews are logged
-in `app.sqlite` (`reviews`) and listed in the panel.
+Jev permission review (`src/core/review.ts`): in Smart mode, every change (not the always-ask list; not a
+job or another machine's work) goes to Jev first. It gets the call, the bot's description and last few
+calls, the owner's recent messages from the chat where the work started, the bot's reply just before the
+latest of them (so "yes, option 1" has a meaning; it authorizes nothing), and the delegated task texts
+(marked as not the owner's). It judges what a call does rather than how it gets there, allows ordinary work
+and refuses only concrete harm. A confident allow runs; anything else is the card, with Jev's odds (it gives
+no reason). Without its key, Smart asks like Ask. Reviews are logged in `app.sqlite` (`reviews`) and listed
+in the panel. The instructions were measured on a live gateway's history before use (`docs/PERMISSIONS.md`).
 
 Trust boundaries: bot instructions and configured hosts are owner-trusted. Tool output (web pages, files,
 logs, API responses) is untrusted content; it never changes policy, and approvals are keyed on what the
-call does, not on what a page said. A bot marked `trusted: true` with a host gets broad shell and sudo,
-with only the high-impact patterns asking.
+call does, not on what a page said. `trusted: true` still decides who may use the gateway tools, and is the
+whole delegation chain's; it no longer changes what asks.
 
 ## Tools
 

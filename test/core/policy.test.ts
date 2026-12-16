@@ -1,47 +1,82 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decide } from "../../src/core/policy.ts";
+import { chatLabel, decide, gatewayFilesPattern, strictest } from "../../src/core/policy.ts";
 
-const bot = (trusted: boolean, mode: "smart" | "manual" | "off" = "smart") =>
-	({ name: "b", trusted, approvals: { mode, ask: [], deny: ["tool:forbidden"], allow: [] } }) as never;
-const pc = (trusted: boolean, mode: "smart" | "manual" | "off" = "smart", extra = {}) => ({ bot: bot(trusted, mode), sessionRules: [], botRules: [], yolo: false, ...extra });
+const pc = (mode: "ask" | "smart" | "yolo", chatRules: string[] = [], extra = {}) => ({ mode, chatRules, ...extra });
 const bash = (command: string) => ({ name: "bash", arguments: { command } });
 
-test("smart mode asks for high-impact commands and lets routine ones run", () => {
-	assert.equal(decide(bash("ls -la /var/log && df -h"), pc(false)).action, "allow");
-	assert.equal(decide(bash("sudo apt-get install -y mousepad"), pc(false)).action, "ask");
-	assert.equal(decide(bash("apt install htop"), pc(false)).patternKey, "package install");
-	assert.equal(decide(bash("sudo systemctl status nginx"), pc(false)).patternKey, "sudo");
-	assert.equal(decide(bash("mkfs.ext4 /dev/sdb1"), pc(false)).patternKey, "mkfs");
-	assert.equal(decide({ name: "write", arguments: { path: "/home/n/.ssh/authorized_keys", content: "x" } }, pc(false)).action, "ask");
-});
-
-test("trusted infrastructure bots run routine admin (sudo, installs, rm -rf) but still ask for destructive storage and power", () => {
-	assert.equal(decide(bash("sudo apt-get install -y htop"), pc(true)).action, "allow");
-	assert.equal(decide(bash("rm -rf ./build"), pc(true)).action, "allow");
-	assert.equal(decide(bash("sudo zfs destroy tank/old"), pc(true)).patternKey, "zfs destroy");
-	assert.equal(decide(bash("sudo reboot"), pc(true)).action, "ask");
-});
-
-test("deny rules win over yolo; answers match only their own pattern key; manual mode asks for side effects", () => {
-	assert.equal(decide({ name: "forbidden", arguments: {} }, pc(false, "smart", { yolo: true })).action, "deny");
-	assert.equal(decide(bash("mkfs /dev/sdz"), pc(false, "smart", { yolo: true })).action, "allow");
-	assert.equal(decide(bash("rm -rf x"), pc(false, "smart", { botRules: ["rm -rf"] })).action, "allow");
-	assert.equal(decide(bash("mkfs /dev/x # rm -rf"), pc(false, "smart", { botRules: ["rm -rf", "power"] })).patternKey, "mkfs");
-	assert.equal(decide({ name: "write", arguments: { path: "notes.txt", content: "x" } }, pc(false, "manual")).action, "ask");
-	assert.equal(decide({ name: "read", arguments: { path: "notes.txt" } }, pc(false, "manual")).action, "allow");
-});
-
-test("checking or repairing a disk asks even for trusted bots; reading disk information does not", () => {
-	for (const trusted of [false, true]) {
-		for (const cmd of ["diskutil verifyVolume /", "diskutil repairVolume /System/Volumes/Data", "diskutil apfs deleteVolume disk3s5", "fsck_apfs -n -l /dev/disk3s1", "sudo fsck -n /", "smartctl -t long /dev/sda", "btrfs scrub start /"]) {
-			assert.equal(decide(bash(cmd), pc(trusted)).action, "ask", `${cmd} (trusted: ${trusted})`);
-		}
-		for (const cmd of ["diskutil list", "diskutil info /", "diskutil apfs list", "smartctl -a /dev/disk0", "df -h"]) {
-			assert.equal(decide(bash(cmd), pc(trusted)).action, "allow", `${cmd} (trusted: ${trusted})`);
-		}
+test("reading never asks, in any mode", () => {
+	for (const mode of ["ask", "smart", "yolo"] as const) {
+		assert.equal(decide(bash("ls -la /var/log && df -h"), pc(mode)).action, "allow", mode);
+		assert.equal(decide({ name: "read", arguments: { path: "notes.txt" } }, pc(mode)).action, "allow", mode);
 	}
-	assert.equal(decide(bash("diskutil verifyVolume /"), pc(true)).patternKey, "disk check");
+});
+
+test("a change asks in Ask and Smart (Jev may answer only in Smart) and runs in YOLO", () => {
+	const ask = decide(bash("sudo apt-get install -y htop"), pc("ask"));
+	assert.equal(ask.action, "ask");
+	assert.equal(ask.action === "ask" && ask.reviewable, false);
+	const smart = decide(bash("git pull && npm install"), pc("smart"));
+	assert.equal(smart.action, "ask");
+	assert.ok(smart.action === "ask");
+	assert.equal(smart.reviewable, true);
+	assert.deepEqual(smart.keys, ["git", "npm"]);
+	assert.deepEqual(smart.choices, ["once", "chat", "deny"]);
+	assert.equal(smart.chatLabel, "Allow all git and npm commands in this chat");
+	assert.equal(decide(bash("rm -rf ./build"), pc("yolo")).action, "allow");
+	assert.equal(decide({ name: "write", arguments: { path: "notes.txt", content: "x" } }, pc("smart")).action, "ask");
+});
+
+test("a chat answer covers its commands only, and every command in a line must be covered", () => {
+	assert.equal(decide(bash("git push"), pc("ask", ["git"])).action, "allow");
+	assert.equal(decide(bash("git pull && npm install"), pc("ask", ["git"])).action, "ask");
+	assert.equal(decide(bash("git pull && npm install"), pc("ask", ["git", "npm"])).action, "allow");
+	assert.equal(decide({ name: "write", arguments: { path: "a.txt", content: "" } }, pc("ask", ["tool:write"])).action, "allow");
+	assert.equal(chatLabel(["tool:write"]), "Allow all write calls in this chat");
+});
+
+test("the deadly commands ask the owner in every mode, call by call; Jev never answers them", () => {
+	for (const mode of ["ask", "smart", "yolo"] as const) {
+		const d = decide(bash("sudo reboot"), pc(mode, ["sudo reboot", "reboot"]));
+		assert.equal(d.action, "ask", mode);
+		assert.ok(d.action === "ask");
+		assert.equal(d.reviewable, false);
+		assert.deepEqual(d.choices, ["once", "deny"]);
+	}
+	assert.equal(decide(bash("grep reboot /var/log/syslog"), pc("ask")).action, "allow", "a word in an argument is not the command");
+});
+
+test("changes to nHermes ask in every mode and may be allowed for the chat", () => {
+	const d = decide({ name: "self_update", arguments: { description: "x" } }, pc("yolo"));
+	assert.ok(d.action === "ask");
+	assert.equal(d.reviewable, false);
+	assert.deepEqual(d.keys, ["config:self_update"]);
+	assert.deepEqual(d.choices, ["once", "chat", "deny"]);
+	assert.equal(decide({ name: "self_update", arguments: {} }, pc("smart", ["config:self_update"])).action, "allow");
+});
+
+test("the gateway's own files are refused in every mode; workspaces and skills are not its files", () => {
+	const home = process.env.HOME;
+	process.env.HOME = "/home/owner";
+	const gatewayFiles = gatewayFilesPattern("/home/owner/.config/nhermes", "/home/owner/.local/share/nhermes", ["/home/owner/.pi/agent/auth.json"]);
+	process.env.HOME = home;
+	for (const mode of ["ask", "smart", "yolo"] as const) {
+		assert.equal(decide(bash("cat ~/.config/nhermes/secrets.env"), pc(mode, [], { gatewayFiles })).action, "deny", mode);
+		assert.equal(decide({ name: "read", arguments: { path: "/home/owner/.local/share/nhermes/app.sqlite" } }, pc(mode, [], { gatewayFiles })).action, "deny", mode);
+		assert.equal(decide({ name: "read", arguments: { path: "/home/owner/.pi/agent/auth.json" } }, pc(mode, [], { gatewayFiles })).action, "deny", mode);
+	}
+	assert.equal(decide(bash("cd ~/.config/nhermes/skills/homeapi && ./homeapi status"), pc("yolo", [], { gatewayFiles })).action, "allow");
+	assert.equal(decide(bash("ls /home/owner/.local/share/nhermes/workspaces"), pc("ask", [], { gatewayFiles })).action, "allow");
+	assert.equal(decide(bash("ls ~/.config/nhermes"), pc("yolo", [], { gatewayFiles })).action, "deny");
+	const nested = gatewayFilesPattern("/srv/nh", "/srv/nh/data");
+	assert.equal(decide(bash("touch /srv/nh/data/workspaces/main/notes.txt"), pc("yolo", [], { gatewayFiles: nested })).action, "allow", "a data folder inside the config folder");
+	assert.equal(decide(bash("cat /srv/nh/data/app.sqlite"), pc("yolo", [], { gatewayFiles: nested })).action, "deny");
+});
+
+test("delegated work runs in the strictest mode along its chain", () => {
+	assert.equal(strictest(["yolo", "ask"]), "ask");
+	assert.equal(strictest(["smart", "yolo"]), "smart");
+	assert.equal(strictest(["yolo"]), "yolo");
 });
 
 test("an approval from another machine names it once", async () => {

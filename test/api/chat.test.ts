@@ -311,7 +311,9 @@ test("following a chat mid-answer: the snapshot holds the partial reply, and lat
 	await c2.close();
 });
 
-test("approvals reach every device, whoever answers; the answer is enforced and announced", async () => {
+test("approvals reach every device, whoever answers; the answer is enforced and announced", async (t) => {
+	core.config.defaults.approvals = "smart";
+	t.after(() => void (core.config.defaults.approvals = "yolo"));
 	const a = await socket();
 	const b = await socket(); // not following the chat
 	const sid = await newChat(a);
@@ -321,9 +323,10 @@ test("approvals reach every device, whoever answers; the answer is enforced and 
 	]);
 	await a.call("sessions.submit", { id: sid, text: "clean tmpdir" });
 	const onB = await b.waitEvent("approval.requested");
-	const approval = onB.data.approval as { id: string; sessionId: string; patternKey: string; toolCallId: string; choices: string[] };
+	const approval = onB.data.approval as { id: string; sessionId: string; keys: string[]; chatLabel: string; toolCallId: string; choices: string[] };
 	assert.equal(approval.sessionId, sid);
-	assert.equal(approval.patternKey, "rm -rf");
+	assert.deepEqual(approval.keys, ["rm"]);
+	assert.equal(approval.chatLabel, "Allow all rm commands in this chat");
 	await a.waitEvent("approval.requested");
 	const listed = await api()<{ items: { id: string }[] }>("GET /approvals", { sessionId: sid });
 	assert.deepEqual(listed.items.map((x) => x.id), [approval.id]);
@@ -341,7 +344,9 @@ test("approvals reach every device, whoever answers; the answer is enforced and 
 	await b.close();
 });
 
-test("a denied call is a blocked tool item, and an interrupt ends the turn as interrupted", async () => {
+test("a denied call is a blocked tool item, and an interrupt ends the turn as interrupted", async (t) => {
+	core.config.defaults.approvals = "smart";
+	t.after(() => void (core.config.defaults.approvals = "yolo"));
 	const c = await socket();
 	const sid = await newChat(c);
 	faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "rm -rf ./x" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("I did not.")])]);
@@ -413,7 +418,9 @@ test("bots, models and commands", async () => {
 	await c.close();
 });
 
-test("turns, items, events and approvals never carry a registered secret", async () => {
+test("turns, items, events and approvals never carry a registered secret", async (t) => {
+	core.config.defaults.approvals = "smart";
+	t.after(() => void (core.config.defaults.approvals = "yolo"));
 	const secret = "api-secret-\"quoted\"-value-7c1d";
 	registerSecret(secret);
 	const c = await socket();

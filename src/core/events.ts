@@ -1,6 +1,7 @@
 // Canonical events. Produced from Pi Durable's agent events (core/live.ts) and the approval broker;
 // consumed by the API layers, the scheduler and delegation. Adapters translate; they never
 // produce agent state of their own.
+import type { Choice } from "./policy.ts";
 import type { Question } from "./questions.ts";
 import type { SpaceInfo } from "../spaces/spaces.ts";
 import type { RoomEvent } from "./room-plan.ts";
@@ -34,7 +35,15 @@ type RequestBase = {
 };
 
 /** A tool call waiting for the owner's approval. */
-export type CommandApproval = RequestBase & { kind: "approval"; command: string; patternKey: string; choices: ("once" | "session" | "always" | "deny")[] };
+export type CommandApproval = RequestBase & {
+	kind: "approval";
+	command: string;
+	/** What a "chat" answer allows for the rest of the chat (empty for a request relayed from another machine, which keeps its own). */
+	keys: string[];
+	choices: Choice[];
+	/** The "chat" choice as the card shows it ("Allow all git commands in this chat"). */
+	chatLabel?: string;
+};
 
 /** A bot's `ask` waiting for the owner's answer (src/core/questions.ts). */
 export type QuestionRequest = RequestBase & { kind: "question"; caption: string; questions: Question[]; choices: ("answer" | "dismiss")[] };

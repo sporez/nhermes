@@ -53,6 +53,7 @@ test("a dangerous shell call asks for approval; 'once' runs it, 'deny' blocks it
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const core = await testCore(dir, { models });
+	core.config.defaults.approvals = "smart";
 	try {
 		const s = await core.sessions.create("main");
 		const c = collect(core.hub, s.id);
@@ -64,7 +65,7 @@ test("a dangerous shell call asks for approval; 'once' runs it, 'deny' blocks it
 		const asked = await c.until((e) => e.type === "approval.requested");
 		if (asked.type !== "approval.requested" || asked.request.kind !== "approval") return assert.fail("an approval was asked");
 		assert.equal(asked.request.toolName, "bash");
-		assert.equal(asked.request.patternKey, "rm -rf");
+		assert.deepEqual(asked.request.keys, ["rm"]);
 		assert.equal(core.approvals.pendingFor(s.id).length, 1);
 		assert.ok(core.approvals.answer(asked.request.requestId, "once"));
 		const finished = await c.until((e) => e.type === "tool.finished");

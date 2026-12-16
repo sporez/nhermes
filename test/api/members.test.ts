@@ -51,6 +51,7 @@ const finished = (sid: string) => (e: { event: string; sessionId?: string }) => 
 
 test("the app on alpha chats with beta's bot: calls, events, approvals and history go through alpha", async () => {
 	const n = await network();
+	for (const g of [n.a, n.b]) g.core.config.defaults.approvals = "smart";
 	const app = await ApiSocketClient.connect(n.a.port);
 	try {
 		const { items: bots } = await http(n.a.port)<{ items: { id: string; name: string; displayName: string; kind: string; node: { name: string; online: boolean } | null }[] }>("GET /bots");
@@ -180,6 +181,7 @@ function runningOnAlpha(g: Gw, sid: string, want: boolean): Promise<void> {
 
 test("a reply in a chat with beta's bot ends on alpha after the app that started it has left", async () => {
 	const n = await network();
+	for (const g of [n.a, n.b]) g.core.config.defaults.approvals = "smart";
 	const phone = await ApiSocketClient.connect(n.a.port);
 	const mac = await ApiSocketClient.connect(n.a.port);
 	try {
@@ -209,6 +211,7 @@ test("a reply in a chat with beta's bot ends on alpha after the app that started
 
 test("alpha learns that a reply in a chat with beta's bot ended even when it missed the turn's end", async () => {
 	const n = await network();
+	for (const g of [n.a, n.b]) g.core.config.defaults.approvals = "smart";
 	const app = await ApiSocketClient.connect(n.a.port);
 	try {
 		const { session } = await app.call<{ session: Session }>("sessions.create", { botId: "nasbot-beta" });

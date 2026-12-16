@@ -1,5 +1,5 @@
 // The Bots tab. Registers itself with the shell in core.js.
-import { AuthError, THINKING, api, ask, badge, field, h, loadState, registerTab, restartNote, run, same, select, state, toast, ui, when } from "./core.js";
+import { AuthError, MODE_LABELS, THINKING, api, ask, badge, field, h, loadState, registerTab, restartNote, run, same, select, state, toast, ui, when } from "./core.js";
 
 const show = registerTab("bots", botsScreen);
 
@@ -116,7 +116,7 @@ function botEditor(bot, ctx) {
 	const model = select(models, initModel, { "": ctx.node ? `(${ctx.node}'s default)` : "(gateway default)" });
 	const thinking = select(THINKING, effective.thinking);
 	const tools = ctx.toolGroups.map((g) => h("input", { type: "checkbox", value: g, checked: effective.tools.includes(g) }));
-	const mode = select(["smart", "manual", "off"], effective.approvals);
+	const mode = select(["ask", "smart", "yolo"], effective.approvals, MODE_LABELS);
 	const priv = h("input", { type: "checkbox", checked: effective.private });
 	const trusted = h("input", { type: "checkbox", checked: effective.trusted });
 	const dflt = h("input", { type: "checkbox", checked: effective.default });
@@ -136,7 +136,7 @@ function botEditor(bot, ctx) {
 		if (thinking.value !== effective.thinking) patch.thinking = thinking.value;
 		const picked = tools.filter((t) => t.checked).map((t) => t.value);
 		if (!same([...picked].sort(), [...effective.tools].sort())) patch.tools = picked;
-		if (mode.value !== effective.approvals) patch.approvals = { ...config.approvals, mode: mode.value };
+		if (mode.value !== effective.approvals) patch.approvals = { mode: mode.value };
 		if (priv.checked !== effective.private) patch.private = priv.checked;
 		if (trusted.checked !== effective.trusted) patch.trusted = trusted.checked;
 		if (dflt.checked !== effective.default) patch.default = dflt.checked;

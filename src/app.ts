@@ -15,7 +15,8 @@ import { Rooms } from "./core/rooms.ts";
 import { Scheduler } from "./core/scheduler.ts";
 import { Sessions } from "./core/sessions.ts";
 import { ChatTitles } from "./core/chat-titles.ts";
-import { GATEWAY_TOOLS, gatewayFilesPattern } from "./core/policy.ts";
+import { GATEWAY_TOOLS } from "./core/classify.ts";
+import { gatewayFilesPattern } from "./core/policy.ts";
 import { JevReviewer, ReviewLog } from "./core/review.ts";
 import { Secrets } from "./core/secrets.ts";
 import { Updates, type UpdatesOptions } from "./core/updates.ts";
@@ -372,7 +373,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		reviewer,
 		reviewLog,
 		describeConfig: (bot, name, args) => describeConfigCall(selfServices, bot, name, args),
-		gatewayFiles: gatewayFilesPattern(config.configDir, config.dataDir),
+		gatewayFiles: gatewayFilesPattern(config.configDir, config.dataDir, [config.pi.authPath, config.pi.modelsPath]),
 		acceptsBotEdits: () => members.acceptsBotEdits(),
 		machine: () => members.self().name,
 		roomOwnerMessages: (id) => rooms?.ownerMessages(id),

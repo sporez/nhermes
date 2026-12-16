@@ -70,7 +70,7 @@ test("gateway settings: read, change, restart-only ones reported, bad values ref
 	try {
 		const s = await g.call<Obj>("GET /gateway/settings");
 		assert.equal(s.timeZone, "America/New_York");
-		assert.deepEqual(s.defaults, { model: "faux/faux-1", thinking: "medium", approvals: "smart", approvalTimeoutS: 30, questionTimeoutS: 30 });
+		assert.deepEqual(s.defaults, { model: "faux/faux-1", thinking: "medium", approvals: "yolo", approvalTimeoutS: 30, questionTimeoutS: 30 });
 		assert.deepEqual(s.hiddenModelProviders, ["openrouter"]);
 		assert.equal(s.addedRules, null);
 		assert.match(s.builtInGroundRules, /^Ground rules/);

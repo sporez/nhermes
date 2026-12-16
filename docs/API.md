@@ -25,19 +25,24 @@ This page is the contract. A section marked *(planned)* describes what a later s
 
 ## Evolution
 
-v1 only grows. Within v1:
+The gateway and the nHermes app ship together, so the API changes with the app when a feature needs it; such a
+change lands in both in the same task, and this document records it. For clients that lag a release:
 
 - New operations, fields, event types, item types, content block types, error codes and enum values may be
   added at any time.
-- A field is never removed, renamed or given a new meaning. A request never gains a required field; new
-  request fields are optional and their default keeps the old behaviour.
+- A request never gains a required field; new request fields are optional and their default keeps the old
+  behaviour. Where a value was renamed, the gateway still accepts the old name (approval modes and answers,
+  below).
 - Clients **must** ignore fields they do not know, skip events, items and blocks of types they do not know,
   and decode every enum with a fallback for values they do not know.
 - The gateway ignores request fields it does not know.
 - A capability a client may lack is announced in `features` (see Hello); a client shows it only when its name
   is there.
 
-A change that cannot follow these rules goes to `/api/v2`, served next to v1 until clients have moved.
+Changes that removed or renamed something: the simpler permission model (`docs/SECURITY.md`) renamed the
+approval modes (`manual` is `ask`, `off` is `yolo`; both old names are still accepted), replaced the
+`session` and `always` answers with `chat` (both still accepted, as `chat`), replaced an approval's
+`patternKey` with `keys` and `chatLabel`, and removed `bots.rules`, `bots.addRule` and `bots.removeRule`.
 
 ## Errors
 
@@ -162,9 +167,6 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `bots.skills` | `GET /bots/:id/skills` | | `{items: [{name, description, source, active, usage}], toolGroupOn, allGlobal}` |
 | `bots.setSkill` | `PUT /bots/:id/skills/:name` | | `enabled`. `{skill}` |
 | `bots.prompt` | `GET /bots/:id/prompt` | | The system prompt in parts: `{prompt: {instructions, identity, groundRules, generated, addedRules, builtInGroundRules, tools, full}}` (`groundRules` is what the bot is told: the built-in rules, then `addedRules`) |
-| `bots.rules` | `GET /bots/:id/rules` | | The bot's "always allowed" approval rules: `{items: [{rule}]}`. A member's bot answers `not_available` (its rules are kept on its machine) |
-| `bots.addRule` | `POST /bots/:id/rules` | | `rule`. `{rule: {rule}}` |
-| `bots.removeRule` | `DELETE /bots/:id/rules` | | `rule`. `{deleted}` |
 | `toolGroups.list` | `GET /tool-groups` | | `{items: [{name, label, description, tools}]}`. A bot's groups are its `toolGroups` (`bots.update`) |
 | `mcp.list` | `GET /mcp/servers` | | `botId?`. `{items: [MCPServer]}`; with `botId` each has `enabledForBot`. A member's bot: that machine's servers |
 | `mcp.get` | `GET /mcp/servers/:name` | | `botId?`. `{server}` with its tools (`toolList`), the server's instructions and recent changes |
@@ -294,8 +296,9 @@ Provider sign-ins). `kind` is `key` for all of these:
 
 `kind`: `chat`, `job` (a scheduled task's runs), `delegate` (work another bot asked for), `room` (a bot's
 session for a group chat). `model` and `thinking` are the chat's: its own when it chose them, else its
-bot's. `yolo` is the chat's Bypass switch: approvals are skipped (deny rules and changes to the gateway's
-configuration still apply); it resets when the gateway restarts.
+bot's. `yolo` is the chat's YOLO switch: changes run without asking (the always-ask list and changes to the
+gateway's configuration still ask, and the gateway's own files stay refused); it resets when the gateway
+restarts. `approvalMode` is the chat's bot's mode: `ask`, `smart` or `yolo` (see Approvals).
 
 `wakeUps` (feature `wakeups`) are the chat's pending wake-ups, soonest first; empty when there are none. A bot
 sets one with its `wake_me` tool to be woken later in the same chat instead of waiting in a shell: at `at` its
@@ -544,8 +547,9 @@ approval guard would have asked the owner about, on this gateway:
   `unavailable` (no answer from the review, so the owner was asked). The `outcome` parameter keeps only one.
 - `sessionId` is the chat where the owner answers (as on an approval), `callSessionId` the session the call ran
   in; either may since have been deleted. `reasons` is why the guard would have asked, `detail` the review's own
-  line. `pAllow`, `pDeny` and `confidence` are `null` when it gave none. `ownerChoice` (`once`, `session`,
-  `always`, `deny`) is `null` until the owner answered, and always for `auto_allowed`.
+  line. `pAllow`, `pDeny` and `confidence` are `null` when it gave none. `ownerChoice` (`once`, `chat`,
+  `deny`; older rows may say `session` or `always`) is `null` until the owner answered, and always for
+  `auto_allowed`.
 - `lastDay` counts the last 24 hours. `active` is whether the review runs now (turned on and its key set; see
   Gateway settings, `review`).
 
@@ -1018,18 +1022,25 @@ rather than doubled. A chat another network member started here is that member's
 ```json
 {
   "id": "a1b2c3d4e5f6", "sessionId": "…", "botId": "main", "kind": "approval", "toolName": "bash",
-  "command": "rm -rf ./tmpdir; echo cleaned", "description": "recursive forced delete",
-  "choices": ["once", "session", "always", "deny"], "patternKey": "rm -rf", "createdAt": 1761139200000,
-  "toolCallId": "call_7", "callSessionId": "…"
+  "command": "rm -rf ./tmpdir; echo cleaned", "description": "run rm (it may change something)",
+  "choices": ["once", "chat", "deny"], "keys": ["rm"], "chatLabel": "Allow all rm commands in this chat",
+  "createdAt": 1761139200000, "toolCallId": "call_7", "callSessionId": "…"
 }
 ```
 
 `sessionId` is where the owner answers: the chat the work started in. `callSessionId` is the session the
 call runs in (a delegated task's own session) and `toolCallId` the tool item it holds. `once` lets this call
-run, `session` allows the pattern for the rest of the chat, `always` for the bot, `deny` refuses it. A
-request no one answers is denied when the gateway's approval timeout passes. `kind` is `approval`, or
-`question` for a bot's question (see Questions), which carries `caption` and `questions` instead of `command`
-and `patternKey`.
+run, `chat` allows every later call with the same `keys` for the rest of the chat (a client labels that button
+with `chatLabel`), `deny` refuses it. `choices` lists what the card offers: the always-ask list (wiping disks,
+rebooting, SSH access) offers only `once` and `deny`. The gateway still accepts `session` and `always` from
+older clients, as `chat`. A request no one answers is denied when the gateway's approval timeout passes.
+`kind` is `approval`, or `question` for a bot's question (see Questions), which carries `caption` and
+`questions` instead of `command`, `keys` and `chatLabel`.
+
+When an approval is asked depends on the work's mode (`docs/SECURITY.md`): reading never asks; a change asks
+in `ask` mode, goes to the permission review first in `smart` mode, and runs in `yolo`; the always-ask list
+and changes to the gateway ask in every mode; the gateway's own files are refused. Delegated work runs in the
+strictest mode of its chat and every bot it passed through.
 
 ## Usage
 

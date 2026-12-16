@@ -41,6 +41,7 @@ test("a member's bots are delegated to with approvals in the caller's chat and n
 		{ name: "nasbot", default: true, description: "Runs on the NAS", trusted: true },
 		{ name: "vault", description: "Keeps secrets", private: true },
 	]);
+	for (const g of [a, b]) g.core.config.defaults.approvals = "smart";
 	try {
 		await link(a, b);
 		assert.deepEqual(a.core.bots.names(), ["main", "nasbot-beta"]);

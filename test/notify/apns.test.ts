@@ -73,7 +73,9 @@ test("the app registers its device; the hello says push is on; the token is neve
 	assert.equal(test.headers["apns-topic"], "com.example.nhermes");
 });
 
-test("an approval goes to Apple with a signed provider token, and is replaced quietly once answered", async () => {
+test("an approval goes to Apple with a signed provider token, and is replaced quietly once answered", async (t) => {
+	core.config.defaults.approvals = "smart";
+	t.after(() => void (core.config.defaults.approvals = "yolo"));
 	const app = await ApiSocketClient.connect(server.port);
 	const { session } = await app.call<{ session: { id: string } }>("sessions.create", {});
 	await app.call("sessions.subscribe", { id: session.id });
@@ -88,7 +90,7 @@ test("an approval goes to Apple with a signed provider token, and is replaced qu
 	assert.equal(push.headers["apns-priority"], "10");
 	assert.equal(push.headers["apns-collapse-id"], `approval-${approvalId}`);
 	assert.equal(push.body.aps.category, "NH_APPROVAL");
-	assert.deepEqual(push.body.aps.alert, { title: "Main · Approval · clean tmpdir", body: "recursive forced delete" });
+	assert.deepEqual(push.body.aps.alert, { title: "Main · Approval · clean tmpdir", body: "run rm (it may change something)" });
 	assert.equal(push.body.aps["interruption-level"], "time-sensitive");
 	assert.equal(push.body.nh.sessionId, session.id);
 	assert.equal(push.body.nh.gateway, core.members.self().id);
@@ -113,19 +115,20 @@ test("an approval goes to Apple with a signed provider token, and is replaced qu
 	await app.close();
 });
 
-test("a power match names the rule and keeps the shell command in the chat", async () => {
+test("a reboot names why it asks and keeps the shell command in the chat; a word in an argument does not ask", async () => {
 	const app = await ApiSocketClient.connect(server.port);
 	try {
 		const { session } = await app.call<{ session: { id: string } }>("sessions.create", { title: "System   logs" });
 		await app.call("sessions.subscribe", { id: session.id });
-		const command = "printf 'last reboot for example'";
-		faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Skipped.")])]);
+		// Reading about a reboot runs; rebooting asks in every mode, YOLO included.
+		const command = "sudo reboot";
+		faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "printf 'last reboot for example'" }), fauxToolCall("bash", { command })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Skipped.")])]);
 		await app.call("sessions.submit", { id: session.id, text: "Find the latest entries" });
-		const ask = (await app.waitEvent("approval.requested")).data.approval as { id: string; patternKey: string; command: string };
-		assert.equal(ask.patternKey, "power");
+		const ask = (await app.waitEvent("approval.requested")).data.approval as { id: string; command: string; choices: string[] };
 		assert.equal(ask.command, command);
+		assert.deepEqual(ask.choices, ["once", "deny"]);
 		const alert = await apple.next((s) => s.body.nh.approvalId === ask.id);
-		assert.deepEqual(alert.body.aps.alert, { title: "Main · Approval · System logs", body: "A shell command matched the shutdown or reboot rule." });
+		assert.deepEqual(alert.body.aps.alert, { title: "Main · Approval · System logs", body: "shut down or reboot the machine" });
 		await app.call("approvals.answer", { id: ask.id, choice: "deny" });
 		await app.waitEvent("turn.finished");
 	} finally {
@@ -137,7 +140,7 @@ test("an empty description keeps the command private and the quiet replacement u
 	const { id } = await core.sessions.create("main");
 	const controller = new AbortController();
 	try {
-		const pending = core.approvals.ask({ sessionId: id, bot: "main", toolName: "bash", command: "echo private-input", description: "", patternKey: "test" }, controller.signal);
+		const pending = core.approvals.ask({ sessionId: id, bot: "main", toolName: "bash", command: "echo private-input", description: "", keys: ["echo"], choices: ["once", "chat", "deny"] }, controller.signal);
 		const first = await apple.next((s) => s.body.nh.sessionId === id && s.body.nh.kind === "approval");
 		assert.deepEqual(first.body.aps.alert, { title: "Main · Approval", body: "A command is waiting for your decision." });
 		core.sessions.update(id, { title: "Folder permissions" });

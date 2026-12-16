@@ -1,8 +1,8 @@
-// What a tool call does, for the permission model in docs/PERMISSIONS.md: it reads, it changes something,
-// it is one of the calls only the owner answers (the deadly commands, changes to nHermes), or it touches the gateway's own files and is blocked. Shell lines are split into their
-// commands and judged command by command, looking inside `sudo`, `ssh <host> '…'`, `sh -c '…'` and similar
-// wrappers; a line reads only if every command in it reads. Patterns match the command being run, never a
-// word in an argument (`grep reboot syslog` reads). Not wired into the guard yet: scripts/jev-replay.ts uses it.
+// What a tool call does (docs/SECURITY.md): it reads, it changes something, it is one of the calls only the
+// owner answers (the deadly commands, changes to nHermes), or it touches the gateway's own files and is
+// blocked. Shell lines are split into their commands and judged command by command, looking inside `sudo`,
+// `ssh <host> '…'`, `sh -c '…'` and similar wrappers; a line reads only if every command in it reads.
+// Patterns match the command being run, never a word in an argument (`grep reboot syslog` reads).
 
 export type CallKind = "read" | "change" | "owner" | "blocked";
 
@@ -22,8 +22,21 @@ const READ_TOOLS = new Set([
 	"desktop_screenshot", "desktop_accessibility", "desktop_windows",
 ]);
 
-/** Changes to nHermes itself: always the owner's to answer. */
-const CONFIG_TOOLS = new Set(["self_update", "self_skill_write", "self_skill_delete", "gateway_bot_update", "gateway_bot_add", "gateway_bot_remove", "gateway_update", "gateway_reload", "gateway_skill_write", "gateway_skill_delete"]);
+/** Tools that exist only for trusted bots: not offered to others, refused through an untrusted delegation chain. */
+export const GATEWAY_TOOLS: ReadonlySet<string> = new Set(["gateway_bot_update", "gateway_bot_add", "gateway_bot_remove", "gateway_update", "gateway_reload", "gateway_skill_write", "gateway_skill_delete", "gateway_software"]);
+
+/** Tools that change nHermes's own configuration or software: always the owner's to answer. */
+const CONFIG_TOOLS: ReadonlySet<string> = new Set(["self_update", "self_skill_write", "self_skill_delete", ...GATEWAY_TOOLS]);
+
+export function isConfigCall(name: string, args: Record<string, unknown>): boolean {
+	if (name === "gateway_software") return args.action === "update" || args.action === "rollback";
+	return CONFIG_TOOLS.has(name);
+}
+
+/** Calls only a trusted bot may make: the gateway tools, and looking at other bots or the gateway with self_info. */
+export function needsTrust(name: string, args: Record<string, unknown>, botName: string): boolean {
+	return GATEWAY_TOOLS.has(name) || (name === "self_info" && (args.gateway === true || (typeof args.bot === "string" && args.bot !== botName)));
+}
 
 export type ClassifyOptions = {
 	/** The gateway's own config, secrets and databases (policy.ts gatewayFilesPattern). */
@@ -34,10 +47,12 @@ export type ClassifyOptions = {
 
 export function classifyCall(name: string, args: Record<string, unknown>, opts: ClassifyOptions = {}): CallClass {
 	if (name === "bash" && typeof args.command === "string") return classifyShell(args.command, opts);
-	const path = typeof args.path === "string" ? args.path : typeof args.from === "string" ? args.from : undefined;
+	// space_copy touches a file on this machine like read (to_space) or write (from_space) does.
+	const local = name === "space_copy" ? (args.direction === "from_space" ? args.to : args.from) : args.path;
+	const path = typeof local === "string" ? local : undefined;
 	if (path !== undefined && opts.gatewayFiles?.test(path)) return { kind: "blocked", keys: [], reasons: ["the gateway's own config, secrets or databases"] };
-	if (CONFIG_TOOLS.has(name) || (name === "gateway_software" && (args.action === "update" || args.action === "rollback"))) return { kind: "owner", keys: [], reasons: [`change nHermes's configuration (${name})`] };
-	if ((name === "write" || name === "edit") && path !== undefined && CREDENTIAL_PATH.test(path)) return { kind: "owner", keys: [], reasons: ["change credentials or access"] };
+	if (isConfigCall(name, args)) return { kind: "owner", keys: [], reasons: [`change nHermes's configuration (${name})`] };
+	if ((name === "write" || name === "edit" || (name === "space_copy" && args.direction === "from_space")) && path !== undefined && CREDENTIAL_PATH.test(path)) return { kind: "owner", keys: [], reasons: ["change credentials or access"] };
 	if (READ_TOOLS.has(name) || name === "gateway_software") return { kind: "read", keys: [], reasons: [] };
 	if (name === "http_request" && /^(GET|HEAD|OPTIONS)?$/i.test(String(args.method ?? ""))) return { kind: "read", keys: [], reasons: [] };
 	if (name.startsWith("mcp__") && opts.mcpReadOnly?.(name)) return { kind: "read", keys: [], reasons: [] };

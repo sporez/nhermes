@@ -49,6 +49,7 @@ test("a run interrupted by a restart continues and completes after reopening", a
 test("an approval pending at restart is asked again and the tool had not run", async () => {
 	const { dir, cleanup } = await tempDir();
 	const config = testConfig(dir);
+	config.defaults.approvals = "smart";
 	try {
 		const a = models();
 		let core = await testCore(dir, { models: a.models, config });
@@ -68,7 +69,7 @@ test("an approval pending at restart is asked again and the tool had not run", a
 		// The hook re-runs after restart: the same question is asked again.
 		const asked = await c2.until((e) => e.type === "approval.requested", 10000);
 		if (asked.type !== "approval.requested" || asked.request.kind !== "approval") return assert.fail("an approval was asked");
-		assert.equal(asked.request.patternKey, "mkfs");
+		assert.deepEqual(asked.request.choices, ["once", "deny"], "formatting a disk is answered call by call");
 		core.approvals.answer(asked.request.requestId, "deny");
 		const done = await c2.until((e) => e.type === "run.finished", 10000);
 		assert.equal(done.type, "run.finished");

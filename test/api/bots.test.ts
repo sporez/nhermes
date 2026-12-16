@@ -77,7 +77,7 @@ test("bots: create, clone, update and delete a local bot; the default bot stays"
 	}
 });
 
-test("bots: settings, skills, prompt, approval rules and tool groups", async () => {
+test("bots: settings, skills, prompt and tool groups", async () => {
 	process.env.NHERMES_TOKEN = TOKEN;
 	const { dir, cleanup } = await tempDir();
 	const g = await gateway(dir, "alpha", "  - name: main\n    default: true\n    tools: [memory, skills]\n    instructions: Be brief.\n");
@@ -97,15 +97,8 @@ test("bots: settings, skills, prompt, approval rules and tool groups", async () 
 		assert.equal(prompt.prompt.instructions, "Be brief.");
 		assert.match(prompt.prompt.full, /Be brief\./);
 
-		assert.deepEqual(await g.api("GET /bots/main/rules"), { items: [], nextCursor: null });
-		const rule = "git push *";
-		assert.deepEqual(await g.api("POST /bots/main/rules", { rule }), { rule: { rule } });
-		await g.api("POST /bots/main/rules", { rule: "npm test" });
-		assert.deepEqual((await g.api<{ items: { rule: string }[] }>("GET /bots/main/rules")).items.map((r) => r.rule).sort(), ["git push *", "npm test"]);
-		assert.deepEqual(await g.api("DELETE /bots/main/rules", { rule }), { deleted: true });
-		assert.deepEqual(await g.api("DELETE /bots/main/rules", { rule }), { deleted: false });
-		assert.deepEqual(g.core.approvals.rules("bot:main"), ["npm test"]);
-		await fails(g.api("POST /bots/main/rules", { rule: "  " }), "invalid_params");
+		// Per-bot "always allowed" rules went with the simpler permission model (docs/SECURITY.md).
+		await fails(g.api("GET /bots/main/rules"), "not_found");
 
 		const groups = await g.api<{ items: { name: string; label: string; description: string; tools: string[] }[] }>("GET /tool-groups");
 		const files = groups.items.find((x) => x.name === "files")!;
@@ -257,8 +250,6 @@ test("a member's bot is edited on its own machine, once that machine allows it",
 		assert.equal((await a.api<{ toolGroupOn: boolean }>(`GET /bots/${id}/skills`)).toolGroupOn, true);
 		await fails(a.api(`PUT /bots/${id}/skills/nope`, { enabled: true }), "not_found");
 		assert.equal((await a.api<{ prompt: { identity: string } }>(`GET /bots/${id}/prompt`)).prompt.identity.includes("nasbot"), true);
-		await fails(a.api(`GET /bots/${id}/rules`), "not_available", /beta/);
-		await fails(a.api(`POST /bots/${id}/rules`, { rule: "ls" }), "not_available");
 
 		// Beta's MCP servers, and its bot's switch for one.
 		const list = await a.api<{ items: Server[] }>("GET /mcp/servers", { botId: id });

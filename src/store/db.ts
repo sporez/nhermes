@@ -327,6 +327,11 @@ const MIGRATIONS: readonly string[] = [
 	ALTER TABLE sessions ADD COLUMN remote_model TEXT;
 	ALTER TABLE sessions ADD COLUMN remote_thinking TEXT;
 	`,
+	// 19: the simpler permission model (docs/SECURITY.md) keeps no per-bot "always" answers, and a chat's answers
+	// are keyed on commands now, so the old pattern keys mean nothing
+	`
+	DELETE FROM approval_rules;
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

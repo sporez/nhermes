@@ -7,12 +7,14 @@ import { randomUUID } from "node:crypto";
 import type { AppDb } from "../store/db.ts";
 import { redact } from "../log.ts";
 import type { ApprovalRequest, CommandApproval, Hub, QuestionRequest } from "./events.ts";
+import type { Choice } from "./policy.ts";
 import { type Answers, checkAnswers, checkQuestions, type Question, type QuestionOutcome, replyAnswers } from "./questions.ts";
 
-export type Choice = "once" | "session" | "always" | "deny";
-
-/** A request another machine raised (docs/API.md "Approvals"), as this gateway asks it again. */
-export type ForwardedRequest = { toolName: string; command: string; description: string; patternKey: string; question?: { caption: string; questions: Question[] } };
+/**
+ * A request another machine raised (docs/API.md "Approvals"), as this gateway asks it again with the choices it
+ * offered. `legacy`: that machine still answers "session" where this one says "chat".
+ */
+export type ForwardedRequest = { toolName: string; command: string; description: string; choices: Choice[]; chatLabel?: string; legacy: boolean; question?: { caption: string; questions: Question[] } };
 /** What goes back to `approvals.answer` there. */
 export type ForwardedAnswer = { choice: string; values?: Answers };
 
@@ -20,15 +22,31 @@ export type ForwardedAnswer = { choice: string; values?: Answers };
 export function forwardedRequest(a: Record<string, unknown>): ForwardedRequest {
 	const str = (v: unknown, d: string) => (typeof v === "string" ? v : d);
 	const question = a.kind === "question" && Array.isArray(a.questions) ? { caption: str(a.caption, str(a.description, "A question")), questions: a.questions as Question[] } : undefined;
-	return { toolName: str(a.toolName, "tool"), command: str(a.command, ""), description: str(a.description, "needs approval"), patternKey: str(a.patternKey, ""), ...(question ? { question } : {}) };
+	const offered = Array.isArray(a.choices) ? a.choices.filter((c): c is string => typeof c === "string") : [];
+	const choices = CHOICES.filter((c) => offered.some((o) => choiceOf(o) === c));
+	return {
+		toolName: str(a.toolName, "tool"),
+		command: str(a.command, ""),
+		description: str(a.description, "needs approval"),
+		choices: choices.includes("deny") ? choices : ["once", "deny"],
+		...(typeof a.chatLabel === "string" ? { chatLabel: a.chatLabel } : {}),
+		legacy: offered.includes("session"),
+		...(question ? { question } : {}),
+	};
 }
-const CHOICES: readonly string[] = ["once", "session", "always", "deny"];
+const CHOICES: readonly Choice[] = ["once", "chat", "deny"];
+
+/** An answer as sent, with the names earlier versions used: "session" and "always" are "chat" now. */
+function choiceOf(c: string): Choice | undefined {
+	if (c === "session" || c === "always") return "chat";
+	return (CHOICES as readonly string[]).includes(c) ? (c as Choice) : undefined;
+}
 
 type Reason = "answered" | "timeout" | "cancelled";
 type Resolution = { choice: string; reason: Reason; values?: Answers };
 type Pending = { request: ApprovalRequest; finish: (r: Resolution) => void; timer: NodeJS.Timeout };
 
-type ApprovalInput = Omit<CommandApproval, "kind" | "requestId" | "createdAt" | "choices"> & { noAlways?: boolean };
+type ApprovalInput = Omit<CommandApproval, "kind" | "requestId" | "createdAt">;
 type QuestionInput = Omit<QuestionRequest, "kind" | "requestId" | "createdAt" | "choices" | "toolName" | "description"> & {
 	toolName?: string;
 	description?: string;
@@ -69,19 +87,12 @@ export class Approvals {
 		this.db.run("INSERT OR IGNORE INTO approval_rules (scope, rule, created_at) VALUES (?, ?, ?)", scope, rule, Date.now() / 1000);
 	}
 
-	removeRule(scope: string, rule: string): void {
-		this.db.run("DELETE FROM approval_rules WHERE scope = ? AND rule = ?", scope, rule);
-	}
-
 	/** Waits for an approval. Rejects never; aborting resolves "deny". */
 	ask(input: ApprovalInput, signal: AbortSignal): Promise<Choice> {
-		const { noAlways, ...rest } = input;
-		const choices: Choice[] = noAlways ? ["once", "session", "deny"] : ["once", "session", "always", "deny"];
-		const request: CommandApproval = { ...rest, kind: "approval", requestId: newId(), createdAt: Date.now() / 1000, choices };
+		const request: CommandApproval = { ...input, kind: "approval", requestId: newId(), createdAt: Date.now() / 1000 };
 		return this.hold(request, this.timeoutMs, signal, "deny", (r) => {
 			const choice = r.choice as Choice;
-			if (choice === "session") this.addRule(`session:${request.sessionId}`, request.patternKey);
-			if (choice === "always") this.addRule(`bot:${request.bot}`, request.patternKey);
+			if (choice === "chat") for (const key of request.keys) this.addRule(`session:${request.sessionId}`, key);
 			return choice;
 		});
 	}
@@ -133,10 +144,10 @@ export class Approvals {
 			else throw new Error(`A question is answered with "answer" and its values, or "dismiss".`);
 			return true;
 		}
-		if (!CHOICES.includes(choice)) throw new Error(`An approval is answered with one of: ${r.choices.join(", ")}.`);
-		// An answer the card did not offer ("always" for a config change) counts as the nearest one offered.
-		const nearest = r.choices.includes("session") ? "session" : "once";
-		p.finish({ choice: r.choices.includes(choice as Choice) ? choice : nearest, reason: "answered" });
+		const c = choiceOf(choice);
+		if (!c) throw new Error(`An approval is answered with one of: ${r.choices.join(", ")}.`);
+		// An answer the card did not offer ("chat" for a deadly command) counts as "once".
+		p.finish({ choice: r.choices.includes(c) ? c : "once", reason: "answered" });
 		return true;
 	}
 
@@ -152,13 +163,15 @@ export class Approvals {
 	 * Asks here what another machine asked its owner (an approval, or a bot's question, checked again here) and
 	 * answers what to send back there. `here`: the chat it is asked in and how it reads.
 	 */
-	async relay(r: ForwardedRequest, here: { sessionId: string; bot: string; description: string; patternKey: string }, signal: AbortSignal): Promise<ForwardedAnswer> {
+	async relay(r: ForwardedRequest, here: { sessionId: string; bot: string; description: string }, signal: AbortSignal): Promise<ForwardedAnswer> {
 		if (r.question) {
 			const { caption, questions } = checkQuestions(r.question.caption, r.question.questions);
 			const o = await this.question({ sessionId: here.sessionId, bot: here.bot, toolName: r.toolName, caption, questions, description: here.description }, signal);
 			return o.answered ? { choice: "answer", values: o.values } : { choice: "dismiss" };
 		}
-		return { choice: await this.ask({ sessionId: here.sessionId, bot: here.bot, toolName: r.toolName, command: r.command, description: here.description, patternKey: here.patternKey }, signal) };
+		// "Allow for this chat" is kept by the machine that asked, so nothing is stored here.
+		const choice = await this.ask({ sessionId: here.sessionId, bot: here.bot, toolName: r.toolName, command: r.command, description: here.description, keys: [], choices: r.choices, ...(r.chatLabel ? { chatLabel: r.chatLabel } : {}) }, signal);
+		return { choice: r.legacy && choice === "chat" ? "session" : choice };
 	}
 
 	/** Every request still waiting, oldest first. */
@@ -178,7 +191,7 @@ export class Approvals {
 
 	/** A question's audit entry keeps its caption, never the answers. */
 	private audit(r: ApprovalRequest, what: string): void {
-		const detail = r.kind === "question" ? { tool: r.toolName, caption: redact(r.caption).slice(0, 200), questions: r.questions.length } : { tool: r.toolName, command: redact(r.command).slice(0, 500), pattern: r.patternKey };
+		const detail = r.kind === "question" ? { tool: r.toolName, caption: redact(r.caption).slice(0, 200), questions: r.questions.length } : { tool: r.toolName, command: redact(r.command).slice(0, 500), keys: r.keys };
 		this.db.run("INSERT INTO audit (at, bot, session_id, kind, detail) VALUES (?, ?, ?, ?, ?)", Date.now() / 1000, r.bot, r.sessionId, `${r.kind === "question" ? "question" : "approval"}.${what}`, JSON.stringify(detail));
 	}
 }
