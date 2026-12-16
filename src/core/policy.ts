@@ -5,6 +5,9 @@
 import type { ApprovalMode } from "../config.ts";
 import { classifyCall, isConfigCall } from "./classify.ts";
 
+/** The start of what a bot is told when the owner denies a call or does not answer in time. */
+export const NOT_APPROVED = "the owner did not approve this";
+
 /** How the owner may answer a card: this call, all calls with the same keys for the rest of the chat, or no. */
 export type Choice = "once" | "chat" | "deny";
 

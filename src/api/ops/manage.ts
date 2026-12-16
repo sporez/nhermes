@@ -21,7 +21,7 @@ import { recentLogs } from "../../log.ts";
 import { ApiError } from "../errors.ts";
 import { botOf, localSession, networkNode } from "../lookup.ts";
 import type { Op, OpContext } from "../ops.ts";
-import type { Params } from "../params.ts";
+import { modeParam, type Params } from "../params.ts";
 import { actionJson, gatewaySettingsJson, keyJson, reviewJson, softwareJson } from "../shapes/manage.ts";
 
 const REVIEW_OUTCOMES = ["auto_allowed", "asked", "unavailable"] as const;
@@ -131,8 +131,10 @@ function jobPatch(p: Params): Partial<JobInput> {
 	if (deliver !== undefined) j.deliver = deliver as JobInput["deliver"];
 	const context = p.optStr("context");
 	if (context !== undefined) j.context = context as JobInput["context"];
-	const approvals = p.optStr("approvals");
-	if (approvals !== undefined) j.approvals = approvals as JobInput["approvals"];
+	const mode = modeParam(p);
+	if (mode !== undefined) j.mode = mode;
+	// Older apps send approvals: "allow" (now YOLO) or "deny"/"ask" (now the bot's mode, with cards that wait).
+	else if (p.has("approvals")) j.mode = p.optStr("approvals") === "allow" ? "yolo" : null;
 	if (p.raw.model === null) j.model = null;
 	else if (p.has("model")) j.model = p.optStr("model") || null;
 	const skills = p.optList("skills");

@@ -254,7 +254,7 @@ test("config tools: always a card for the owner (even in YOLO), with a diff; den
 	}
 });
 
-test("config tools: trusted-only tools are refused through an untrusted chain or a member; jobs cannot change config", async () => {
+test("config tools: trusted-only tools are refused through an untrusted chain or a member; a scheduled run asks like any chat", async () => {
 	const { core, cards, run, cleanup } = await setupFile();
 	try {
 		const parent = await core.sessions.create("main");
@@ -263,13 +263,13 @@ test("config tools: trusted-only tools are refused through an untrusted chain or
 		const fromMember = await run("ops", [["gateway_update", { patch: { timezone: "UTC" } }], ["self_update", { description: "x" }]], { source: "member:abc" });
 		assert.deepEqual(fromMember.map((x) => x.isError), [true, true]);
 		const job = await run("ops", [["gateway_reload", {}], ["self_update", { description: "x" }], ["self_info", {}]], { kind: "job" });
-		assert.deepEqual(job.map((x) => x.isError), [true, true, false]);
-		assert.equal(cards.length, 0, "refused, not asked");
+		assert.deepEqual(job.map((x) => x.isError), [false, false, false], "asked, and allowed once");
+		assert.deepEqual(cards.map((c) => c.toolName), ["gateway_reload", "self_update"]);
 		assert.notEqual(core.bots.require("main").description, "x");
 		// An untrusted bot that is somehow given a gateway tool call is refused too.
 		const direct = await run("main", [["gateway_reload", {}]]);
 		assert.equal(direct[0]!.isError, true);
-		assert.equal(cards.length, 0);
+		assert.equal(cards.length, 2);
 	} finally {
 		await core.close();
 		await cleanup();

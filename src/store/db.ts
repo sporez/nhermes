@@ -332,6 +332,14 @@ const MIGRATIONS: readonly string[] = [
 	`
 	DELETE FROM approval_rules;
 	`,
+	// 20: a chat's own approval mode (kept across restarts, unlike the old YOLO switch) and a scheduled task's
+	// own mode; a task set to "allow" keeps running in YOLO, one set to "deny" or "ask" now asks the owner
+	`
+	ALTER TABLE sessions ADD COLUMN mode TEXT;
+	ALTER TABLE jobs ADD COLUMN mode TEXT;
+	UPDATE jobs SET mode = 'yolo' WHERE approvals = 'allow';
+	ALTER TABLE jobs DROP COLUMN approvals;
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

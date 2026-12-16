@@ -133,8 +133,10 @@ records the call's intent:
    remembered beyond the chat; the always-ask list offers only `once` and `deny`.
 
 If the gateway restarts while a call waits, the call has no intent yet, so Pi Durable reruns the `call`
-phase and the question is asked again; nothing ran. Scheduled runs (no client) use the job's
-`approvals: deny|allow` policy and notify on a denied action instead of waiting.
+phase and the question is asked again; nothing ran. A scheduled run is a chat that started itself: it runs
+in its task's own mode (set only by the owner) or its bot's, Jev reads the task's prompt as the owner's words,
+and its card notifies and waits until the task comes due again; a run reports the steps that were not
+approved. A chat's own mode is kept on the session (`sessions.mode`).
 
 A bot's question (its `ask` tool, `src/tools/ask.ts`) waits on the same broker as a second kind of request,
 so it travels the same path: the same events, listing, withdrawal on interrupt, notification and forwarding

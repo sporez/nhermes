@@ -46,7 +46,10 @@ type Reason = "answered" | "timeout" | "cancelled";
 type Resolution = { choice: string; reason: Reason; values?: Answers };
 type Pending = { request: ApprovalRequest; finish: (r: Resolution) => void; timer: NodeJS.Timeout };
 
-type ApprovalInput = Omit<CommandApproval, "kind" | "requestId" | "createdAt">;
+type ApprovalInput = Omit<CommandApproval, "kind" | "requestId" | "createdAt"> & {
+	/** A scheduled run's card waits until the task comes due again (ms), or the question timeout without one. */
+	unattended?: { until?: number };
+};
 type QuestionInput = Omit<QuestionRequest, "kind" | "requestId" | "createdAt" | "choices" | "toolName" | "description"> & {
 	toolName?: string;
 	description?: string;
@@ -60,23 +63,12 @@ export class Approvals {
 	private readonly db: AppDb;
 	private readonly timeoutMs: number;
 	private readonly questionTimeoutMs: () => number;
-	/** Sessions with per-session YOLO on (memory only: it resets when the gateway restarts). */
-	private readonly yolo = new Set<string>();
 
 	constructor(hub: Hub, db: AppDb, timeoutMs: number, questionTimeoutMs: () => number = () => 86_400_000) {
 		this.hub = hub;
 		this.db = db;
 		this.timeoutMs = timeoutMs;
 		this.questionTimeoutMs = questionTimeoutMs;
-	}
-
-	setYolo(sessionId: string, on: boolean): void {
-		if (on) this.yolo.add(sessionId);
-		else this.yolo.delete(sessionId);
-	}
-
-	isYolo(sessionId: string): boolean {
-		return this.yolo.has(sessionId);
 	}
 
 	rules(scope: string): string[] {
@@ -89,8 +81,10 @@ export class Approvals {
 
 	/** Waits for an approval. Rejects never; aborting resolves "deny". */
 	ask(input: ApprovalInput, signal: AbortSignal): Promise<Choice> {
-		const request: CommandApproval = { ...input, kind: "approval", requestId: newId(), createdAt: Date.now() / 1000 };
-		return this.hold(request, this.timeoutMs, signal, "deny", (r) => {
+		const { unattended, ...rest } = input;
+		const request: CommandApproval = { ...rest, kind: "approval", requestId: newId(), createdAt: Date.now() / 1000 };
+		const timeoutMs = unattended ? (unattended.until ? Math.max(unattended.until - Date.now(), 1000) : this.questionTimeoutMs()) : this.timeoutMs;
+		return this.hold(request, timeoutMs, signal, "deny", (r) => {
 			const choice = r.choice as Choice;
 			if (choice === "chat") for (const key of request.keys) this.addRule(`session:${request.sessionId}`, key);
 			return choice;

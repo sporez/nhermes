@@ -3,6 +3,7 @@
 // session never touches its bot.
 import { randomBytes } from "node:crypto";
 import type { AgentChange, ConvId, Engine, EntryRecord, SubmitOptions, UserInput, WaitingChange } from "../engine/engine.ts";
+import type { ApprovalMode } from "../config.ts";
 import { logger, redact } from "../log.ts";
 import type { ChatTitles } from "./chat-titles.ts";
 import type { AppDb } from "../store/db.ts";
@@ -41,6 +42,8 @@ export type SessionRow = {
 	thinking_override: number;
 	/** Node id of the member that holds this chat's conversation (a chat with a member's bot). */
 	remote_node: string | null;
+	/** The chat's own approval mode, set only by the owner; null runs in its bot's mode (docs/SECURITY.md). */
+	mode: ApprovalMode | null;
 	/** That member's model (`provider/modelId`) and reasoning level for the chat, as it last reported them. */
 	remote_model: string | null;
 	remote_thinking: string | null;
@@ -258,6 +261,14 @@ export class Sessions {
 
 	setRecap(id: string, recap: string): void {
 		this.db.run("UPDATE sessions SET recap = ? WHERE id = ?", recap, id);
+	}
+
+	/** Sets or clears (null) the chat's own approval mode. */
+	setMode(id: string, mode: ApprovalMode | null): SessionRow {
+		const row = this.require(id);
+		this.db.run("UPDATE sessions SET mode = ? WHERE id = ?", mode, id);
+		this.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+		return this.require(id);
 	}
 
 	update(id: string, patch: { title?: string; archived?: boolean; pinned?: boolean }): SessionRow {

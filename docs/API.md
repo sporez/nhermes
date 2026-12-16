@@ -42,7 +42,9 @@ change lands in both in the same task, and this document records it. For clients
 Changes that removed or renamed something: the simpler permission model (`docs/SECURITY.md`) renamed the
 approval modes (`manual` is `ask`, `off` is `yolo`; both old names are still accepted), replaced the
 `session` and `always` answers with `chat` (both still accepted, as `chat`), replaced an approval's
-`patternKey` with `keys` and `chatLabel`, and removed `bots.rules`, `bots.addRule` and `bots.removeRule`.
+`patternKey` with `keys` and `chatLabel`, and removed `bots.rules`, `bots.addRule` and `bots.removeRule`. A
+chat's and a task's own `mode` replaced the in-memory `yolo` switch and a task's `approvals`; both older fields
+are still sent and accepted.
 
 ## Errors
 
@@ -127,7 +129,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `sessions.list` | `GET /sessions` | | `botId?`, `archived?` (`exclude` default, `only`, `include`; `include` when `q` is given), `order?` (`recent` default: pinned first, then last active; `created`), `kinds?`, `q?` (title and preview), `limit?` (50, at most 200), `cursor?`. `{items: [Session], total, nextCursor}`. Without `kinds`, group-chat and delegated sessions are left out, except one with an approval waiting |
 | `sessions.get` | `GET /sessions/:id` | yes | `{session}` |
 | `sessions.create` | `POST /sessions` | yes | `botId?` (the default bot), `title?`, `source?`. `{session}`. A member may pass `kind: "room"` and `relay` |
-| `sessions.update` | `PATCH /sessions/:id` | yes | Any of `title`, `pinned`, `archived`, `model` (`"provider/id"` or `{provider, id}`), `thinking`, `yolo`. `{session}`. A member may change only title, model and thinking |
+| `sessions.update` | `PATCH /sessions/:id` | yes | Any of `title`, `pinned`, `archived`, `model` (`"provider/id"` or `{provider, id}`), `thinking`, `mode` (`ask`, `smart`, `yolo`, or `null` for the bot's), `yolo` (older apps: `true` sets `yolo`, `false` clears the mode). `{session}`. A member may change only title, model and thinking |
 | `sessions.delete` | `DELETE /sessions/:id` | yes | `{deleted: true}`. The bot, its memory and its jobs are untouched |
 | `sessions.turns` | `GET /sessions/:id/turns` | yes | `limit?` (50, at most 500), `cursor?`. `{items: [Turn], nextCursor}`: the newest turns, oldest first; `nextCursor` names the page before |
 | `sessions.subscribe` | socket only | yes | `id`, `limit?`, `afterSeq?`. See Following a chat |
@@ -210,7 +212,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `logins.logout` | `DELETE /logins/providers/:provider` | | `node?`. Removes the stored sign-in and cancels an open one. `{loggedOut: true}` |
 | `jobs.list` | `GET /jobs` | | `botId?`. `{items: [Job]}` |
 | `jobs.get` | `GET /jobs/:id` | | `{job}` |
-| `jobs.create` | `POST /jobs` | | `name`, `prompt`, `schedule` (`every 1h`, cron, `at …`), `botId?`, `timezone?`, `notify?`, `deliver?`, `context?`, `approvals?`, `model?`, `skills?`, `enabled?`. `{job}` |
+| `jobs.create` | `POST /jobs` | | `name`, `prompt`, `schedule` (`every 1h`, cron, `at …`), `botId?`, `timezone?`, `notify?`, `deliver?`, `context?`, `mode?` (`ask`, `smart`, `yolo`, `null` for the bot's; older apps' `approvals: "allow"` is `yolo`, anything else `null`), `model?`, `skills?`, `enabled?`. `{job}` |
 | `jobs.update` | `PATCH /jobs/:id` | | The same fields. `{job}` |
 | `jobs.delete` | `DELETE /jobs/:id` | | `{deleted: true, id}` |
 | `jobs.runs` | `GET /jobs/:id/runs` | | `limit?` (20, at most 200). `{items: [Run]}`, newest first |
@@ -238,7 +240,7 @@ everything else on to the member's machine, which runs it; ids in what comes bac
 member's approval requests are asked here, as `approval.requested` events like any other, with a
 description that starts with `from <machine>:`. Uploads into such a chat are kept on the member.
 
-- `yolo` cannot be switched on for such a chat (`not_allowed`): its approvals are the member's.
+- `mode` (and `yolo`) cannot be set for such a chat (`not_allowed`): its approvals are the member's.
 - The bot's `thinking` and the chat's `model` and `thinking` are the member's: a model or reasoning change is
   checked and kept there, and the chat then reports what the member last said for it.
 - When the link to the member drops, a followed chat gets `session.stale`: subscribe again.
@@ -288,7 +290,7 @@ Provider sign-ins). `kind` is `key` for all of these:
   "id": "20261022_101500_ab12cd", "botId": "main", "kind": "chat", "title": "Plans", "preview": "…",
   "source": "app", "createdAt": 1761139200000, "lastActiveAt": 1761139260000, "messageCount": 4,
   "running": false, "archived": false, "pinned": true, "model": {"provider": "faux", "id": "faux-2"},
-  "thinking": "low", "yolo": false, "approvalMode": "smart", "approvalsWaiting": 0,
+  "thinking": "low", "mode": null, "effectiveMode": "smart", "yolo": false, "approvalMode": "smart", "approvalsWaiting": 0,
   "parentId": null, "jobId": null,
   "wakeUps": [{"id": "162", "at": 1761146400000, "note": "Read the logs again.", "setAt": 1761139260000}]
 }
@@ -296,9 +298,11 @@ Provider sign-ins). `kind` is `key` for all of these:
 
 `kind`: `chat`, `job` (a scheduled task's runs), `delegate` (work another bot asked for), `room` (a bot's
 session for a group chat). `model` and `thinking` are the chat's: its own when it chose them, else its
-bot's. `yolo` is the chat's YOLO switch: changes run without asking (the always-ask list and changes to the
-gateway's configuration still ask, and the gateway's own files stay refused); it resets when the gateway
-restarts. `approvalMode` is the chat's bot's mode: `ask`, `smart` or `yolo` (see Approvals).
+bot's. `mode` is the chat's own approval mode (`ask`, `smart`, `yolo`), set only by the owner and kept across
+restarts, or `null` to follow its bot; `effectiveMode` is the one that applies (`mode`, else the bot's;
+delegated work also runs no looser than the bots it passed through, see Approvals). `approvalMode` is the bot's
+mode, and `yolo` (`mode` is `yolo`) is for older apps. In YOLO the always-ask list and changes to the gateway
+still ask, and the gateway's own files stay refused.
 
 `wakeUps` (feature `wakeups`) are the chat's pending wake-ups, soonest first; empty when there are none. A bot
 sets one with its `wake_me` tool to be woken later in the same chat instead of waiting in a shell: at `at` its
@@ -981,8 +985,10 @@ not be.
 ## Scheduled tasks
 
 A job: `{id, name, botId, prompt, schedule, scheduleDetail: {kind, timezone}, timezone, deliver, notify,
-context, approvals, model, skills, enabled, state: "active" | "running" | "paused" | "completed", nextRunAt,
-lastRunAt, lastStatus, lastError, sessionId, createdAt, updatedAt}`. A run: `{id, jobId, trigger, status,
+context, mode, approvals, model, skills, enabled, state: "active" | "running" | "paused" | "completed", nextRunAt,
+lastRunAt, lastStatus, lastError, sessionId, createdAt, updatedAt}`. `mode` is the task's own approval mode, set
+only by the owner (the bot's schedule tools cannot), or `null` for its bot's; `approvals` (`allow` when `mode`
+is `yolo`, else `ask`) is for older apps. A run's card waits, and notifies, until the task comes due again. A run: `{id, jobId, trigger, status,
 startedAt, finishedAt, summary, error, notified, sessionId}`. `sessionId` is the job's chat, where its runs are.
 
 ## Usage analytics

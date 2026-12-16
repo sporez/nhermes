@@ -439,6 +439,24 @@ test("turns, items, events and approvals never carry a registered secret", async
 	await c.close();
 });
 
+test("a chat's own mode is kept on the chat; the older yolo switch sets it; null goes back to the bot's", async () => {
+	type Moded = { mode: string | null; effectiveMode: string; yolo: boolean; approvalMode: string };
+	const c = await socket();
+	const id = await newChat(c);
+	const set = async (params: Record<string, unknown>) => (await c.call<{ session: Moded }>("sessions.update", { id, ...params })).session;
+	const before = await set({});
+	assert.deepEqual([before.mode, before.effectiveMode], [null, before.approvalMode]);
+	const ask = await set({ mode: "ask" });
+	assert.deepEqual([ask.mode, ask.effectiveMode, ask.yolo], ["ask", "ask", false]);
+	assert.equal(core.sessions.require(id).mode, "ask", "stored on the chat, so a restart keeps it");
+	const yolo = await set({ yolo: true });
+	assert.deepEqual([yolo.mode, yolo.yolo], ["yolo", true]);
+	assert.equal((await set({ mode: "manual" })).mode, "ask", "the older name for ask");
+	const cleared = await set({ mode: null });
+	assert.deepEqual([cleared.mode, cleared.effectiveMode], [null, cleared.approvalMode]);
+	await assert.rejects(set({ mode: "sometimes" }), { code: "invalid_params" });
+});
+
 test("a network member sees only the chats it started, cannot list chats, and cannot switch approvals off", async () => {
 	const member = { node_id: "node-b", name: "b" } as MemberRow;
 	const cx = { core, caller: { kind: "member" as const, member } };
@@ -449,6 +467,7 @@ test("a network member sees only the chats it started, cannot list chats, and ca
 	await assert.rejects(server.api.ops.call(op("sessions.get"), { id: owners.session.id }, cx), (e: { code: string }) => e.code === "session_not_found");
 	await assert.rejects(server.api.ops.call(op("sessions.list"), {}, cx), (e: { code: string }) => e.code === "unknown_op");
 	await assert.rejects(server.api.ops.call(op("sessions.update"), { id: own.session.id, yolo: true }, cx), (e: { code: string }) => e.code === "not_allowed");
+	await assert.rejects(server.api.ops.call(op("sessions.update"), { id: own.session.id, mode: "ask" }, cx), (e: { code: string }) => e.code === "not_allowed");
 	const { items } = (await server.api.ops.call(op("bots.list"), {}, cx)) as { items: { id: string }[] };
 	assert.deepEqual(items.map((b) => b.id), ["main", "ops"]);
 	await assert.rejects(server.api.ops.call(op("approvals.answer"), { id: "nope", choice: "once" }, cx), (e: { code: string }) => e.code === "approval_not_found");

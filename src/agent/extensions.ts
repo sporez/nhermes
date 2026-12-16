@@ -3,11 +3,11 @@
 // applies to all its sessions on their next request.
 import type { Context } from "@earendil-works/chord/context";
 import { defineExtension, type Extension, hook, section, ToolTask } from "@earendil-works/pi-durable";
-import type { Config } from "../config.ts";
+import type { ApprovalMode, Config } from "../config.ts";
 import type { Approvals } from "../core/approvals.ts";
 import type { Bot } from "../core/bots.ts";
 import { isConfigCall, needsTrust } from "../core/classify.ts";
-import { decide, describeCall, strictest } from "../core/policy.ts";
+import { decide, describeCall, NOT_APPROVED, strictest } from "../core/policy.ts";
 import type { JevReviewer, ReviewLog, ReviewRequest } from "../core/review.ts";
 import type { Sessions } from "../core/sessions.ts";
 import type { TranscriptRow } from "../core/transcript.ts";
@@ -27,8 +27,10 @@ export type AgentDeps = {
 	attentionSession: (sessionId: string) => string;
 	/** Bots of the sessions that delegated to this one, nearest first (empty for a root session). */
 	delegationChain: (sessionId: string) => Bot[];
-	/** Session kinds with no client to ask (jobs): how a needed approval is answered. */
-	unattendedPolicy: (sessionId: string) => "deny" | "allow" | "ask";
+	/** A scheduled run's task mode, when the owner gave the task one. */
+	jobMode?: (sessionId: string) => ApprovalMode | undefined;
+	/** When a scheduled run's task comes due again (ms): its cards wait no longer. */
+	deadline?: (sessionId: string) => number | undefined;
 	/** The ground rules every bot gets: the built-in rules, then the owner's added rules from config.yaml. */
 	groundRules: () => string;
 	/** Jev permission review (answers "ask" decisions it may answer) and its log. */
@@ -50,6 +52,7 @@ export type AgentDeps = {
 
 /** Messages in a chat that the gateway wrote, not the owner (delegation reports, scheduled prompts, wake-ups). */
 export const NOT_THE_OWNER = /^\[(Result from bot|[\w-]+ could not finish|Scheduled task|Wake-up you set)/;
+const SCHEDULED = /^\[Scheduled task /;
 
 /** A short answer's meaning is usually near the end of the reply it answers. */
 const REPLY_FOR_REVIEW_CHARS = 4000;
@@ -66,7 +69,10 @@ async function reviewContext(sessions: Sessions, sessionId: string, attention: s
 	const isOwner = (r: TranscriptRow) => r.role === "user" && Boolean(r.text.trim()) && !NOT_THE_OWNER.test(r.text);
 	// In a group chat a turn's prompt carries other bots' words too: the owner's come from the room's log.
 	const room = roomOwner?.(attention);
-	const humanMessages = room ?? chat.filter(isOwner).map((r) => r.text).slice(-8);
+	// A scheduled run's prompt is the task the owner wrote: after its "[Scheduled task …]" line, it is theirs.
+	const scheduled = (r: TranscriptRow) => r.role === "user" && SCHEDULED.test(r.text);
+	const owned = chat.filter(isOwner).map((r) => r.text);
+	const humanMessages = room ?? (owned.length > 0 ? owned : chat.filter(scheduled).map((r) => r.text.slice(r.text.indexOf("\n\n") + 2))).slice(-8);
 	const reply = room ? undefined : chat.slice(0, chat.findLastIndex(isOwner) + 1).findLast((r) => r.role === "assistant" && r.text.trim())?.text.slice(-REPLY_FOR_REVIEW_CHARS);
 	const delegated: string[] = [];
 	let row = sessions.get(sessionId);
@@ -189,7 +195,10 @@ export function guardExtension(deps: AgentDeps): Extension {
 					// else its bot's mode) and every bot it passed through; it is trusted only if every bot is.
 					const chain = deps.delegationChain(row.id);
 					const rootBot = chain.at(-1) ?? bot;
-					const chatMode = approvals.isYolo(attention) ? "yolo" : rootBot.approvals.mode;
+					// The chat's own mode, a scheduled task's mode, or the bot's.
+					const root = sessions.get(attention);
+					const chatMode = root?.mode ?? deps.jobMode?.(attention) ?? rootBot.approvals.mode;
+					const job = root?.kind === "job";
 					const mode = strictest([...(row.id === attention ? [] : [bot, ...chain.slice(0, -1)]).map((b) => b.approvals.mode), chatMode]);
 					// Trust does not cross machines: work a network member started is never trusted here.
 					const source = sessions.get(attention)?.source ?? "";
@@ -205,12 +214,12 @@ export function guardExtension(deps: AgentDeps): Extension {
 					// Opening a space starts software on this host: work another machine's bot started cannot. The
 					// owner's own chat relayed from a member can, since the app talks to one gateway at a time.
 					if (call.name === "space_open" && fromMember && !relayed) return { block: "space_open is not available to work another machine started" };
-					// Configuration never changes in a run nobody attends, or in work another machine started. The
-					// owner's chat relayed from a member is asked like a local one when this machine lets other
-					// machines edit its bots; the card reaches the owner through the member.
+					// Configuration never changes in work another machine started. The owner's chat relayed from a member
+					// is asked like a local one when this machine lets other machines edit its bots; the card reaches the
+					// owner through the member.
 					const config = isConfigCall(call.name, args);
-					if (config && (sessions.get(attention)?.kind === "job" || (fromMember && !(relayed && deps.acceptsBotEdits?.() === true)))) {
-						return { block: `${call.name} changes the configuration, which needs the owner present: ${fromMember ? "this work came from another machine" : "scheduled runs cannot do it"}` };
+					if (config && fromMember && !(relayed && deps.acceptsBotEdits?.() === true)) {
+						return { block: `${call.name} changes the configuration, which needs the owner present: this work came from another machine` };
 					}
 					const reviewer = deps.reviewer?.active() ? deps.reviewer : undefined;
 					const decision = decide(
@@ -219,17 +228,15 @@ export function guardExtension(deps: AgentDeps): Extension {
 					);
 					if (decision.action === "allow") return undefined;
 					if (decision.action === "deny") return { block: decision.description };
-					const unattended = deps.unattendedPolicy(attention);
-					if (unattended === "allow") return undefined;
-					if (unattended === "deny") return { block: `needs the owner's approval (${decision.description}) and nobody is attending this run` };
 					const controller = new AbortController();
 					context.abortSignal?.addEventListener("abort", () => controller.abort(), { once: true });
-					// In Smart mode Jev answers ordinary changes; the owner still gets the always-ask list, Ask mode,
-					// scheduled jobs set to ask, and work another machine's bot started (its human is not here). The
-					// owner's own chat relayed from a member is reviewed like a local one. Without Jev, Smart asks.
+					// In Smart mode Jev answers ordinary changes, a scheduled run's too (judged against the task the
+					// owner wrote); the owner still gets the always-ask list, Ask mode, and work another machine's bot
+					// started (its human is not here). The owner's own chat relayed from a member is reviewed like a
+					// local one. Without Jev, Smart asks.
 					let reviewId: number | undefined;
 					let note = "";
-					if (reviewer && decision.reviewable && (!fromMember || relayed) && sessions.get(attention)?.kind !== "job") {
+					if (reviewer && decision.reviewable && (!fromMember || relayed)) {
 						const ctx = await reviewContext(sessions, row.id, attention, call.id, deps.roomOwnerMessages);
 						const outcome = await reviewer.review(
 							{
@@ -257,13 +264,15 @@ export function guardExtension(deps: AgentDeps): Extension {
 							description: `${attention === row.id ? decision.description : `${decision.description} (asked by ${bot.displayName} in a delegated task)`}${note}`,
 							keys: decision.keys,
 							choices: decision.choices,
+							// Nobody watches a scheduled run: its card waits (and notifies) until the task comes due again.
+							...(job ? { unattended: { until: deps.deadline?.(attention) } } : {}),
 							...(decision.chatLabel ? { chatLabel: decision.chatLabel } : {}),
 						},
 						controller.signal,
 					);
 					log.info("approval", { session: row.id, tool: call.name, keys: decision.keys, choice });
 					if (reviewId !== undefined) deps.reviewLog?.ownerAnswered(reviewId, choice);
-					if (choice === "deny") return { block: `the owner did not approve this (${decision.description})` };
+					if (choice === "deny") return { block: `${NOT_APPROVED} (${decision.description})` };
 					return undefined;
 				},
 			}),

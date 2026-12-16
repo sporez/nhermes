@@ -72,7 +72,10 @@ export async function sessionJson(core: Core, row: SessionRow) {
 		pinned: row.pinned === 1,
 		model,
 		thinking,
-		yolo: core.approvals.isYolo(row.id),
+		mode: row.mode,
+		effectiveMode: row.mode ?? bot?.approvals.mode ?? null,
+		// For apps from before chat modes: the YOLO switch, and the bot's mode.
+		yolo: row.mode === "yolo",
 		approvalMode: bot?.approvals.mode ?? null,
 		approvalsWaiting: core.approvals.pendingFor(row.id).length,
 		parentId: row.parent_id,

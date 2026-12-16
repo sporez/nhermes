@@ -102,8 +102,10 @@ export function scheduleFeature(late: LateServices, scheduler: () => Scheduler, 
 			enabled: Type.Optional(Type.Boolean()),
 		}),
 		execute: async (args, api) => {
-			const { id, ...patch } = args;
-			const job = wrap(() => scheduler().update(id, patch));
+			// Only the fields above: a task's mode is the owner's, so extra arguments never reach the scheduler.
+			// Only the fields above: a task's mode is the owner's, and the schema does not refuse extra arguments.
+			const { id, name, prompt, schedule, timezone, notify, context, enabled } = args;
+			const job = wrap(() => scheduler().update(id, { name, prompt, schedule, timezone, notify, context, enabled }));
 			return withData(`Updated ${describeJob(scheduler(), job)}`, "schedule_update", api.callId, { job: jobJson(scheduler(), job) });
 		},
 	});

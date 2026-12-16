@@ -368,7 +368,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			}
 			return out;
 		},
-		unattendedPolicy: (sessionId) => scheduler?.approvalsFor(sessionId) ?? "ask",
+		jobMode: (sessionId) => scheduler?.modeFor(sessionId),
+		deadline: (sessionId) => scheduler?.questionDeadline(sessionId),
 		groundRules: () => fullGroundRules(config),
 		reviewer,
 		reviewLog,

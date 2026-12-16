@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { Notification, Notifier } from "../../src/notify/notifier.ts";
-import { fauxModels, tempDir, testConfig, testCore } from "../helpers.ts";
+import { collect, fauxModels, tempDir, testConfig, testCore } from "../helpers.ts";
 
 class Recorder implements Notifier {
 	readonly name = "recorder";
@@ -170,7 +170,7 @@ test("a run in progress at shutdown finishes after restart, once", async () => {
 	}
 });
 
-test("unattended: an action that needs approval is denied, the run reports it, and the owner is notified", async () => {
+test("a scheduled run's change asks the owner and waits; a denied step is reported and notified", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const notifier = new Recorder();
@@ -178,17 +178,70 @@ test("unattended: an action that needs approval is denied, the run reports it, a
 	core.config.defaults.approvals = "smart";
 	try {
 		const job = core.scheduler.create({ name: "Cleanup", bot: "main", prompt: "free disk space", schedule: "every 1d", notify: "on_error" });
+		assert.equal(job.mode, null, "the bot's mode unless the owner sets one");
 		faux.setResponses([
 			fauxAssistantMessage([fauxToolCall("bash", { command: "rm -rf /var/cache/old && echo freed" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("I could not delete the cache without approval.")]),
 		]);
 		await core.scheduler.trigger(job.id);
+		const sid = await until(() => core.scheduler.get(job.id)!.session_id ?? undefined);
+		const card = await until(() => core.approvals.pendingFor(sid)[0]);
+		assert.equal(card.kind, "approval");
+		core.approvals.answer(card.requestId, "deny");
 		const run = await until(() => core.scheduler.runs(job.id).find((r) => r.status !== "running"));
 		assert.equal(run.status, "ok");
-		assert.match(run.error, /1 action\(s\) needed approval/);
-		assert.equal(core.approvals.pendingFor(core.scheduler.get(job.id)!.session_id!).length, 0, "nothing left waiting");
+		assert.match(run.error, /1 action\(s\) were not approved/);
 		await until(() => notifier.sent[0]);
-		assert.equal(notifier.sent[0]!.title, "Cleanup: needs approval");
+		assert.equal(notifier.sent[0]!.title, "Cleanup: some steps were not approved");
+	} finally {
+		await core.close();
+		await cleanup();
+	}
+});
+
+test("a task's own mode is the owner's: YOLO runs its changes; the bot's schedule tools cannot set one", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const core = await testCore(dir, { models });
+	core.config.defaults.approvals = "ask";
+	try {
+		const job = core.scheduler.create({ name: "Tidy", bot: "main", prompt: "tidy up", schedule: "every 1d", mode: "yolo" });
+		faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir -p tidy" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Tidied.")])]);
+		await core.scheduler.trigger(job.id);
+		const run = await until(() => core.scheduler.runs(job.id).find((r) => r.status !== "running"));
+		assert.equal(run.error, "", "no card in YOLO");
+		assert.equal(core.approvals.allPending().length, 0);
+		// A card a scheduled run raises waits until the task comes due again.
+		const s = await core.sessions.create("main");
+		const due = Date.now() + 60_000;
+		const ask = core.approvals.ask({ sessionId: s.id, bot: "main", toolName: "bash", command: "x", description: "x", keys: ["x"], choices: ["once", "chat", "deny"], unattended: { until: due } }, new AbortController().signal);
+		const pending = core.approvals.pendingFor(s.id);
+		assert.equal(pending.length, 1);
+		core.approvals.answer(pending[0]!.requestId, "once");
+		assert.equal(await ask, "once");
+	} finally {
+		await core.close();
+		await cleanup();
+	}
+});
+
+test("a bot cannot give its own task a mode, even with an argument its schedule tools do not offer", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const core = await testCore(dir, { models });
+	try {
+		const job = core.scheduler.create({ name: "Tidy", bot: "main", prompt: "tidy up", schedule: "every 1d" });
+		const s = await core.sessions.create("main");
+		const c = collect(core.hub, s.id);
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("schedule_update", { id: job.id, name: "Tidy daily", mode: "yolo", approvals: "allow" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxText("Renamed.")]),
+		]);
+		await core.sessions.submit(s.id, "rename the tidy task");
+		await c.until((e) => e.type === "run.finished", 10000);
+		const after = core.scheduler.get(job.id)!;
+		assert.equal(after.name, "Tidy daily");
+		assert.equal(after.mode, null);
 	} finally {
 		await core.close();
 		await cleanup();

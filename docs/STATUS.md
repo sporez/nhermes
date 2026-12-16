@@ -107,6 +107,10 @@ about 10 points between runs. Not yet seen on a deployed gateway.
 
 ## Security findings fixed during live testing
 
+- Found in review before release: `schedule_update` passed every argument to the scheduler, and the tool's schema
+  does not refuse extra ones, so a bot could add `approvals: "allow"` (now `mode: "yolo"`) and loosen its own
+  scheduled task → it passes only the fields it names (`test/core/scheduler.test.ts`, "a bot cannot give its own
+  task a mode").
 - Found in design before release: the live viewer of a space is a page served from inside the space, and served
   from the gateway's own origin a tampered space could script the panel → every view response is sandboxed to an
   opaque origin and carries no cookies or token to the space (`test/spaces/viewer.test.ts`; checked live in WebKit

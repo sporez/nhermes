@@ -6,7 +6,7 @@ import { memberSource } from "../../federation/members.ts";
 import { ApiError } from "../errors.ts";
 import { botOf, localSession, sessionOf, visibleBots } from "../lookup.ts";
 import type { Op, OpContext } from "../ops.ts";
-import type { Params } from "../params.ts";
+import { modeParam, type Params } from "../params.ts";
 import { botJson, sessionJson } from "../shapes/chat.ts";
 
 /** Kinds a chat list leaves out unless asked: a bot's own session for a group chat and a delegated task. */
@@ -79,19 +79,21 @@ async function update(p: Params, cx: OpContext) {
 	if (title !== undefined && !title.trim()) throw new ApiError("invalid_params", "A title cannot be empty.");
 	const pinned = p.optBool("pinned");
 	const archived = p.optBool("archived");
+	// `yolo` is how apps from before chat modes switch YOLO on (and off, back to the bot's mode).
 	const yolo = p.optBool("yolo");
+	const mode = p.has("mode") || p.raw.mode === null ? modeParam(p) : yolo === undefined ? undefined : yolo ? "yolo" : null;
 	const model = modelParam(cx, p, !row.remote_node);
 	const thinking = p.optEnum("thinking", THINKING_LEVELS as readonly ThinkingLevel[]);
-	if (cx.caller.kind === "member" && (yolo !== undefined || pinned !== undefined || archived !== undefined)) throw new ApiError("not_allowed", "A network member can change only a chat's title, model and reasoning.");
+	if (cx.caller.kind === "member" && (mode !== undefined || pinned !== undefined || archived !== undefined)) throw new ApiError("not_allowed", "A network member can change only a chat's title, model and reasoning.");
 	if (row.remote_node) {
 		// Pins and archiving are this gateway's; the title is kept on both sides; the rest is the member's.
-		if (yolo !== undefined) throw new ApiError("not_allowed", "Approvals for a chat with another machine's bot are that machine's; Bypass cannot be switched on from here.");
+		if (mode !== undefined) throw new ApiError("not_allowed", "Approvals for a chat with another machine's bot are that machine's; its mode cannot be changed from here.");
 		if (title !== undefined || model || thinking) await cx.core.memberChats.forward(row, "sessions.update", { ...(title !== undefined ? { title } : {}), ...(model ? { model: { provider: model.provider, id: model.modelId } } : {}), ...(thinking ? { thinking } : {}) });
 		if (title !== undefined || pinned !== undefined || archived !== undefined) cx.core.sessions.update(id, { title, pinned, archived });
 		return { session: await sessionJson(cx.core, cx.core.sessions.require(id)) };
 	}
 	if (title !== undefined || pinned !== undefined || archived !== undefined) cx.core.sessions.update(id, { title, pinned, archived });
-	if (yolo !== undefined) cx.core.approvals.setYolo(id, yolo);
+	if (mode !== undefined) cx.core.sessions.setMode(id, mode);
 	if (model) {
 		await cx.core.engine.configure(row.conversation_id, { model });
 		cx.core.sessions.markOverride(id, "model");
@@ -100,7 +102,7 @@ async function update(p: Params, cx: OpContext) {
 		await cx.core.engine.configure(row.conversation_id, { thinkingLevel: thinking as never });
 		cx.core.sessions.markOverride(id, "thinking");
 	}
-	if (yolo !== undefined || model || thinking) cx.core.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+	if (model || thinking) cx.core.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
 	return { session: await sessionJson(cx.core, cx.core.sessions.require(id)) };
 }
 

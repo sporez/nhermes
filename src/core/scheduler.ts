@@ -13,11 +13,13 @@
 //   (trigger "catch_up") if within the job's catch-up window, else record "missed".
 import { randomBytes } from "node:crypto";
 import type { Engine } from "../engine/engine.ts";
+import { APPROVAL_MODES, type ApprovalMode } from "../config.ts";
 import { logger } from "../log.ts";
 import type { Notifier } from "../notify/notifier.ts";
 import type { AppDb } from "../store/db.ts";
 import type { Bots } from "./bots.ts";
 import type { Hub, SessionEvent } from "./events.ts";
+import { NOT_APPROVED } from "./policy.ts";
 import { describeSpec, nextRun, parseSchedule, ScheduleError, type ScheduleSpec } from "./schedule.ts";
 import type { Sessions } from "./sessions.ts";
 
@@ -25,7 +27,6 @@ const log = logger("scheduler");
 
 export type NotifyPolicy = "never" | "always" | "on_error" | "on_change" | "agent";
 export type Deliver = "session" | "chat";
-export type UnattendedApprovals = "deny" | "allow" | "ask";
 export type JobContext = "fresh" | "continue";
 
 export type JobRow = {
@@ -41,7 +42,8 @@ export type JobRow = {
 	notify: NotifyPolicy;
 	deliver: Deliver;
 	context: JobContext;
-	approvals: UnattendedApprovals;
+	/** The task's own approval mode, set only by the owner; null runs in its bot's mode (docs/SECURITY.md). */
+	mode: ApprovalMode | null;
 	catch_up_s: number;
 	enabled: number;
 	session_id: string | null;
@@ -80,7 +82,7 @@ export type JobInput = {
 	deliver?: Deliver;
 	/** "continue" keeps one thread across runs; "fresh" (default) resets it before each. */
 	context?: JobContext;
-	approvals?: UnattendedApprovals;
+	mode?: ApprovalMode | null;
 	catchUpS?: number;
 	enabled?: boolean;
 };
@@ -95,7 +97,7 @@ export class JobError extends Error {
 }
 
 const NOTIFY: NotifyPolicy[] = ["never", "always", "on_error", "on_change", "agent"];
-const DENIED_UNATTENDED = "nobody is attending this run";
+
 
 function slug(name: string): string {
 	const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "job";
@@ -165,7 +167,7 @@ export class Scheduler {
 		if (input.notify !== undefined && !NOTIFY.includes(input.notify)) throw new JobError(400, `notify must be one of ${NOTIFY.join(", ")}`);
 		if (input.deliver !== undefined && !["session", "chat"].includes(input.deliver)) throw new JobError(400, "deliver must be session or chat");
 		if (input.context !== undefined && !["fresh", "continue"].includes(input.context)) throw new JobError(400, "context must be fresh or continue");
-		if (input.approvals !== undefined && !["deny", "allow", "ask"].includes(input.approvals)) throw new JobError(400, "approvals must be deny, allow or ask");
+		if (input.mode !== undefined && input.mode !== null && !APPROVAL_MODES.includes(input.mode)) throw new JobError(400, "mode must be ask, smart or yolo");
 		if (input.model && !this.d.modelExists(input.model)) throw new JobError(400, `unknown model "${input.model}"`);
 		if (input.prompt !== undefined && !input.prompt.trim()) throw new JobError(400, "prompt is required");
 		if (input.timezone !== undefined) {
@@ -197,7 +199,7 @@ export class Scheduler {
 		// A one-shot already due runs at the next tick; anything else from its next occurrence.
 		const next = spec.kind === "at" ? spec.at : nextRun(spec, tz, now, now);
 		this.d.db.run(
-			`INSERT INTO jobs (id, name, bot, prompt, schedule_kind, schedule, timezone, model, skills, notify, deliver, context, approvals, catch_up_s, enabled, next_run_at, created_at, updated_at)
+			`INSERT INTO jobs (id, name, bot, prompt, schedule_kind, schedule, timezone, model, skills, notify, deliver, context, mode, catch_up_s, enabled, next_run_at, created_at, updated_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id,
 			input.name.trim(),
@@ -211,7 +213,7 @@ export class Scheduler {
 			input.notify ?? "on_error",
 			input.deliver ?? "session",
 			input.context ?? "fresh",
-			input.approvals ?? "deny",
+			input.mode ?? null,
 			input.catchUpS ?? 6 * 3600,
 			input.enabled === false ? 0 : 1,
 			next ?? null,
@@ -236,7 +238,7 @@ export class Scheduler {
 		if (patch.notify !== undefined) fields.notify = patch.notify;
 		if (patch.deliver !== undefined) fields.deliver = patch.deliver;
 		if (patch.context !== undefined) fields.context = patch.context;
-		if (patch.approvals !== undefined) fields.approvals = patch.approvals;
+		if (patch.mode !== undefined) fields.mode = patch.mode;
 		if (patch.catchUpS !== undefined) fields.catch_up_s = patch.catchUpS;
 		if (patch.timezone !== undefined) fields.timezone = tz;
 		if (patch.schedule !== undefined || patch.timezone !== undefined) {
@@ -426,7 +428,7 @@ export class Scheduler {
 		if (session) {
 			await this.d.sessions.live(session.id);
 			off = this.d.hub.subscribe(session.id, (_sid, e: SessionEvent) => {
-				if (e.type === "tool.finished" && e.isError && e.resultText.includes(DENIED_UNATTENDED)) this.blocked.set(runId, (this.blocked.get(runId) ?? 0) + 1);
+				if (e.type === "tool.finished" && e.isError && e.resultText.includes(NOT_APPROVED)) this.blocked.set(runId, (this.blocked.get(runId) ?? 0) + 1);
 			});
 		}
 		try {
@@ -434,7 +436,7 @@ export class Scheduler {
 			if (rec.type === "input" && rec.status === "done" && session) {
 				const text = await this.d.engine.answerText(session.conversation_id, rec.answer as number);
 				const denied = this.blocked.get(runId) ?? 0;
-				this.finish(runId, "ok", text, denied ? `${denied} action(s) needed approval and were not run` : "");
+				this.finish(runId, "ok", text, denied ? `${denied} action(s) were not approved and did not run` : "");
 			} else if (rec.status === "unanswered") {
 				this.finish(runId, rec.reason === "aborted" ? "interrupted" : "error", "", typeof rec.detail === "string" ? rec.detail : rec.reason);
 			} else {
@@ -469,7 +471,7 @@ export class Scheduler {
 		}
 		if (this.shouldNotify(job, run)) {
 			const failed = run.status !== "ok";
-			const title = failed ? `${job.name} ${run.status === "interrupted" ? "was interrupted" : "failed"}` : run.error ? `${job.name}: needs approval` : job.name;
+			const title = failed ? `${job.name} ${run.status === "interrupted" ? "was interrupted" : "failed"}` : run.error ? `${job.name}: some steps were not approved` : job.name;
 			const message = failed ? run.error || "The run did not finish." : `${run.summary}${run.error ? `\n\n(${run.error})` : ""}`;
 			try {
 				await this.d.notifier.send({ title, message, priority: failed ? 1 : 0, sessionId: job.session_id ?? undefined, bot: job.bot });
@@ -506,10 +508,10 @@ export class Scheduler {
 		return typeof next === "number" ? next * 1000 : undefined;
 	}
 
-	/** How a job session answers approvals with nobody there. */
-	approvalsFor(sessionId: string): UnattendedApprovals | undefined {
+	/** A job session's own approval mode, when its task has one (otherwise its bot's mode applies). */
+	modeFor(sessionId: string): ApprovalMode | undefined {
 		const row = this.d.sessions.get(sessionId);
 		if (row?.kind !== "job" || !row.job_id) return undefined;
-		return this.get(row.job_id)?.approvals ?? "deny";
+		return this.get(row.job_id)?.mode ?? undefined;
 	}
 }

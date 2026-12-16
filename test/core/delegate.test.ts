@@ -180,17 +180,23 @@ test("an approval inside a delegated task is asked in the root chat", async () =
 	}
 });
 
-test("privileges do not escalate through delegation: an untrusted bot's task run by a trusted bot still asks", async () => {
+test("delegation never loosens: work runs in the strictest mode of its chat and every bot it passed through", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
-	const core = await testCore(dir, { models });
-	core.config.defaults.approvals = "smart";
+	const core = await testCore(dir, {
+		models,
+		config: testConfig(dir, [
+			{ name: "main", default: true, instructions: "main", approvals: { mode: "ask" } },
+			{ name: "ops", instructions: "ops", approvals: { mode: "yolo" } },
+		]),
+	});
 	try {
-		const s = await core.sessions.create("main"); // untrusted
+		// An Ask bot hands a change to a YOLO bot: it still asks, in the chat the owner started.
+		const s = await core.sessions.create("main");
 		const c = collect(core.hub, s.id);
 		faux.setResponses([
 			fauxAssistantMessage([fauxToolCall("delegate", { bot: "ops", task: "install cowsay" })], { stopReason: "toolUse" }),
-			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo apt-get install -y cowsay" })], { stopReason: "toolUse" }), // ops (trusted)
+			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo apt-get install -y cowsay" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Not allowed.")]),
 			fauxAssistantMessage([fauxText("Ops could not install it.")]),
 		]);
@@ -201,10 +207,26 @@ test("privileges do not escalate through delegation: an untrusted bot's task run
 		assert.equal(asked.request.bot, "ops");
 		core.approvals.answer(asked.request.requestId, "deny");
 		await c.until((e) => e.type === "run.finished", 10000);
-		// The same command started directly in an ops chat runs without asking (ops is trusted).
+
+		// A chat set to YOLO hands work to an Ask bot: the Ask bot still asks.
+		const y = await core.sessions.create("ops");
+		core.sessions.setMode(y.id, "yolo");
+		const cy = collect(core.hub, y.id);
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("delegate", { bot: "main", task: "make a folder" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir -p reports" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxText("Skipped.")]),
+			fauxAssistantMessage([fauxText("Main did not make it.")]),
+		]);
+		await core.sessions.submit(y.id, "have main make a reports folder");
+		const again = await cy.until((e) => e.type === "approval.requested", 10000);
+		if (again.type === "approval.requested") core.approvals.answer(again.request.requestId, "deny");
+		await cy.until((e) => e.type === "run.finished", 10000);
+
+		// The YOLO bot's own chat runs the same kind of change without asking.
 		const o = await core.sessions.create("ops");
 		const co = collect(core.hub, o.id);
-		faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "echo sudo-ok" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("ok")])]);
+		faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir -p reports" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("ok")])]);
 		await core.sessions.submit(o.id, "go");
 		await co.until((e) => e.type === "run.finished", 10000);
 		assert.equal(co.events.some((e) => e.type === "approval.requested"), false);
