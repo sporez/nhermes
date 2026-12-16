@@ -48,7 +48,7 @@ async function loginsScreen() {
 		if (mine !== gen) return;
 		const forbidden = /\b(allow|let|switch|refus)/i.test(e.message) && !/Network/.test(e.message);
 		fill(root, h("div", { class: "notice warn" }, e.message,
-			machine && forbidden ? h("div", { class: "small" }, "The switch \"Let other machines sign this machine in to model providers\" is in that machine's Network tab.") : null));
+			machine && forbidden ? h("div", { class: "small" }, "The switch \"Let my other machines manage this one\" is in that machine's Network tab.") : null));
 		return;
 	}
 	if (mine !== gen) return;

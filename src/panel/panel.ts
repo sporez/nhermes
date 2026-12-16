@@ -9,7 +9,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join } from "node:path";
 import { configView } from "../admin.ts";
 import type { Core } from "../app.ts";
-import { type BotConfig, ConfigError } from "../config.ts";
+import { APPROVAL_MODES, type ApprovalMode, type BotConfig, ConfigError } from "../config.ts";
 import type { Bot } from "../core/bots.ts";
 import { clientAddresses, gatewayToken } from "../core/connect.ts";
 import { describeSpec } from "../core/schedule.ts";
@@ -450,7 +450,7 @@ export class Panel {
 				const last = c.scheduler.lastRun(j.id);
 				return {
 					id: j.id, name: j.name, bot: j.bot, schedule: describeSpec(specOf(j)), timezone: j.timezone, context: j.context, deliver: j.deliver, notify: j.notify,
-					enabled: j.enabled === 1, nextRunAt: j.next_run_at, running: c.scheduler.isRunning(j.id), lastStatus: last?.status ?? null, lastError: last?.error || null, lastRunAt: last?.started_at ?? null,
+					mode: j.mode, enabled: j.enabled === 1, nextRunAt: j.next_run_at, running: c.scheduler.isRunning(j.id), lastStatus: last?.status ?? null, lastError: last?.error || null, lastRunAt: last?.started_at ?? null,
 				};
 			}),
 		}));
@@ -477,6 +477,14 @@ export class Panel {
 			else if (q.params.action === "resume") c.scheduler.setEnabled(id, true);
 			else throw new HttpError(404, "Not Found");
 			return { ok: true };
+		});
+		// A task's own mode (docs/SECURITY.md "Scheduled tasks"); null runs it in its bot's mode.
+		r.on("PATCH", "/panel/api/jobs/:id", (q) => {
+			const mode = obj(q.body).mode;
+			if (mode !== null && !APPROVAL_MODES.includes(mode as ApprovalMode)) throw new HttpError(400, "mode must be ask, smart, yolo or null (the bot's mode)");
+			const job = c.scheduler.get(q.params.id!);
+			if (!job) throw new HttpError(404, "That scheduled task is gone.");
+			return { mode: c.scheduler.update(job.id, { mode: mode as ApprovalMode | null }).mode };
 		});
 		r.on("DELETE", "/panel/api/jobs/:id", (q) => ({ deleted: c.scheduler.delete(q.params.id!) }));
 		return r;

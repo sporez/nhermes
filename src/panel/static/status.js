@@ -1,5 +1,5 @@
 // The Status tab. Registers itself with the shell in core.js.
-import { ago, api, ask, badge, h, loadState, pollWhile, registerTab, run, select, state, ui, when } from "./core.js";
+import { MODE_LABELS, ago, api, ask, badge, h, loadState, pollWhile, registerTab, run, select, state, toast, ui, when } from "./core.js";
 
 const show = registerTab("status", statusScreen);
 
@@ -52,9 +52,21 @@ async function statusScreen() {
 			a.choices.includes("chat") && h("button", { on: { click: answer(a, "chat") } }, a.chatLabel || "Allow for this chat"),
 			h("button", { class: "danger", on: { click: answer(a, "deny") } }, "Deny"))));
 
+	// A task runs in its bot's mode unless the owner picks one for it here.
+	const jobMode = (j) => {
+		const s = select(["", "ask", "smart", "yolo"], j.mode ?? "", { "": "Its bot's mode", ...MODE_LABELS });
+		s.addEventListener("change", () => run(async () => {
+			try { await api("PATCH", `/jobs/${j.id}`, { mode: s.value || null }); toast("Saved"); }
+			catch (e) { s.value = j.mode ?? ""; throw e; }
+			j.mode = s.value || null;
+		}));
+		return s;
+	};
+
 	const jobRow = (j) => h("tr", {},
 		h("td", {}, h("div", {}, j.name), h("div", { class: "muted small" }, `${j.bot} - ${j.schedule} (${j.timezone})`),
-			h("div", { class: "muted small" }, [j.context === "continue" ? "same thread every run" : "fresh thread each run", j.deliver === "chat" ? "posts result to chat" : "result stays in its session", JOB_NOTIFY[j.notify] ?? `notify: ${j.notify}`].join(" - "))),
+			h("div", { class: "muted small" }, [j.context === "continue" ? "same thread every run" : "fresh thread each run", j.deliver === "chat" ? "posts result to chat" : "result stays in its session", JOB_NOTIFY[j.notify] ?? `notify: ${j.notify}`].join(" - ")),
+			h("label", { class: "row small muted" }, "Approval mode: ", jobMode(j))),
 		h("td", {}, j.running ? badge("running", "ok") : j.enabled ? badge("scheduled") : badge("paused", "warn")),
 		h("td", { class: "hide-s" }, j.enabled ? ago(j.nextRunAt) : ""),
 		h("td", {}, j.lastRunAt ? `${j.lastStatus ?? ""} ${ago(j.lastRunAt)}` : "never", j.lastError && h("div", { class: "err small" }, j.lastError)),

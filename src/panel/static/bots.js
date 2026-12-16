@@ -84,7 +84,7 @@ async function botsScreen(refresh = true) {
 function readOnlyBot(b, member) {
 	const why = !member || !member.reachable
 		? `${b.node} is offline; its bots can be edited here again when it is back.`
-		: `${b.node} doesn't let other machines manage it. Turn on "Let other machines manage this machine" in ${b.node}'s panel (Network) to manage its bots from here.`;
+		: `${b.node} doesn't let other machines manage it. Turn on "Let my other machines manage this one" in ${b.node}'s panel (Network) to manage its bots from here.`;
 	return h("div", { class: "card" },
 		h("div", { class: "row" }, h("h3", {}, b.displayName || b.name), h("span", { class: "muted small" }, b.name), !b.reachable && badge("offline", "bad"), badge(b.model)),
 		b.description && h("p", { class: "muted" }, b.description),
@@ -251,7 +251,7 @@ function promptCard(bot, ctx) {
 		const p = await api("GET", `${ctx.base}/bots/${encodeURIComponent(bot.name)}/prompt`);
 		const block = (title, text, hint) => h("div", { class: "field" }, h("span", {}, title), h("pre", { class: "mono pre-wrap prompt" }, text), hint && h("div", { class: "hint" }, hint));
 		// The built-in ground rules come with nHermes and update with it; the owner adds rules after them, on
-		// this machine or (with its "Let other machines manage this machine" switch on) on a member.
+		// this machine or (with its "Let my other machines manage this one" switch on) on a member.
 		const where = ctx.node ? ctx.node : "this machine";
 		const settingsPath = ctx.node ? `/remote/${encodeURIComponent(ctx.node)}/settings` : "/gateway";
 		const added = h("textarea", { class: "mono", rows: 6, placeholder: "Rules of your own, one per line", value: p.addedRules ?? "" });
@@ -265,7 +265,7 @@ function promptCard(bot, ctx) {
 		});
 		const rulesPart = [
 			block("3. Ground rules (built-in)", p.builtInGroundRules, `Come with nHermes and update with it on ${where}; they can't be edited.`),
-			field("Your added rules", added, `Told to every bot on ${where}, after the built-in rules (addedRules in its config.yaml).${ctx.node ? ` Saving needs "Let other machines manage this machine" on in ${ctx.node}'s panel (Network).` : ""}`),
+			field("Your added rules", added, `Told to every bot on ${where}, after the built-in rules (addedRules in its config.yaml).${ctx.node ? ` Saving needs "Let my other machines manage this one" on in ${ctx.node}'s panel (Network).` : ""}`),
 			h("div", { class: "row" }, h("button", { class: "primary", on: { click: saveAdded } }, "Save added rules")),
 		];
 		body.replaceChildren(

@@ -256,6 +256,14 @@ test("sessions, memory and approvals from the panel", async () => {
 			(({ schedule, timezone, context, deliver, notify, enabled }) => ({ schedule, timezone, context, deliver, notify, enabled }))((await jobsNow())[0]!),
 			{ schedule: "every 1h", timezone: "UTC", context: "continue", deliver: "chat", notify: "on_change", enabled: true },
 		);
+		// A task's own mode: set, cleared back to its bot's, and a bad value refused.
+		assert.equal((await jobsNow())[0]!.mode, null);
+		assert.deepEqual((await panel("PATCH", `/jobs/${job.id}`, { mode: "ask" })).json, { mode: "ask" });
+		assert.equal((await jobsNow())[0]!.mode, "ask");
+		assert.equal(core.scheduler.get(job.id)!.mode, "ask");
+		assert.deepEqual((await panel("PATCH", `/jobs/${job.id}`, { mode: null })).json, { mode: null });
+		assert.equal((await panel("PATCH", `/jobs/${job.id}`, { mode: "sometimes" })).status, 400);
+		assert.equal((await panel("PATCH", "/jobs/nope", { mode: "ask" })).status, 404);
 		assert.equal((await panel("POST", `/jobs/${job.id}/pause`)).status, 200);
 		assert.equal((await jobsNow())[0]!.enabled, false);
 		assert.deepEqual((await panel("DELETE", `/jobs/${job.id}`)).json, { deleted: true });

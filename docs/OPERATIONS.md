@@ -280,6 +280,8 @@ Reading never asks. The always-ask list (wiping or checking disks, rebooting, SS
 firewalls) and changes to nHermes ask in every mode; the gateway's own files are refused. Older names still
 load: `manual` is ask and `off` is yolo, and the gateway rewrites them in config.yaml at startup, along with
 removing the per-bot `approvals.ask`, `deny` and `allow` lists, which are no longer used.
+A chat can have its own mode (set in the app), and so can a scheduled job (the panel's Status tab, each job's
+Approval mode, or `jobs.update` in the client API). Only you set either; a bot's own schedule tools cannot.
 
 In smart mode, with `OPENROUTER_API_KEY` set (Keys tab), every change goes to Jev before a card: a confident
 allow (default 80%) runs without a card; otherwise the card shows Jev's odds (Jev gives no reason). Without
