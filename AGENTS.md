@@ -86,7 +86,7 @@ changes to these areas as security-relevant:
   in a client. A client can only answer a request the server raised.
 - The model is in `docs/SECURITY.md`: three modes (Ask, Smart, YOLO), set per bot and overridable per chat
   and per scheduled task by the owner only. Reading never asks. The always-ask list (disks, reboots, SSH
-  access, firewalls, changes to nHermes) asks the owner in every mode, never Jev; the gateway's own config,
+  access, firewalls, changes to nHermes, the owner's Mac app data outside MacBridge) asks the owner in every mode, never Jev; the gateway's own config,
   secrets and databases are refused in every mode.
 - Delegation never loosens. Work runs in the strictest mode of the chat it started in and every bot it
   passed through, and that mode travels to other machines. A denied action must not succeed by routing it

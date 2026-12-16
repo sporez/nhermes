@@ -277,7 +277,8 @@ rate limit is not a sign-in failure.
 Bots run in one of three approval modes (`approvals.mode` per bot, `defaults.approvals` for the gateway;
 `docs/SECURITY.md`): **ask** (every change asks), **smart** (Jev answers first) and **yolo** (changes run).
 Reading never asks. The always-ask list (wiping or checking disks, rebooting, SSH access and passwords,
-firewalls) and changes to nHermes ask in every mode; the gateway's own files are refused. Older names still
+firewalls, and on a Mac scripting other apps or reaching the Calendar, Reminders or Contacts outside MacBridge)
+and changes to nHermes ask in every mode; the gateway's own files are refused. Older names still
 load: `manual` is ask and `off` is yolo, and the gateway rewrites them in config.yaml at startup, along with
 removing the per-bot `approvals.ask`, `deny` and `allow` lists, which are no longer used.
 A chat can have its own mode (set in the app), and so can a scheduled job (the panel's Status tab, each job's

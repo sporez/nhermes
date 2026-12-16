@@ -52,6 +52,9 @@ These come straight to you in every mode, YOLO included. Jev never answers them:
 - changing passwords, sudo rules or SSH access (`authorized_keys`)
 - turning off or flushing a firewall
 - changing nHermes itself: bots, skills, settings or its software
+- on a Mac, scripting another app (`osascript`, Shortcuts, Automator), or reaching your Calendar, Reminders
+  or Contacts any way but the MacBridge tools (their databases, or a script using EventKit). MacBridge's own
+  tools ask as usual
 
 These match **the command being run**, not words that appear in it. `grep reboot /var/log/syslog` reads
 a log; it does not ask. Restarting a service (`ha core restart`, `systemctl restart nginx`) is ordinary

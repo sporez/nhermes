@@ -52,6 +52,7 @@ export function classifyCall(name: string, args: Record<string, unknown>, opts: 
 	const path = typeof local === "string" ? local : undefined;
 	if (path !== undefined && opts.gatewayFiles?.test(path)) return { kind: "blocked", keys: [], reasons: ["the gateway's own config, secrets or databases"] };
 	if (isConfigCall(name, args)) return { kind: "owner", keys: [], reasons: [`change nHermes's configuration (${name})`] };
+	if (path !== undefined && APPLE_DATA.test(path)) return { kind: "owner", keys: [], reasons: [APPLE_DATA_REASON] };
 	if ((name === "write" || name === "edit" || (name === "space_copy" && args.direction === "from_space")) && path !== undefined && CREDENTIAL_PATH.test(path)) return { kind: "owner", keys: [], reasons: ["change credentials or access"] };
 	if (READ_TOOLS.has(name) || name === "gateway_software") return { kind: "read", keys: [], reasons: [] };
 	if (name === "http_request" && /^(GET|HEAD|OPTIONS)?$/i.test(String(args.method ?? ""))) return { kind: "read", keys: [], reasons: [] };
@@ -63,6 +64,7 @@ export function classifyShell(line: string, opts: ClassifyOptions = {}): CallCla
 	if (opts.gatewayFiles?.test(line)) return { kind: "blocked", keys: [], reasons: ["the gateway's own config, secrets or databases"] };
 	const owner: string[] = [];
 	const keys: string[] = [];
+	if (APPLE_DATA.test(line)) owner.push(APPLE_DATA_REASON);
 	if (/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/.test(line)) owner.push("fork bomb");
 	walk(line, 0, owner, keys);
 	if (owner.length > 0) return { kind: "owner", keys: [], reasons: [...new Set(owner)] };
@@ -281,6 +283,17 @@ const KEYWORDS_END = new Set(["done", "fi", "esac", "}", "then", "do", "else", "
 const NULL_TARGETS = new Set(["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"]);
 const CREDENTIAL_PATH = /(^|\/)authorized_keys\b|\/etc\/shadow\b|\/etc\/sudoers\b|\/etc\/gshadow\b/;
 
+/**
+ * The owner's Calendar, Reminders and Contacts on a Mac: their stores, and the frameworks a script reads them
+ * through. Bots reach that data through the MacBridge tools, which ask as their own tools do; reaching it any
+ * other way (a script, a database query, a file tool) is the owner's to answer. Matched anywhere in a call, as
+ * the gateway's files are, so an inline script or heredoc that names them counts.
+ */
+const APPLE_DATA = /Library\/(Calendars|Reminders|Application\\? Support\/AddressBook)\b|Library\/Group\\? Containers\/group\.com\.apple\.(reminders|calendar)|Library\/Containers\/com\.apple\.(iCal|reminders|AddressBook|CalendarAgent)|Calendar\.sqlitedb|\.abcddb\b|\bimport\s+(EventKit|Contacts)\b|\b(EKEventStore|CNContactStore)\b/;
+const APPLE_DATA_REASON = "reach the Calendar, Reminders or Contacts outside MacBridge";
+/** Commands that script other apps on a Mac (and so their data): always the owner's to answer. */
+const APP_SCRIPTING = new Set(["osascript", "shortcuts", "automator"]);
+
 function walk(line: string, depth: number, owner: string[], keys: string[]): void {
 	if (depth > 4) {
 		keys.push("shell");
@@ -324,6 +337,10 @@ function judge(c: Command, depth: number, owner: string[], keys: string[]): void
 	const deadly = deadlyReason(words);
 	if (deadly) {
 		owner.push(deadly);
+		return;
+	}
+	if (APP_SCRIPTING.has(base(words[0]!))) {
+		owner.push("script another app (osascript, Shortcuts, Automator)");
 		return;
 	}
 	if (!sudo && c.heredoc !== undefined && isInterpreter(words)) {

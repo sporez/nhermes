@@ -117,7 +117,8 @@ Every tool call passes the `guard` extension's `beforeTool` hook, which runs **b
 records the call's intent:
 
 1. `src/core/classify.ts` says what the call does: it reads, it changes something, it is on the
-   always-ask list (deadly commands such as wiping a disk or rebooting a machine, and changes to nHermes),
+   always-ask list (deadly commands such as wiping a disk or rebooting a machine, changes to nHermes, and
+   on a Mac scripting other apps or reaching the Calendar, Reminders or Contacts outside MacBridge),
    or it touches the gateway's own files. A shell line is split into its commands, and wrappers (`sudo`,
    `ssh host '…'`, `sh -c`) are looked inside; patterns match the command being run, never a word in an
    argument.

@@ -63,6 +63,28 @@ test("deadly commands match the command being run, also through wrappers", () =>
 	}
 });
 
+test("the Calendar, Reminders and Contacts outside MacBridge, and scripting other apps, always reach the owner", () => {
+	for (const line of [
+		"osascript -e 'tell application \"Reminders\" to get name of every list'",
+		"osascript -e 'display notification \"done\"'",
+		"shortcuts run 'Add Reminder'",
+		"automator ~/Desktop/flow.workflow",
+		"sqlite3 ~/Library/Calendars/Calendar.sqlitedb 'select summary from CalendarItem'",
+		"ls ~/Library/Group\\ Containers/group.com.apple.reminders",
+		"cat '/Users/owner/Library/Application Support/AddressBook/AddressBook-v22.abcddb'",
+		"swift -e 'import EventKit; print(EKEventStore())'",
+		"python3 - <<'PY'\nimport sqlite3\nsqlite3.connect('/Users/owner/Library/Calendars/Calendar.sqlitedb')\nPY",
+		"ssh mac.example.com 'osascript -e \"tell app \\\"Contacts\\\" to count people\"'",
+	]) {
+		assert.equal(kind(line), "owner", line);
+	}
+	assert.equal(classifyCall("read", { path: "/Users/owner/Library/Calendars/Calendar.sqlitedb" }).kind, "owner");
+	assert.equal(classifyCall("space_copy", { direction: "to_space", from: "~/Library/Application Support/AddressBook/AddressBook-v22.abcddb", to: "/tmp/x" }).kind, "owner");
+	for (const line of ["grep -i calendar notes.txt", "echo 'check the Reminders app'", "ls ~/Library/Caches", "cal 2026"]) {
+		assert.notEqual(kind(line), "owner", line);
+	}
+});
+
 test("changes to nHermes always reach the owner; the gateway's files are blocked", () => {
 	assert.equal(classifyCall("gateway_bot_update", { bot: "x" }).kind, "owner");
 	const gatewayFiles = /secrets\.env|app\.sqlite/;
