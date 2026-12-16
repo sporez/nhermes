@@ -14,6 +14,7 @@ Keep it small. `ARCHITECTURE.md` ends with "Why not more"; read it before adding
 ## References
 
 - Design and trade-offs: `ARCHITECTURE.md`. Read the relevant section before cross-layer work.
+- Bot permissions in plain terms (the model being built): `docs/SECURITY.md`.
 - Install, service, connecting the app, backup, upgrade: `docs/OPERATIONS.md`.
 - The client API (the contract clients build on): `docs/API.md`; how it came to replace the Hermes layer:
   `docs/CLIENT-API.md`.
