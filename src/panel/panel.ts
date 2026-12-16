@@ -276,7 +276,7 @@ export class Panel {
 		r.on("GET", "/panel/api/remote/:node/bots/:name/prompt", (q) => this.remote(q.params.node!, "GET", `/federation/manage/bots/${encodeURIComponent(q.params.name!)}/prompt`));
 
 		// Network
-		r.on("GET", "/panel/api/network", () => ({ self: c.members.self(), pskPort: c.members.pskPort(), members: c.members.list(), acceptsBotEdits: c.members.acceptsBotEdits(), acceptsLogins: c.members.acceptsLogins() }));
+		r.on("GET", "/panel/api/network", () => ({ self: c.members.self(), pskPort: c.members.pskPort(), members: c.members.list(), managed: c.members.managed() }));
 		r.on("POST", "/panel/api/network/invite", (q) => {
 			const url = obj(q.body).url;
 			return c.members.invite({ url: typeof url === "string" && url ? url : undefined });
@@ -310,7 +310,7 @@ export class Panel {
 		});
 
 		// Keys (secrets.env): names, status and where they are used; values go in, never come back out.
-		r.on("GET", "/panel/api/secrets", async () => ({ secrets: await c.secrets.list(), acceptsFromMembers: c.members.acceptsSecrets(), members: c.members.list().map((m) => ({ name: m.name, reachable: m.reachable })) }));
+		r.on("GET", "/panel/api/secrets", async () => ({ secrets: await c.secrets.list(), acceptsFromMembers: c.members.managed(), members: c.members.list().map((m) => ({ name: m.name, reachable: m.reachable })) }));
 		const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 		r.on("PUT", "/panel/api/secrets/:name", async (q) => {
 			const b = obj(q.body);
@@ -332,15 +332,10 @@ export class Panel {
 		r.on("POST", "/panel/api/secrets/:name/hint", (q) => ({ hint: c.secrets.hint(q.params.name!) }));
 		r.on("POST", "/panel/api/token/new", () => c.secrets.newToken());
 		r.on("PATCH", "/panel/api/network/settings", (q) => {
-			const { acceptSecrets, acceptBotEdits, acceptLogins } = obj(q.body);
-			if (acceptSecrets === undefined && acceptBotEdits === undefined && acceptLogins === undefined) throw new HttpError(400, "acceptSecrets, acceptBotEdits or acceptLogins is required");
-			if (acceptLogins !== undefined && typeof acceptLogins !== "boolean") throw new HttpError(400, "acceptLogins must be true or false");
-			if (acceptSecrets !== undefined && typeof acceptSecrets !== "boolean") throw new HttpError(400, "acceptSecrets must be true or false");
-			if (acceptBotEdits !== undefined && typeof acceptBotEdits !== "boolean") throw new HttpError(400, "acceptBotEdits must be true or false");
-			if (acceptSecrets !== undefined) c.members.setAcceptsSecrets(acceptSecrets);
-			if (acceptBotEdits !== undefined) c.members.setAcceptsBotEdits(acceptBotEdits);
-			if (acceptLogins !== undefined) c.members.setAcceptsLogins(acceptLogins);
-			return { acceptsFromMembers: c.members.acceptsSecrets(), acceptsBotEdits: c.members.acceptsBotEdits(), acceptsLogins: c.members.acceptsLogins() };
+			const { managed } = obj(q.body);
+			if (typeof managed !== "boolean") throw new HttpError(400, "managed must be true or false");
+			c.members.setManaged(managed);
+			return { managed: c.members.managed() };
 		});
 
 		// Provider sign-ins: on this machine, or on a member (forwarded; the member must allow it).

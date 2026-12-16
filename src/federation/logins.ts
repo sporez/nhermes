@@ -29,7 +29,7 @@ export function loginRoutes(core: Core): Router {
 	const r = new Router();
 	const allowed = (q: Req): MemberRow => {
 		if (!q.member) throw new HttpError(401, "Unauthorized");
-		if (!core.members.acceptsLogins()) throw new HttpError(403, `${core.members.self().name} doesn't let other machines sign it in; turn on "Let other machines sign this machine in to model providers" in its Network settings`);
+		if (!core.members.managed()) throw new HttpError(403, `${core.members.self().name} doesn't let other machines sign it in; turn on "Let my other machines manage this one" in its Network settings`);
 		return q.member;
 	};
 	r.on("GET", "/federation/logins", async (q) => (allowed(q), { providers: await core.logins.list() }));

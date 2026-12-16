@@ -373,7 +373,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		reviewLog,
 		describeConfig: (bot, name, args) => describeConfigCall(selfServices, bot, name, args),
 		gatewayFiles: gatewayFilesPattern(config.configDir, config.dataDir, [config.pi.authPath, config.pi.modelsPath]),
-		acceptsBotEdits: () => members.acceptsBotEdits(),
+		managed: () => members.managed(),
 		machine: () => members.self().name,
 		roomOwnerMessages: (id) => rooms?.ownerMessages(id),
 		mcpTool: (name) => mcpTools?.lookup(name),

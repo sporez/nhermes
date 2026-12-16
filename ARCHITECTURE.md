@@ -323,7 +323,8 @@ has one (`federation/notify.ts`), one hop at most.
   member's connection sees only those chats and shareable bots, cannot set a chat's mode, and the work
   cannot use the gateway-wide tools or change settings.
 - **Editing members' bots (`src/federation/manage.ts`, `docs/REMOTE-BOT-EDITS.md`):** when a gateway's
-  owner allows it (panel, Network), the other members' panels list its bots, whoever can use them, with
+  owner allows it ("Let my other machines manage this one", panel, Network; one switch for edits, sign-ins and
+  keys), the other members' panels list its bots, whoever can use them, with
   the same editor as local bots. The panel calls `/federation/manage/*` on the owning gateway with the
   pair secret, which applies the edit through its own `Settings` and skills; host, workspace, keys and
   gateway settings stay editable only on that machine. The client API's bot settings for a `<bot>-<node>`
@@ -332,7 +333,7 @@ has one (`federation/notify.ts`), one hop at most.
   out from that machine. Another machine reaches them by delegating to such a bot, so the work stays
   untrusted there and its approvals come back to the chat that started it; there is no second path.
 - **Signing members in (`src/federation/logins.ts`, `docs/LOGINS.md`):** when a gateway's owner allows it
-  (its own switch), other members' panels, their apps (`logins.*` with `node`) and `nhermes auth --machine`
+  (the same switch), other members' panels, their apps (`logins.*` with `node`) and `nhermes auth --machine`
   call `/federation/logins/*` over the pair secret. The login runs in that gateway's `core/logins.ts`; codes and prompts travel, credentials do not.
 - **Who can use a bot (`audience`):** `network` (the default) shares it with this machine's bots and the
   network's; `bots` keeps it to this machine's bots (it is left out of the roster members see); `me` also

@@ -44,7 +44,7 @@ approval modes (`manual` is `ask`, `off` is `yolo`; both old names are still acc
 `session` and `always` answers with `chat` (both still accepted, as `chat`), replaced an approval's
 `patternKey` with `keys` and `chatLabel`, and removed `bots.rules`, `bots.addRule` and `bots.removeRule`. A
 chat's and a task's own `mode` replaced the in-memory `yolo` switch and a task's `approvals`; both older fields
-are still sent and accepted. A bot's `private` became `audience` (`private` is still sent and accepted). A
+are still sent and accepted. Three network switches became one, `managed`. A bot's `private` became `audience` (`private` is still sent and accepted). A
 bot's `trusted` is gone: the `gateway` tool group ("Manage nHermes") gives the
 gateway-wide tools, and an older client's `trusted` in an edit is ignored.
 
@@ -198,7 +198,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `memory.update` | `PATCH /memory/:id` | | `owner`, and any of `body`, `title`, `pinned`. `{memory}` |
 | `memory.delete` | `DELETE /memory/:id` | | `owner`. `{deleted: true, id}` |
 | `network.get` | `GET /network` | | `{Network}`: this gateway, its members and the three switches. See Network |
-| `network.update` | `PATCH /network` | | Any of `acceptKeys`, `acceptBotEdits`, `acceptLogins`. `{Network}` |
+| `network.update` | `PATCH /network` | | `managed` (older apps' `acceptKeys`, `acceptBotEdits` or `acceptLogins` set it too). `{Network}` |
 | `network.invite` | `POST /network/invite` | | `url?`. `{code, expiresAt}`: a single-use join code, good for ten minutes |
 | `network.preview` | `POST /network/preview` | | `code`. `{preview: {name, url, machines}}`: where a join code leads |
 | `network.join` | `POST /network/join` | | `code`. `{Network}` |
@@ -826,7 +826,7 @@ comes out: only whether it is set, where from, and its last characters.
   sets the value here and then on those members; `keys.send` sends the value this gateway already has
   (`not_found` when it is not set, `invalid_params` for no machine named or for the gateway's own token,
   which each machine keeps for itself). Each member answers for itself in `members`, in the order asked:
-  `ok: false` with `error` when it does not accept keys from other machines (its `acceptKeys` switch, see
+  `ok: false` with `error` when it does not accept keys from other machines (its `managed` switch, see
   Network), cannot be reached, refuses the change, or is `not a member`. A failure there does not undo the
   change here.
 - With feature `keys.send`, `keys.set`'s `node` sets the value on that member only, over the same link:
@@ -873,7 +873,7 @@ With feature `network`, the owner manages the network of machines this gateway i
  "members": [{"id": "9b2e…", "name": "nas", "url": "http://192.0.2.11:9119", "federationPort": 10119,
    "joinedAt": 1761139200000, "lastSeenAt": 1761139260000, "reachable": true, "encrypted": true,
    "lastError": null}],
- "acceptKeys": false, "acceptBotEdits": false, "acceptLogins": false}
+ "managed": false, "acceptKeys": false, "acceptBotEdits": false, "acceptLogins": false}
 ```
 
 - `self.url` is the address other machines are told to use. `federationPort` is the encrypted port members
@@ -883,12 +883,13 @@ With feature `network`, the owner manages the network of machines this gateway i
   `network.refresh` asks every member now, which can take a few seconds per unreachable one.
   `encrypted: false` is a member joined by an old version: it cannot be reached until it is removed and joined
   again. Members' versions are not known.
-- **The switches** are off until the owner turns them on, and are about this gateway only: what *other*
-  machines may do *here*. `acceptKeys`: set keys in its secrets.env. `acceptBotEdits`: create, edit and
-  remove its bots (also ones not shared with the network), switch skills, read their system prompts, add, edit, remove and test
-  its MCP servers, change its gateway settings, and let its bots change their own settings in the owner's chats
-  from another machine's app. Hosts, workspaces, SOUL files, key names and its address and port stay local.
-  `acceptLogins`: start and answer sign-ins to model providers here (no token leaves this machine).
+- **`managed`** ("Let my other machines manage this one") is off until the owner turns it on, and is about this
+  gateway only: what *other* machines may do *here*. Create, edit and remove its bots (also ones not shared with
+  the network), switch skills, read their system prompts, add, edit, remove and test its MCP servers, change its
+  gateway settings, start and answer sign-ins to model providers here (no token leaves this machine), set keys
+  in its secrets.env, and, in work another machine started here, ask the owner to change its settings (each
+  change is a card). Hosts, workspaces, SOUL files, key names and its address and port stay local. It replaced
+  three switches; `acceptKeys`, `acceptBotEdits` and `acceptLogins` are all `managed`, for older apps.
 - **Joining.** `network.invite` on one machine makes a code (`url`: the address the new machine should use for
   this one, when `self.url` is not it). On the new machine, `network.preview` says whose network it is
   (`machines` in it), and `network.join` joins; every member is told. The code is a secret until it is used or
@@ -915,7 +916,7 @@ links, prompts and answers cross the API.
 
 **Machines.** Every `logins.*` operation takes `node?`, a network member's name; without it, or with this
 gateway's own name, it is about this gateway. A member refuses (`not_allowed`, with a message to show) until
-its "Let other machines sign this machine in to model providers" switch is on; `member_offline` when it
+its "Let my other machines manage this one" switch is on; `member_offline` when it
 cannot be reached; `not_found` for a name that is not in the network. A sign-in lives on its machine: pass the
 same `node` to `logins.get`, `logins.answer` and `logins.cancel`.
 

@@ -391,34 +391,18 @@ export class Members {
 		this.changed();
 	}
 
-	/** Whether this gateway lets other members set keys in its secrets.env (off until the owner turns it on). */
-	acceptsSecrets(): boolean {
-		return this.flag("federation.acceptSecrets");
+	/**
+	 * "Let my other machines manage this one" (off until the owner turns it on): other members may edit its bots,
+	 * MCP servers and gateway settings, sign it in to model providers, set keys in its secrets.env, and their work
+	 * may ask the owner to change its settings. One switch in place of three (docs/SECURITY.md).
+	 */
+	managed(): boolean {
+		return this.flag("federation.managed");
 	}
 
-	setAcceptsSecrets(on: boolean): void {
-		this.setFlag("federation.acceptSecrets", on);
-		log.info("keys from members", { accepted: on });
-	}
-
-	/** Whether other members may edit this gateway's bots from their panels (off until the owner turns it on). */
-	acceptsBotEdits(): boolean {
-		return this.flag("federation.acceptBotEdits");
-	}
-
-	setAcceptsBotEdits(on: boolean): void {
-		this.setFlag("federation.acceptBotEdits", on);
-		log.info("bot edits from members", { accepted: on });
-	}
-
-	/** Whether other members may start and answer provider sign-ins on this gateway (off until the owner turns it on). */
-	acceptsLogins(): boolean {
-		return this.flag("federation.acceptLogins");
-	}
-
-	setAcceptsLogins(on: boolean): void {
-		this.setFlag("federation.acceptLogins", on);
-		log.info("sign-ins from members", { accepted: on });
+	setManaged(on: boolean): void {
+		this.setFlag("federation.managed", on);
+		log.info("management by other machines", { allowed: on });
 	}
 
 	private flag(key: string): boolean {

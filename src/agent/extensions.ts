@@ -40,8 +40,8 @@ export type AgentDeps = {
 	gatewayFiles?: RegExp;
 	/** The change a config tool call would make, shown on its approval card (diffs). */
 	describeConfig?: (bot: Bot, name: string, args: Record<string, unknown>) => string | undefined;
-	/** Whether other machines may manage this machine: its bots, MCP servers and gateway settings (federation.acceptBotEdits). */
-	acceptsBotEdits?: () => boolean;
+	/** Whether the owner lets other machines manage this one ("federation.managed"). */
+	managed?: () => boolean;
 	/** The owner's own messages in a group chat, for a member's room session (src/core/rooms.ts). */
 	roomOwnerMessages?: (sessionId: string) => string[] | undefined;
 	/** This machine's name in the network (for the reviewer). */
@@ -205,17 +205,14 @@ export function guardExtension(deps: AgentDeps): Extension {
 					// The owner's own chat relayed from their client on a member (memberSource in src/federation/members.ts).
 					const relayed = fromMember && source.endsWith(":owner");
 					const args = call.arguments as Record<string, unknown>;
-					// The gateway-wide tools act on this machine as a whole: work another machine started cannot use them.
-					if (managesGateway(call.name, args, bot.name) && fromMember) return { block: `${call.name} is not available to work another machine started` };
 					// Opening a space starts software on this host: work another machine's bot started cannot. The
 					// owner's own chat relayed from a member can, since the app talks to one gateway at a time.
 					if (call.name === "space_open" && fromMember && !relayed) return { block: "space_open is not available to work another machine started" };
-					// Configuration never changes in work another machine started. The owner's chat relayed from a member
-					// is asked like a local one when this machine lets other machines edit its bots; the card reaches the
-					// owner through the member.
+					// Changing this machine's settings, or using the gateway-wide tools, from work another machine started
+					// needs the owner's "let my other machines manage this one"; even then each change asks the owner.
 					const config = isConfigCall(call.name, args);
-					if (config && fromMember && !(relayed && deps.acceptsBotEdits?.() === true)) {
-						return { block: `${call.name} changes the configuration, which needs the owner present: this work came from another machine` };
+					if ((config || managesGateway(call.name, args, bot.name)) && fromMember && deps.managed?.() !== true) {
+						return { block: `${call.name} is not available to work another machine started: this machine does not let other machines manage it` };
 					}
 					const reviewer = deps.reviewer?.active() ? deps.reviewer : undefined;
 					const decision = decide(

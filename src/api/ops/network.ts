@@ -7,18 +7,14 @@ import type { Op, OpContext } from "../ops.ts";
 import type { Params } from "../params.ts";
 import { networkJson } from "../shapes/network.ts";
 
-const SWITCHES = ["acceptKeys", "acceptBotEdits", "acceptLogins"] as const;
+/** `managed`, or one of the three switches it replaced, which older apps send: each sets the one switch. */
+const SWITCHES = ["managed", "acceptKeys", "acceptBotEdits", "acceptLogins"] as const;
 
 function update(p: Params, cx: OpContext) {
-	const m = cx.core.members;
-	const set = { acceptKeys: (on: boolean) => m.setAcceptsSecrets(on), acceptBotEdits: (on: boolean) => m.setAcceptsBotEdits(on), acceptLogins: (on: boolean) => m.setAcceptsLogins(on) };
-	// Every value is read before any is set, so a bad one changes nothing.
-	const given = SWITCHES.flatMap((k) => {
-		const on = p.optBool(k);
-		return on === undefined ? [] : [{ k, on }];
-	});
-	if (given.length === 0) throw new ApiError("invalid_params", `Give ${SWITCHES.join(", ")} or several of them.`);
-	for (const { k, on } of given) set[k](on);
+	const given = SWITCHES.map((k) => p.optBool(k)).filter((on) => on !== undefined);
+	if (given.length === 0) throw new ApiError("invalid_params", "Give managed: true or false.");
+	if (new Set(given).size > 1) throw new ApiError("invalid_params", "These switches are one now (managed): give one value.");
+	cx.core.members.setManaged(given[0]!);
 	return networkJson(cx.core);
 }
 

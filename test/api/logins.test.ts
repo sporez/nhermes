@@ -179,7 +179,7 @@ test("a member's machine is signed in from the app once it allows it; a member n
 	try {
 		await assert.rejects(a.api("GET /logins", { node }), (e: { code: string; message: string }) => e.code === "not_allowed" && /^beta doesn't let other machines sign it in/.test(e.message));
 		assert.equal(await code(a.api("POST /logins", { node, provider: "dev" })), "not_allowed");
-		b.core.members.setAcceptsLogins(true);
+		b.core.members.setManaged(true);
 
 		const providers = (await a.api<Obj>("GET /logins", { node })).providers as Obj[];
 		assert.ok(providers.some((p) => p.id === "dev"));

@@ -71,7 +71,7 @@ export function federationRoutes(core: Core): Router {
 	r.on("POST", "/federation/secrets", async (q) => {
 		const from = member(q);
 		const b = obj(q.body);
-		if (!m.acceptsSecrets()) throw new HttpError(403, `${m.self().name} does not accept keys from other machines; turn on accepting keys from other machines in its Network settings`);
+		if (!m.managed()) throw new HttpError(403, `${m.self().name} does not accept keys from other machines; turn on "Let my other machines manage this one" in its Network settings`);
 		const name = String(b.name ?? "");
 		if (name === core.config.tokenEnv) throw new HttpError(400, "each machine keeps its own gateway token");
 		try {

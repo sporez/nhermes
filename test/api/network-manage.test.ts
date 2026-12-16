@@ -27,7 +27,7 @@ test("invite, preview and join through the app, then refresh, rotate a key, remo
 	try {
 		assert.ok((await a.api<Obj>("GET /")).features.includes("network"));
 		const lone = await net(a.api("GET /network"));
-		assert.deepEqual(lone, { self: a.core.members.self(), federationPort: a.server.pskPort, members: [], acceptKeys: false, acceptBotEdits: false, acceptLogins: false });
+		assert.deepEqual(lone, { self: a.core.members.self(), federationPort: a.server.pskPort, members: [], managed: false, acceptKeys: false, acceptBotEdits: false, acceptLogins: false });
 		assert.ok(lone.federationPort! > 0);
 
 		const before = Date.now();
@@ -92,19 +92,21 @@ test("invite, preview and join through the app, then refresh, rotate a key, remo
 	}
 });
 
-test("the three switches, set over either transport, and refused when wrong", async () => {
+test("the one switch, set over either transport or by an older app's name for it, and refused when wrong", async () => {
 	const n = await gateways(["alpha"]);
 	const g = n.list[0]!;
 	const app = await ApiSocketClient.connect(g.port);
 	try {
-		const on = await g.api<Obj>("PATCH /network", { acceptKeys: true, acceptLogins: true });
-		assert.deepEqual([on.acceptKeys, on.acceptBotEdits, on.acceptLogins], [true, false, true]);
-		assert.deepEqual([g.core.members.acceptsSecrets(), g.core.members.acceptsBotEdits(), g.core.members.acceptsLogins()], [true, false, true]);
-		const edits = await app.call<Obj>("network.update", { acceptBotEdits: true, acceptKeys: false });
-		assert.deepEqual([edits.acceptKeys, edits.acceptBotEdits, edits.acceptLogins], [false, true, true]);
+		const on = await g.api<Obj>("PATCH /network", { managed: true });
+		assert.deepEqual([on.managed, on.acceptKeys, on.acceptBotEdits, on.acceptLogins], [true, true, true, true], "one switch, reported under the older names too");
+		assert.equal(g.core.members.managed(), true);
+		// An older app sets one of the three switches it knows: that sets the one switch.
+		const off = await app.call<Obj>("network.update", { acceptBotEdits: false });
+		assert.equal(off.managed, false);
 		assert.equal(await code(g.api("PATCH /network", {})), "invalid_params");
-		assert.equal(await code(g.api("PATCH /network", { acceptKeys: true, acceptLogins: "yes" })), "invalid_params");
-		assert.equal(g.core.members.acceptsSecrets(), false, "a bad value changes nothing");
+		assert.equal(await code(g.api("PATCH /network", { acceptKeys: true, acceptLogins: false })), "invalid_params", "two different values for the one switch");
+		assert.equal(await code(g.api("PATCH /network", { managed: "yes" })), "invalid_params");
+		assert.equal(g.core.members.managed(), false, "a bad value changes nothing");
 	} finally {
 		await app.close();
 		await n.close();
@@ -119,7 +121,7 @@ test("a network member may not call the network operations", async () => {
 		for (const op of ["network.get", "network.update", "network.invite", "network.preview", "network.join", "network.leave", "network.remove", "network.rotate", "network.refresh"]) {
 			await assert.rejects(asMember.call(op, { name: "beta", acceptKeys: true }), (e: { code: string }) => e.code === "unknown_op", op);
 		}
-		assert.equal(a.core.members.acceptsSecrets(), false);
+		assert.equal(a.core.members.managed(), false);
 		assert.deepEqual(a.core.members.list().map((m) => m.name), ["beta"]);
 	} finally {
 		asMember.close();

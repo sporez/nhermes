@@ -5,45 +5,25 @@ const show = registerTab("network", networkScreen);
 
 async function networkScreen() {
 	const net = await api("GET", "/network");
-	const sec = await api("GET", "/secrets");
 	const reload = () => networkScreen();
-	const accept = h("input", { type: "checkbox", checked: sec.acceptsFromMembers });
-	accept.addEventListener("change", () => run(async () => {
-		try { await api("PATCH", "/network/settings", { acceptSecrets: accept.checked }); toast("Saved"); }
-		catch (e) { accept.checked = !accept.checked; throw e; }
+	const managed = h("input", { type: "checkbox", checked: net.managed });
+	managed.addEventListener("change", () => run(async () => {
+		try { await api("PATCH", "/network/settings", { managed: managed.checked }); toast("Saved"); }
+		catch (e) { managed.checked = !managed.checked; throw e; }
 	}));
-	const edits = h("input", { type: "checkbox", checked: net.acceptsBotEdits });
-	edits.addEventListener("change", () => run(async () => {
-		try { await api("PATCH", "/network/settings", { acceptBotEdits: edits.checked }); toast("Saved"); }
-		catch (e) { edits.checked = !edits.checked; throw e; }
-	}));
-	const logins = h("input", { type: "checkbox", checked: net.acceptsLogins });
-	logins.addEventListener("change", () => run(async () => {
-		try { await api("PATCH", "/network/settings", { acceptLogins: logins.checked }); toast("Saved"); }
-		catch (e) { logins.checked = !logins.checked; throw e; }
-	}));
-	// Each switch lists exactly what it lets the other machines in this network do here.
+	// The switch lists exactly what it lets the other machines in this network do here.
 	const allows = (intro, items, after) => h("div", { class: "hint" }, intro, h("ul", { class: "allows" }, ...items.map((t) => h("li", {}, t))), after);
 	const acceptCard = h("div", { class: "card" },
-		h("label", {}, accept, " ", h("strong", {}, "Accept keys from other machines")),
-		allows("Other machines can:", [
-			"set keys in this machine's secrets.env (the values travel encrypted; they are never sent back)",
-		]),
-		h("div", { class: "field" }),
-		h("label", {}, edits, " ", h("strong", {}, "Let other machines manage this machine")),
+		h("label", {}, managed, " ", h("strong", {}, "Let my other machines manage this one")),
 		allows("Other machines' panels and apps can:", [
-			"create, edit and remove this machine's bots, private ones included: name, description, model, reasoning, tools, memory spaces, recent chats, approvals, who can use them, Default and instructions",
-			"turn its bots' skills on and off",
-			"read the system prompts of all its bots, private ones included",
+			"create, edit and remove this machine's bots, whoever can use them: name, description, model, reasoning, tools, memory spaces, recent chats, approvals, who can use them, Default and instructions",
+			"turn its bots' skills on and off, and read the system prompts of all its bots",
 			"add, edit, remove and test its MCP servers",
-			"in your own chats with its bots from another machine's app, let a bot change its own settings (the self tools), asking you first as here",
 			"change its gateway settings: default model, reasoning and approvals, automatic chat titles, how long approvals and questions wait, time zone, hidden model providers, the permission review, and the rules added for every bot",
-		], "Only this machine can change its bots' hosts, workspaces, SOUL files and key names, and its address and port; the built-in ground rules come with nHermes. Without this switch, other machines can still chat with its shared bots, read their skills and system prompts, and list and test its MCP servers."),
-		h("div", { class: "field" }),
-		h("label", {}, logins, " ", h("strong", {}, "Let other machines sign this machine in to model providers")),
-		allows("Other machines' panels can:", [
 			"start and answer sign-ins to model providers here (Logins tab); the sign-in is saved on this machine and no tokens are sent to them",
-		]));
+			"set keys in this machine's secrets.env (the values travel encrypted; they are never sent back)",
+			"in work they start here, ask you to change this machine's settings (each change is a card you answer)",
+		], "Only this machine can change its bots' hosts, workspaces, SOUL files and key names, and its address and port; the built-in ground rules come with nHermes. Without this switch, other machines can still chat with its shared bots, read their skills and system prompts, and list and test its MCP servers."));
 	const act = (fn) => () => run(async () => { await fn(); await reload(); });
 	const out = h("div");
 

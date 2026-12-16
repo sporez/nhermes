@@ -340,6 +340,13 @@ const MIGRATIONS: readonly string[] = [
 	UPDATE jobs SET mode = 'yolo' WHERE approvals = 'allow';
 	ALTER TABLE jobs DROP COLUMN approvals;
 	`,
+	// 21: one switch, "let my other machines manage this one", in place of three: on only if all three were on
+	`
+	INSERT INTO settings (key, value)
+		SELECT 'federation.managed', CASE WHEN (SELECT COUNT(*) FROM settings WHERE key IN ('federation.acceptSecrets', 'federation.acceptBotEdits', 'federation.acceptLogins') AND value = '1') = 3 THEN '1' ELSE '0' END
+		ON CONFLICT(key) DO NOTHING;
+	DELETE FROM settings WHERE key IN ('federation.acceptSecrets', 'federation.acceptBotEdits', 'federation.acceptLogins');
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

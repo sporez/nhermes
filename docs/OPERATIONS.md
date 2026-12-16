@@ -222,7 +222,7 @@ when a bot is waiting for it. So do the sign-in lists (`nhermes auth list`, the 
 provider such as Neuralwatt, which is otherwise not there until its key is set. A variable set by the
 service's own environment (for example in the systemd unit) wins over the file and is read-only here.
 "Generate new token" shows a new gateway token once: enter it in the app and restart the gateway. A key can
-also be set on other machines in the network, on those that allow "Accept keys from other machines" (off by
+also be set on other machines in the network, on those that allow "Let my other machines manage this one" (off by
 default, under Network). From the nHermes app a key can also be set on one member only, without saving it on
 this gateway.
 
@@ -246,8 +246,7 @@ sign-in (and, apart from those, the ones whose provider only needs a key), and o
 - Add `--machine <member>` to any `auth` command to sign in another machine of the network. This gateway
   forwards the calls over the encrypted link (`/admin/remote/<member>/logins`); the code, link and prompts
   appear in your terminal, and the login is saved on that member. It works only when that member has
-  "Let other machines sign this machine in to model providers" on (in its Network settings, off by default; separate
-  from the keys and bot-edit switches). Otherwise it answers with that message.
+  "Let my other machines manage this one" on (in its Network settings, off by default). Otherwise it answers with that message.
 
 The login is made by the running gateway and stored in `pi.authPath` on that machine (default
 `~/.pi/agent/auth.json`, shared with the Pi CLI there); tokens never leave it. The provider's models show
@@ -389,17 +388,17 @@ Every machine runs the same gateway; together they form one network of equals (`
   encrypted: a machine on a version without the encrypted port must be updated before it can join, and
   a member the panel marks "No encrypted link" must be removed and joined again.
 - A gateway that moves (another port or IP) tells the other members by itself on its next tick.
-- "Let other machines manage this machine" (in Network settings, off by default; `federation.acceptBotEdits`) lets
-  the other members' panels, and the app connected to them: create, edit and remove this machine's bots,
+- "Let my other machines manage this one" (in Network settings, off by default; `federation.managed`) lets
+  the other members' panels, and the apps connected to them: create, edit and remove this machine's bots,
   whoever can use them (`docs/REMOTE-BOT-EDITS.md`); turn their skills on and off; read every bot's system
   prompt; add, edit, remove and test its MCP servers (key values stay here, see `docs/MCP.md`); change its
-  gateway settings (defaults, time zone, hidden model providers, permission review, added rules); and, in
-  the owner's chat relayed from a member, let a bot's `self_*` tools ask as in a local chat. The panel lists
+  gateway settings (defaults, time zone, hidden model providers, permission review, added rules); start,
+  answer and cancel provider sign-ins here, and sign this machine out, also with `nhermes auth --machine`
+  (`docs/LOGINS.md`; the sign-in is saved here and no token is sent to them); set keys in its secrets.env;
+  and, in work another machine started here, ask you to change its settings (each change a card). It replaced
+  three switches; it starts on only on a machine that had all three on. The panel lists
   exactly these under the switch. Hosts, workspaces, SOUL files, key names, the address and port stay
   editable only here, and the built-in ground rules come with the software.
-- "Let other machines sign this machine in to model providers" (in Network settings, off by default) lets the other
-  members' panels, the apps connected to them and `nhermes auth --machine` start, answer and cancel provider
-  sign-ins here, and sign this machine out (`docs/LOGINS.md`). The sign-in is saved on this machine; no token is sent to them.
 
 ## Data
 

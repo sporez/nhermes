@@ -207,7 +207,7 @@ test("a member's bot is edited on its own machine, once that machine allows it",
 		await fails(a.api("GET /gateway/settings", { node: "gamma" }), "not_found");
 		await fails(a.api("POST /bots", { name: "newbie", node: "beta" }), "not_allowed");
 
-		b.core.members.setAcceptsBotEdits(true);
+		b.core.members.setManaged(true);
 		// Beta's gateway settings, read and changed from here; this gateway's own name is this gateway.
 		assert.equal((await a.api<{ node: string }>("GET /gateway/settings", { node: "beta" })).node, "beta");
 		assert.equal((await a.api<{ node: string }>("GET /gateway/settings", { node: "alpha" })).node, "alpha");

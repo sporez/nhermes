@@ -47,7 +47,7 @@ export function manageRoutes(core: Core): Router {
 	const r = new Router();
 	const allowed = (q: Req): MemberRow => {
 		if (!q.member) throw new HttpError(401, "Unauthorized");
-		if (!core.members.acceptsBotEdits()) throw new HttpError(403, `${core.members.self().name} doesn't let other machines manage it; turn on "Let other machines manage this machine" in its Network settings`);
+		if (!core.members.managed()) throw new HttpError(403, `${core.members.self().name} doesn't let other machines manage it; turn on "Let my other machines manage this one" in its Network settings`);
 		return q.member;
 	};
 	const bot = (name: string): Bot => {
@@ -153,7 +153,7 @@ export function manageRoutes(core: Core): Router {
 	const readable = (q: Req, name: string): Bot => {
 		if (!q.member) throw new HttpError(401, "Unauthorized");
 		const b = bot(name);
-		if (!core.members.acceptsBotEdits() && shareable([b]).length === 0) throw new HttpError(404, `no bot named "${name}" on ${core.members.self().name}`);
+		if (!core.members.managed() && shareable([b]).length === 0) throw new HttpError(404, `no bot named "${name}" on ${core.members.self().name}`);
 		return b;
 	};
 	const anyMember = (q: Req) => {

@@ -145,7 +145,7 @@ test("a key set in one panel can go to other machines that accept keys", async (
 		await c.core.members.join((await (await a.admin("POST", "/admin/federation/invite")).json() as { code: string }).code);
 		await a.core.members.flush();
 		// beta accepts keys from members; gamma does not.
-		assert.equal((await panel(b, "PATCH", "/network/settings", { acceptSecrets: true })).status, 200);
+		assert.equal((await panel(b, "PATCH", "/network/settings", { managed: true })).status, 200);
 		const r = await panel(a, "PUT", "/secrets/SHARED_TEST_KEY", { value: "shared-value-0123456789", alsoOn: ["beta", "gamma"] });
 		assert.equal(r.status, 200);
 		const body = (await r.json()) as { members: { name: string; ok: boolean; error?: string }[] };

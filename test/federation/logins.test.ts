@@ -89,11 +89,11 @@ test("a member's machine is signed in from another panel once that machine allow
 		for (const [method, path] of [["GET", "/remote/beta/logins"], ["POST", "/remote/beta/logins"], ["DELETE", "/remote/beta/logins/providers/xai"]] as const) {
 			const refused = await panel(a, method, path, { provider: "xai" });
 			assert.equal(refused.status, 403, path);
-			assert.match(refused.json.detail!, /^beta doesn't let other machines sign it in; turn on "Let other machines sign this machine in to model providers" in its Network settings$/);
+			assert.match(refused.json.detail!, /^beta doesn't let other machines sign it in; turn on "Let my other machines manage this one" in its Network settings$/);
 		}
 		assert.deepEqual(b.saved, [], "nothing started on beta");
 
-		assert.equal((await panel(b, "PATCH", "/network/settings", { acceptLogins: true })).json.acceptsLogins, true);
+		assert.equal((await panel(b, "PATCH", "/network/settings", { managed: true })).json.managed, true);
 		const providers = (await panel(a, "GET", "/remote/beta/logins")).json.providers as { id: string }[];
 		assert.deepEqual(providers.map((p) => p.id), ["xai"]);
 
@@ -122,7 +122,7 @@ test("a member's machine is signed in from another panel once that machine allow
 		assert.equal((await panel(a, "DELETE", "/remote/beta/logins/providers/xai")).status, 200);
 
 		// Back off: refused again.
-		await panel(b, "PATCH", "/network/settings", { acceptLogins: false });
+		await panel(b, "PATCH", "/network/settings", { managed: false });
 		assert.equal((await panel(a, "GET", "/remote/beta/logins")).status, 403);
 	} finally {
 		await cleanup();
@@ -132,13 +132,11 @@ test("a member's machine is signed in from another panel once that machine allow
 test("the switch round-trips through the panel and a bad value is refused", async () => {
 	const { a, cleanup } = await pair();
 	try {
-		assert.equal((await panel(a, "GET", "/network")).json.acceptsLogins, false);
-		assert.equal((await panel(a, "PATCH", "/network/settings", { acceptLogins: true })).json.acceptsLogins, true);
-		assert.equal((await panel(a, "GET", "/network")).json.acceptsLogins, true);
-		assert.equal((await panel(a, "PATCH", "/network/settings", { acceptLogins: "yes" })).status, 400);
-		// Independent of the other two switches.
-		assert.equal(a.core.members.acceptsBotEdits(), false);
-		assert.equal(a.core.members.acceptsSecrets(), false);
+		assert.equal((await panel(a, "GET", "/network")).json.managed, false);
+		assert.equal((await panel(a, "PATCH", "/network/settings", { managed: true })).json.managed, true);
+		assert.equal((await panel(a, "GET", "/network")).json.managed, true);
+		assert.equal((await panel(a, "PATCH", "/network/settings", { managed: "yes" })).status, 400);
+		assert.equal(a.core.members.managed(), true, "a bad value changes nothing");
 	} finally {
 		await cleanup();
 	}
@@ -147,7 +145,7 @@ test("the switch round-trips through the panel and a bad value is refused", asyn
 test("the local panel and the admin API sign in this machine; the admin API forwards to a member", async () => {
 	const { a, b, cleanup } = await pair();
 	try {
-		b.core.members.setAcceptsLogins(true);
+		b.core.members.setManaged(true);
 		const local = await panel(a, "POST", "/logins", { provider: "xai" });
 		assert.equal(local.status, 200);
 		assert.equal((await panel(a, "DELETE", `/logins/${local.json.id}`)).json.state, "cancelled");
@@ -160,7 +158,7 @@ test("the local panel and the admin API sign in this machine; the admin API forw
 		assert.equal((await admin(a, "GET", `/admin/remote/beta/logins/${id}`)).json.state, "done");
 		assert.deepEqual(b.saved, [SECRET]);
 		assert.equal((await admin(a, "GET", "/admin/remote/nope/logins")).status, 404);
-		b.core.members.setAcceptsLogins(false);
+		b.core.members.setManaged(false);
 		assert.equal((await admin(a, "GET", "/admin/remote/beta/logins")).status, 403);
 	} finally {
 		await cleanup();
@@ -170,7 +168,7 @@ test("the local panel and the admin API sign in this machine; the admin API forw
 test("a connection on a replaced key cannot reach sign-ins, and the main port serves no member route", async () => {
 	const { a, b, cleanup } = await pair();
 	try {
-		a.core.members.setAcceptsLogins(true);
+		a.core.members.setManaged(true);
 		const before = b.core.members.byName("alpha")!.secret;
 		await a.core.members.rotate("beta");
 		const old = { ...b.core.members.byName("alpha")!, secret: before };
@@ -187,7 +185,7 @@ test("a connection on a replaced key cannot reach sign-ins, and the main port se
 test("a member that goes away mid-login is a clean error on the other panel", async () => {
 	const { a, b, cleanup } = await pair();
 	try {
-		b.core.members.setAcceptsLogins(true);
+		b.core.members.setManaged(true);
 		const id = (await panel(a, "POST", "/remote/beta/logins", { provider: "xai" })).json.id as string;
 		await b.server.close();
 		const gone = await panel(a, "GET", `/remote/beta/logins/${id}`);

@@ -282,22 +282,22 @@ test("config tools: delegated work and scheduled runs ask the owner; another mac
 	}
 });
 
-test("config tools: the owner's chat relayed by a member is asked when this machine accepts bot edits", async () => {
+test("config tools: another machine's work may ask to change settings only once this machine lets other machines manage it", async () => {
 	const { core, cards, run, cleanup } = await setupFile();
 	try {
 		const relayed = { source: "member:abc:owner" };
 		const off = await run("main", [["self_update", { description: "Relayed" }]], relayed);
-		assert.equal(off[0]!.isError, true, "refused while bot edits are off");
+		assert.equal(off[0]!.isError, true, "refused while the switch is off");
 		assert.equal(cards.length, 0);
-		core.members.setAcceptsBotEdits(true);
+		core.members.setManaged(true);
 		const on = await run("main", [["self_update", { description: "Relayed" }], ["gateway_update", { patch: { timezone: "UTC" } }]], relayed);
-		assert.deepEqual(on.map((x) => x.isError), [false, true], "self tools asked; the gateway-wide tools stay this machine's");
+		assert.deepEqual(on.map((x) => x.isError), [false, true], "asked; main has no gateway-wide tools to call");
 		assert.deepEqual(cards.map((c) => c.toolName), ["self_update"]);
 		assert.equal(core.bots.require("main").description, "Relayed");
-		// Delegated work from a member stays refused whatever the setting.
+		// Work another machine's bot handed over asks too, now that the switch is on.
 		const delegated = await run("main", [["self_update", { description: "Delegated" }]], { source: "member:abc" });
-		assert.equal(delegated[0]!.isError, true);
-		assert.equal(cards.length, 1);
+		assert.equal(delegated[0]!.isError, false);
+		assert.deepEqual(cards.map((c) => c.toolName), ["self_update", "self_update"]);
 	} finally {
 		await core.close();
 		await cleanup();

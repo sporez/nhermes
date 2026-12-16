@@ -119,7 +119,7 @@ test("a member's MCP servers are managed from another panel and from the client 
 		assert.deepEqual(read.items.map((x) => x.name), ["cal"]);
 		assert.equal((await api(a)<{ ok: boolean }>("POST /mcp/servers/cal/test", { botId: "nasbot-beta" })).ok, true);
 
-		assert.equal((await panel(b, "PATCH", "/network/settings", { acceptBotEdits: true })).status, 200);
+		assert.equal((await panel(b, "PATCH", "/network/settings", { managed: true })).status, 200);
 		const list = await panel(a, "GET", "/remote/beta/mcp");
 		assert.equal(list.status, 200, list.text);
 		assert.equal(list.json.node, "beta");

@@ -59,13 +59,12 @@ test("a member's bots are edited from another panel once that machine allows it"
 		assert.equal((await fetch(`${b.url}/federation/manage`)).status, 404);
 
 		// beta's owner allows it in beta's panel.
-		assert.equal((await panel(b, "PATCH", "/network/settings", { acceptBotEdits: true })).status, 200);
-		assert.equal((await panel(b, "GET", "/network")).json.acceptsBotEdits, true);
-		assert.equal(b.core.members.acceptsSecrets(), false, "keys stay a separate choice");
+		assert.equal((await panel(b, "PATCH", "/network/settings", { managed: true })).status, 200);
+		assert.equal((await panel(b, "GET", "/network")).json.managed, true);
 
 		[beta] = await members(a);
 		assert.equal(beta!.editable, true, beta!.error);
-		assert.deepEqual(beta!.bots!.map((x) => x.name), ["nasbot", "vault"], "beta's own bots, private ones included, not its remote ones");
+		assert.deepEqual(beta!.bots!.map((x) => x.name), ["nasbot", "vault"], "beta's own bots, whoever can use them, not its remote ones");
 		assert.ok(beta!.models!.includes("faux/faux-1"));
 		assert.ok(beta!.toolGroups!.includes("shell"));
 		assert.equal("secrets" in beta!.bots![0]!.config, false, "key names stay on beta");
@@ -127,7 +126,7 @@ test("a member's bots are edited from another panel once that machine allows it"
 		assert.equal(b.core.config.addedRules, undefined);
 
 		// Turned off again: refused.
-		assert.equal((await panel(b, "PATCH", "/network/settings", { acceptBotEdits: false })).status, 200);
+		assert.equal((await panel(b, "PATCH", "/network/settings", { managed: false })).status, 200);
 		assert.equal((await panel(a, "PATCH", "/remote/beta/bots/nasbot", { description: "x" })).status, 403);
 		assert.equal((await panel(a, "PATCH", "/remote/beta/settings", { addedRules: "x" })).status, 403);
 

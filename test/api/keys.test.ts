@@ -33,7 +33,7 @@ test("a key set here and on other machines, sent later, with each machine's own 
 	const value = "sk-shared-value-abcdef-123456";
 	try {
 		assert.ok((await a.api<Obj>("GET /")).features.includes("keys.send"));
-		b.core.members.setAcceptsSecrets(true);
+		b.core.members.setManaged(true);
 
 		const plain = await keep(a.api("PUT /keys/SHARED_KEY_T", { value: "sk-first-value-0000000000" }));
 		assert.deepEqual(plain.members, []);
@@ -46,7 +46,7 @@ test("a key set here and on other machines, sent later, with each machine's own 
 		assert.equal(set.members[2].error, "not a member");
 		assert.ok(file(a).includes(value) && file(b).includes(value) && !file(c).includes(value));
 
-		c.core.members.setAcceptsSecrets(true);
+		c.core.members.setManaged(true);
 		assert.deepEqual(await keep(app.call<Obj>("keys.send", { name: "SHARED_KEY_T", to: ["gamma"] })), { members: [{ name: "gamma", ok: true }] });
 		assert.ok(file(c).includes(value));
 
@@ -84,10 +84,10 @@ test("a key set on one member only is saved there and nowhere else, or says why 
 	const put = (body: Obj, name = "MEMBER_KEY_T") => a.api<Obj>(`PUT /keys/${name}`, body);
 	try {
 		await assert.rejects(put({ node: "beta", value }), (e: { code: string; status: number; message: string }) =>
-			e.code === "not_allowed" && e.status === 403 && e.message === "beta does not accept keys from other machines; turn on accepting keys from other machines in its Network settings");
+			e.code === "not_allowed" && e.status === 403 && e.message === "beta does not accept keys from other machines; turn on \"Let my other machines manage this one\" in its Network settings");
 		for (const g of n.list) assert.ok(!file(g).includes("MEMBER_KEY_T"));
 
-		b.core.members.setAcceptsSecrets(true);
+		b.core.members.setManaged(true);
 		assert.deepEqual(await put({ node: "beta", value }), { node: "beta", restartNeeded: false });
 		assert.ok(file(b).includes(value));
 		assert.ok(!file(a).includes("MEMBER_KEY_T") && !file(c).includes("MEMBER_KEY_T"));

@@ -20,8 +20,10 @@ export function networkJson(core: Core) {
 			encrypted: x.encrypted,
 			lastError: x.last_error === null ? null : redact(x.last_error),
 		})),
-		acceptKeys: m.acceptsSecrets(),
-		acceptBotEdits: m.acceptsBotEdits(),
-		acceptLogins: m.acceptsLogins(),
+		managed: m.managed(),
+		// For apps from before the single switch: each of the three it replaced.
+		acceptKeys: m.managed(),
+		acceptBotEdits: m.managed(),
+		acceptLogins: m.managed(),
 	};
 }

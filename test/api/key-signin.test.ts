@@ -359,7 +359,7 @@ test("a key another machine sets here counts at once", async () => {
 	let app: ApiSocketClient | undefined;
 	try {
 		await b.core.members.join(a.core.members.invite().code);
-		b.core.members.setAcceptsSecrets(true);
+		b.core.members.setManaged(true);
 		app = await ApiSocketClient.connect(b.port);
 		assert.equal((await signIn(b.api, "betamain"))?.provider, "groq");
 		const from = app.events.length;
