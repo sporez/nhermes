@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { Core } from "../../app.ts";
 import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { parseApprovalMode, THINKING_LEVELS, type ThinkingLevel } from "../../config.ts";
+import { APPROVAL_MODES, type ApprovalMode, THINKING_LEVELS, type ThinkingLevel } from "../../config.ts";
 import { loadAction, pruneActions, runCheck, runRestart, runRollback, runUpdate, startDoctor } from "../../core/actions.ts";
 import { clientAddresses, gatewayToken } from "../../core/connect.ts";
 import type { GatewayPatch } from "../../core/settings.ts";
@@ -57,10 +57,8 @@ export function settingsPatch(p: Params, core: Core): GatewayPatch {
 			defaults.thinking = d.thinking as ThinkingLevel;
 		}
 		if (d.approvals !== undefined) {
-			// Clients from before the simpler permission model may send "manual" (ask) or "off" (yolo).
-			const mode = typeof d.approvals === "string" ? parseApprovalMode(d.approvals) : undefined;
-			if (!mode) throw new ApiError("invalid_params", "defaults.approvals must be one of: ask, smart, yolo.");
-			defaults.approvals = mode;
+			if (!APPROVAL_MODES.includes(d.approvals as ApprovalMode)) throw new ApiError("invalid_params", "defaults.approvals must be one of: ask, smart, yolo.");
+			defaults.approvals = d.approvals as ApprovalMode;
 		}
 		if (d.approvalTimeoutS !== undefined) {
 			if (typeof d.approvalTimeoutS !== "number" || !(d.approvalTimeoutS > 0)) throw new ApiError("invalid_params", "defaults.approvalTimeoutS must be a number of seconds.");
@@ -133,8 +131,6 @@ function jobPatch(p: Params): Partial<JobInput> {
 	if (context !== undefined) j.context = context as JobInput["context"];
 	const mode = modeParam(p);
 	if (mode !== undefined) j.mode = mode;
-	// Older apps send approvals: "allow" (now YOLO) or "deny"/"ask" (now the bot's mode, with cards that wait).
-	else if (p.has("approvals")) j.mode = p.optStr("approvals") === "allow" ? "yolo" : null;
 	if (p.raw.model === null) j.model = null;
 	else if (p.has("model")) j.model = p.optStr("model") || null;
 	const skills = p.optList("skills");

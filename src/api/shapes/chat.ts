@@ -34,8 +34,6 @@ export function botJson(core: Core, bot: Bot, caller?: Caller) {
 		toolGroups: local ? bot.toolGroups : [],
 		skillCount: local ? core.skills.catalog(bot).filter((s) => s.active).length : 0,
 		audience: bot.audience,
-		// For apps from before audiences: only the owner may use it.
-		private: bot.audience === "me",
 		avatar: null,
 		...(signIn ? { signIn } : {}),
 	};
@@ -75,9 +73,6 @@ export async function sessionJson(core: Core, row: SessionRow) {
 		thinking,
 		mode: row.mode,
 		effectiveMode: row.mode ?? bot?.approvals.mode ?? null,
-		// For apps from before chat modes: the YOLO switch, and the bot's mode.
-		yolo: row.mode === "yolo",
-		approvalMode: bot?.approvals.mode ?? null,
 		approvalsWaiting: core.approvals.pendingFor(row.id).length,
 		parentId: row.parent_id,
 		jobId: row.job_id,

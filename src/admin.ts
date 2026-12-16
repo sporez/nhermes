@@ -277,8 +277,6 @@ export function configView(core: Pick<Core, "config" | "toolGroups" | "bots">) {
 				approvals: b.approvals.mode,
 				recentChats: b.recentChats,
 				audience: b.audience,
-				// For apps from before audiences.
-				private: b.audience === "me",
 				default: b.isDefault,
 				peer: b.isPeer,
 				instructions: b.instructions,

@@ -6,7 +6,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, 
 import { dirname } from "node:path";
 import type { Models } from "@earendil-works/pi-ai";
 import { type Document, isMap, isSeq, parseDocument, type YAMLMap } from "yaml";
-import { type ApprovalMode, type BotConfig, parseApprovalMode, chatTitlesPatch, type Config, ConfigError, loadConfig, MCP_SERVER_NAME, type McpServerConfig, type ThinkingLevel } from "../config.ts";
+import { APPROVAL_MODES, type ApprovalMode, type BotConfig, parseApprovalMode, chatTitlesPatch, type Config, ConfigError, loadConfig, MCP_SERVER_NAME, type McpServerConfig, type ThinkingLevel } from "../config.ts";
 import { logger, redact } from "../log.ts";
 import { type Bots, type BotOverrides, DEFAULT_TOOL_GROUPS } from "./bots.ts";
 
@@ -122,9 +122,8 @@ export class Settings {
 		const current = this.d.config.bots.find((b) => b.name === name);
 		if (!current) throw new ConfigError(`unknown bot "${name}"`);
 		if (current.default && patch.default === false) throw new ConfigError("make another bot the default instead");
-		// Clients from before the simpler permission model may still send "manual" or "off".
 		const mode = patch.approvals?.mode;
-		if (mode !== undefined) patch = { ...patch, approvals: { mode: parseApprovalMode(mode) ?? mode } };
+		if (mode !== undefined && !APPROVAL_MODES.includes(mode)) throw new ConfigError("approvals.mode must be ask, smart or yolo");
 		const { instructions, ...rest } = patch;
 		// Instructions kept in a SOUL file stay there.
 		const soul = this.d.bots.soulPath(current);
@@ -288,9 +287,11 @@ export class Settings {
 	}
 
 	setGateway(patch: GatewayPatch): ReloadResult {
+		const mode = patch.defaults?.approvals;
+		if (mode !== undefined && !APPROVAL_MODES.includes(mode)) throw new ConfigError("defaults.approvals must be ask, smart or yolo");
 		return this.write((doc) => {
 			for (const [k, v] of Object.entries(patch.server ?? {})) if (v !== undefined) doc.setIn(["server", k], v);
-			for (const [k, v] of Object.entries(patch.defaults ?? {})) if (v !== undefined) doc.setIn(["defaults", k], k === "approvals" && typeof v === "string" ? (parseApprovalMode(v) ?? v) : v);
+			for (const [k, v] of Object.entries(patch.defaults ?? {})) if (v !== undefined) doc.setIn(["defaults", k], v);
 			if (patch.timezone !== undefined) doc.set("timezone", patch.timezone);
 			if (patch.modelLists?.hide !== undefined) doc.setIn(["models", "hide"], doc.createNode(patch.modelLists.hide, { flow: true }));
 			for (const [k, v] of Object.entries(patch.chatTitles ?? {})) doc.setIn(["chatTitles", k], v);

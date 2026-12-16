@@ -1,7 +1,7 @@
 // Reading an operation's parameters. HTTP merges the path, the query and a JSON body into one object; the
 // WebSocket sends it as is. So a value may arrive as a string (query) or as its JSON type (body, socket),
 // and readers accept both. Unknown parameters are ignored (docs/API.md "Evolution").
-import { type ApprovalMode, parseApprovalMode } from "../config.ts";
+import { APPROVAL_MODES, type ApprovalMode } from "../config.ts";
 import { ApiError } from "./errors.ts";
 
 export class Params {
@@ -78,7 +78,7 @@ export function modeParam(p: Params, key = "mode"): ApprovalMode | null | undefi
 	const v = p.raw[key];
 	if (v === undefined) return undefined;
 	if (v === null) return null;
-	const mode = typeof v === "string" ? parseApprovalMode(v) : undefined;
+	const mode = APPROVAL_MODES.includes(v as ApprovalMode) ? (v as ApprovalMode) : undefined;
 	if (!mode) throw new ApiError("invalid_params", `${key} must be ask, smart, yolo or null.`);
 	return mode;
 }

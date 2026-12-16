@@ -129,7 +129,7 @@ const a = await gateway(
   - name: vault
     displayName: Vault
     description: Keeps private notes
-    private: true
+    audience: me
 `,
 	MCP,
 );

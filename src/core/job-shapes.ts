@@ -22,8 +22,6 @@ export function jobJson(scheduler: Scheduler, job: JobRow) {
 		notify: job.notify,
 		context: job.context,
 		mode: job.mode,
-		// For apps from before task modes: "allow" when the task runs in YOLO, else "ask".
-		approvals: job.mode === "yolo" ? "allow" : "ask",
 		model: job.model,
 		skills: JSON.parse(job.skills) as string[],
 		enabled: job.enabled === 1,

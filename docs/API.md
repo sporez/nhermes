@@ -25,28 +25,25 @@ This page is the contract. A section marked *(planned)* describes what a later s
 
 ## Evolution
 
-The gateway and the nHermes app ship together, so the API changes with the app when a feature needs it; such a
-change lands in both in the same task, and this document records it. For clients that lag a release:
+The gateway and the nHermes app ship together, so the API changes with the app when a feature needs it,
+including removing or renaming something; such a change lands in both in the same task, and this document
+records it. For clients that lag a release:
 
 - New operations, fields, event types, item types, content block types, error codes and enum values may be
   added at any time.
-- A request never gains a required field; new request fields are optional and their default keeps the old
-  behaviour. Where a value was renamed, the gateway still accepts the old name (approval modes and answers,
-  below).
 - Clients **must** ignore fields they do not know, skip events, items and blocks of types they do not know,
   and decode every enum with a fallback for values they do not know.
 - The gateway ignores request fields it does not know.
 - A capability a client may lack is announced in `features` (see Hello); a client shows it only when its name
   is there.
 
-Changes that removed or renamed something: the simpler permission model (`docs/SECURITY.md`) renamed the
-approval modes (`manual` is `ask`, `off` is `yolo`; both old names are still accepted), replaced the
-`session` and `always` answers with `chat` (both still accepted, as `chat`), replaced an approval's
-`patternKey` with `keys` and `chatLabel`, and removed `bots.rules`, `bots.addRule` and `bots.removeRule`. A
-chat's and a task's own `mode` replaced the in-memory `yolo` switch and a task's `approvals`; both older fields
-are still sent and accepted. Three network switches became one, `managed`. A bot's `private` became `audience` (`private` is still sent and accepted). A
-bot's `trusted` is gone: the `gateway` tool group ("Manage nHermes") gives the
-gateway-wide tools, and an older client's `trusted` in an edit is ignored.
+Changes that removed or renamed something: the simpler permission model (`docs/SECURITY.md`, 2026-12-16)
+renamed the approval modes to `ask`, `smart` and `yolo` (the older `manual` and `off` are refused), replaced
+the `session` and `always` answers with `chat`, replaced an approval's `patternKey` with `keys` and
+`chatLabel`, and removed `bots.rules`, `bots.addRule` and `bots.removeRule`. A chat's and a task's own `mode`
+replaced a chat's `yolo` and `approvalMode` and a task's `approvals`. Three network switches (`acceptKeys`,
+`acceptBotEdits`, `acceptLogins`) became one, `managed`. A bot's `private` became `audience`, and its
+`trusted` is gone: the `gateway` tool group ("Manage nHermes") gives the gateway-wide tools.
 
 ## Errors
 
@@ -131,7 +128,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `sessions.list` | `GET /sessions` | | `botId?`, `archived?` (`exclude` default, `only`, `include`; `include` when `q` is given), `order?` (`recent` default: pinned first, then last active; `created`), `kinds?`, `q?` (title and preview), `limit?` (50, at most 200), `cursor?`. `{items: [Session], total, nextCursor}`. Without `kinds`, group-chat and delegated sessions are left out, except one with an approval waiting |
 | `sessions.get` | `GET /sessions/:id` | yes | `{session}` |
 | `sessions.create` | `POST /sessions` | yes | `botId?` (the default bot), `title?`, `source?`, `mode?` (`ask`, `smart` or `yolo`: the chat's own mode, as in `sessions.update`). `{session}`. A member may pass `kind: "room"` and `relay`, and passes `mode` as the mode the work ran in on its side; the work runs in the stricter of that and this machine's bot's mode |
-| `sessions.update` | `PATCH /sessions/:id` | yes | Any of `title`, `pinned`, `archived`, `model` (`"provider/id"` or `{provider, id}`), `thinking`, `mode` (`ask`, `smart`, `yolo`, or `null` for the bot's), `yolo` (older apps: `true` sets `yolo`, `false` clears the mode). `{session}`. A member may change only title, model and thinking |
+| `sessions.update` | `PATCH /sessions/:id` | yes | Any of `title`, `pinned`, `archived`, `model` (`"provider/id"` or `{provider, id}`), `thinking`, `mode` (`ask`, `smart`, `yolo`, or `null` for the bot's). `{session}`. A member may change only title, model and thinking |
 | `sessions.delete` | `DELETE /sessions/:id` | yes | `{deleted: true}`. The bot, its memory and its jobs are untouched |
 | `sessions.turns` | `GET /sessions/:id/turns` | yes | `limit?` (50, at most 500), `cursor?`. `{items: [Turn], nextCursor}`: the newest turns, oldest first; `nextCursor` names the page before |
 | `sessions.subscribe` | socket only | yes | `id`, `limit?`, `afterSeq?`. See Following a chat |
@@ -198,7 +195,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `memory.update` | `PATCH /memory/:id` | | `owner`, and any of `body`, `title`, `pinned`. `{memory}` |
 | `memory.delete` | `DELETE /memory/:id` | | `owner`. `{deleted: true, id}` |
 | `network.get` | `GET /network` | | `{Network}`: this gateway, its members and the three switches. See Network |
-| `network.update` | `PATCH /network` | | `managed` (older apps' `acceptKeys`, `acceptBotEdits` or `acceptLogins` set it too). `{Network}` |
+| `network.update` | `PATCH /network` | | `managed`. `{Network}` |
 | `network.invite` | `POST /network/invite` | | `url?`. `{code, expiresAt}`: a single-use join code, good for ten minutes |
 | `network.preview` | `POST /network/preview` | | `code`. `{preview: {name, url, machines}}`: where a join code leads |
 | `network.join` | `POST /network/join` | | `code`. `{Network}` |
@@ -214,7 +211,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `logins.logout` | `DELETE /logins/providers/:provider` | | `node?`. Removes the stored sign-in and cancels an open one. `{loggedOut: true}` |
 | `jobs.list` | `GET /jobs` | | `botId?`. `{items: [Job]}` |
 | `jobs.get` | `GET /jobs/:id` | | `{job}` |
-| `jobs.create` | `POST /jobs` | | `name`, `prompt`, `schedule` (`every 1h`, cron, `at …`), `botId?`, `timezone?`, `notify?`, `deliver?`, `context?`, `mode?` (`ask`, `smart`, `yolo`, `null` for the bot's; older apps' `approvals: "allow"` is `yolo`, anything else `null`), `model?`, `skills?`, `enabled?`. `{job}` |
+| `jobs.create` | `POST /jobs` | | `name`, `prompt`, `schedule` (`every 1h`, cron, `at …`), `botId?`, `timezone?`, `notify?`, `deliver?`, `context?`, `mode?` (`ask`, `smart`, `yolo`, `null` for the bot's), `model?`, `skills?`, `enabled?`. `{job}` |
 | `jobs.update` | `PATCH /jobs/:id` | | The same fields. `{job}` |
 | `jobs.delete` | `DELETE /jobs/:id` | | `{deleted: true, id}` |
 | `jobs.runs` | `GET /jobs/:id/runs` | | `limit?` (20, at most 200). `{items: [Run]}`, newest first |
@@ -242,7 +239,7 @@ everything else on to the member's machine, which runs it; ids in what comes bac
 member's approval requests are asked here, as `approval.requested` events like any other, with a
 description that starts with `from <machine>:`. Uploads into such a chat are kept on the member.
 
-- `mode` (and `yolo`) cannot be set for such a chat (`not_allowed`): its approvals are the member's.
+- `mode` cannot be set for such a chat (`not_allowed`): its approvals are the member's.
 - The bot's `thinking` and the chat's `model` and `thinking` are the member's: a model or reasoning change is
   checked and kept there, and the chat then reports what the member last said for it.
 - When the link to the member drops, a followed chat gets `session.stale`: subscribe again.
@@ -256,15 +253,13 @@ description that starts with `from <machine>:`. Uploads into such a chat are kep
   "id": "nasbot-beta", "name": "nasbot", "displayName": "NAS bot", "description": "…",
   "isDefault": false, "kind": "member", "node": {"id": "…", "name": "beta", "online": true},
   "model": {"provider": "openai", "id": "gpt-5.5"}, "thinking": "medium", "approvals": {"mode": "smart"},
-  "toolGroups": [], "skillCount": 0, "audience": "network", "private": false, "avatar": null
+  "toolGroups": [], "skillCount": 0, "audience": "network", "avatar": null
 }
 ```
 
 `kind` is `local` (this gateway's) or `member` (a network member's, `node` set). `audience` is who can use it
 besides the owner: `me`, `bots` (this machine's bots) or `network` (also other machines' bots, the default);
-an edit takes `audience`, or `private` from older apps (`true` is `me`, `false` `network`), and `private`
-(`audience` is `me`) is still sent. (`peer`, for bots listed by
-hand as `peer:`, is no longer sent: such bots are gone.) `toolGroups` and `skillCount` are a local bot's. `thinking` is one of
+an edit takes `audience`. `toolGroups` and `skillCount` are a local bot's. `thinking` is one of
 `off`, `minimal`, `low`, `medium`, `high`, `xhigh`. `avatar` is reserved.
 
 With feature `logins`, a local bot whose model's provider cannot be used also has
@@ -295,7 +290,7 @@ Provider sign-ins). `kind` is `key` for all of these:
   "id": "20261022_101500_ab12cd", "botId": "main", "kind": "chat", "title": "Plans", "preview": "…",
   "source": "app", "createdAt": 1761139200000, "lastActiveAt": 1761139260000, "messageCount": 4,
   "running": false, "archived": false, "pinned": true, "model": {"provider": "faux", "id": "faux-2"},
-  "thinking": "low", "mode": null, "effectiveMode": "smart", "yolo": false, "approvalMode": "smart", "approvalsWaiting": 0,
+  "thinking": "low", "mode": null, "effectiveMode": "smart", "approvalsWaiting": 0,
   "parentId": null, "jobId": null,
   "wakeUps": [{"id": "162", "at": 1761146400000, "note": "Read the logs again.", "setAt": 1761139260000}]
 }
@@ -305,8 +300,7 @@ Provider sign-ins). `kind` is `key` for all of these:
 session for a group chat). `model` and `thinking` are the chat's: its own when it chose them, else its
 bot's. `mode` is the chat's own approval mode (`ask`, `smart`, `yolo`), set only by the owner and kept across
 restarts, or `null` to follow its bot; `effectiveMode` is the one that applies (`mode`, else the bot's;
-delegated work also runs no looser than the bots it passed through, see Approvals). `approvalMode` is the bot's
-mode, and `yolo` (`mode` is `yolo`) is for older apps. In YOLO the always-ask list and changes to the gateway
+delegated work also runs no looser than the bots it passed through, see Approvals). In YOLO the always-ask list and changes to the gateway
 still ask, and the gateway's own files stay refused.
 
 `wakeUps` (feature `wakeups`) are the chat's pending wake-ups, soonest first; empty when there are none. A bot
@@ -720,7 +714,7 @@ reads the log from any `seq`.
 
 `bots.settings` answers `{botId, config, effective, editableKeys, choices}`: `config` is the bot's entry as the
 gateway keeps it, `effective` what is in force (`displayName`, `description`, `model` as `provider/id`,
-`thinking`, `tools`, `approvals`, `recentChats`, `audience`, `private`, `default`, `instructions`,
+`thinking`, `tools`, `approvals`, `recentChats`, `audience`, `default`, `instructions`,
 `instructionsFrom`), `editableKeys` what may be changed from here, and `choices` the models, tool groups and
 shared memory spaces to pick from. For a member's bot it comes from that machine, which shows only what members
 may change (never its host, workspace or keys), and changes need its "Let my other machines manage this
@@ -873,7 +867,7 @@ With feature `network`, the owner manages the network of machines this gateway i
  "members": [{"id": "9b2e…", "name": "nas", "url": "http://192.0.2.11:9119", "federationPort": 10119,
    "joinedAt": 1761139200000, "lastSeenAt": 1761139260000, "reachable": true, "encrypted": true,
    "lastError": null}],
- "managed": false, "acceptKeys": false, "acceptBotEdits": false, "acceptLogins": false}
+ "managed": false}
 ```
 
 - `self.url` is the address other machines are told to use. `federationPort` is the encrypted port members
@@ -888,8 +882,7 @@ With feature `network`, the owner manages the network of machines this gateway i
   the network), switch skills, read their system prompts, add, edit, remove and test its MCP servers, change its
   gateway settings, start and answer sign-ins to model providers here (no token leaves this machine), set keys
   in its secrets.env, and, in work another machine started here, ask the owner to change its settings (each
-  change is a card). Hosts, workspaces, SOUL files, key names and its address and port stay local. It replaced
-  three switches; `acceptKeys`, `acceptBotEdits` and `acceptLogins` are all `managed`, for older apps.
+  change is a card). Hosts, workspaces, SOUL files, key names and its address and port stay local.
 - **Joining.** `network.invite` on one machine makes a code (`url`: the address the new machine should use for
   this one, when `self.url` is not it). On the new machine, `network.preview` says whose network it is
   (`machines` in it), and `network.join` joins; every member is told. The code is a secret until it is used or
@@ -991,10 +984,9 @@ not be.
 ## Scheduled tasks
 
 A job: `{id, name, botId, prompt, schedule, scheduleDetail: {kind, timezone}, timezone, deliver, notify,
-context, mode, approvals, model, skills, enabled, state: "active" | "running" | "paused" | "completed", nextRunAt,
+context, mode, model, skills, enabled, state: "active" | "running" | "paused" | "completed", nextRunAt,
 lastRunAt, lastStatus, lastError, sessionId, createdAt, updatedAt}`. `mode` is the task's own approval mode, set
-only by the owner (the bot's schedule tools cannot), or `null` for its bot's; `approvals` (`allow` when `mode`
-is `yolo`, else `ask`) is for older apps. A run's card waits, and notifies, until the task comes due again. A run: `{id, jobId, trigger, status,
+only by the owner (the bot's schedule tools cannot), or `null` for its bot's. A run's card waits, and notifies, until the task comes due again. A run: `{id, jobId, trigger, status,
 startedAt, finishedAt, summary, error, notified, sessionId}`. `sessionId` is the job's chat, where its runs are.
 
 ## Usage analytics
@@ -1044,8 +1036,7 @@ rather than doubled. A chat another network member started here is that member's
 call runs in (a delegated task's own session) and `toolCallId` the tool item it holds. `once` lets this call
 run, `chat` allows every later call with the same `keys` for the rest of the chat (a client labels that button
 with `chatLabel`), `deny` refuses it. `choices` lists what the card offers: the always-ask list (wiping disks,
-rebooting, SSH access) offers only `once` and `deny`. The gateway still accepts `session` and `always` from
-older clients, as `chat`. A request no one answers is denied when the gateway's approval timeout passes.
+rebooting, SSH access) offers only `once` and `deny`. A request no one answers is denied when the gateway's approval timeout passes.
 `kind` is `approval`, or `question` for a bot's question (see Questions), which carries `caption` and
 `questions` instead of `command`, `keys` and `chatLabel`.
 

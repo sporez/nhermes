@@ -10,11 +10,8 @@ import type { ApprovalRequest, CommandApproval, Hub, QuestionRequest } from "./e
 import type { Choice } from "./policy.ts";
 import { type Answers, checkAnswers, checkQuestions, type Question, type QuestionOutcome, replyAnswers } from "./questions.ts";
 
-/**
- * A request another machine raised (docs/API.md "Approvals"), as this gateway asks it again with the choices it
- * offered. `legacy`: that machine still answers "session" where this one says "chat".
- */
-export type ForwardedRequest = { toolName: string; command: string; description: string; choices: Choice[]; chatLabel?: string; legacy: boolean; question?: { caption: string; questions: Question[] } };
+/** A request another machine raised (docs/API.md "Approvals"), as this gateway asks it again with the choices it offered. */
+export type ForwardedRequest = { toolName: string; command: string; description: string; choices: Choice[]; chatLabel?: string; question?: { caption: string; questions: Question[] } };
 /** What goes back to `approvals.answer` there. */
 export type ForwardedAnswer = { choice: string; values?: Answers };
 
@@ -23,22 +20,19 @@ export function forwardedRequest(a: Record<string, unknown>): ForwardedRequest {
 	const str = (v: unknown, d: string) => (typeof v === "string" ? v : d);
 	const question = a.kind === "question" && Array.isArray(a.questions) ? { caption: str(a.caption, str(a.description, "A question")), questions: a.questions as Question[] } : undefined;
 	const offered = Array.isArray(a.choices) ? a.choices.filter((c): c is string => typeof c === "string") : [];
-	const choices = CHOICES.filter((c) => offered.some((o) => choiceOf(o) === c));
+	const choices = CHOICES.filter((c) => offered.includes(c));
 	return {
 		toolName: str(a.toolName, "tool"),
 		command: str(a.command, ""),
 		description: str(a.description, "needs approval"),
 		choices: choices.includes("deny") ? choices : ["once", "deny"],
 		...(typeof a.chatLabel === "string" ? { chatLabel: a.chatLabel } : {}),
-		legacy: offered.includes("session"),
 		...(question ? { question } : {}),
 	};
 }
 const CHOICES: readonly Choice[] = ["once", "chat", "deny"];
 
-/** An answer as sent, with the names earlier versions used: "session" and "always" are "chat" now. */
 function choiceOf(c: string): Choice | undefined {
-	if (c === "session" || c === "always") return "chat";
 	return (CHOICES as readonly string[]).includes(c) ? (c as Choice) : undefined;
 }
 
@@ -165,7 +159,7 @@ export class Approvals {
 		}
 		// "Allow for this chat" is kept by the machine that asked, so nothing is stored here.
 		const choice = await this.ask({ sessionId: here.sessionId, bot: here.bot, toolName: r.toolName, command: r.command, description: here.description, keys: [], choices: r.choices, ...(r.chatLabel ? { chatLabel: r.chatLabel } : {}) }, signal);
-		return { choice: r.legacy && choice === "chat" ? "session" : choice };
+		return { choice };
 	}
 
 	/** Every request still waiting, oldest first. */

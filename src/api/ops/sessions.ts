@@ -83,9 +83,7 @@ async function update(p: Params, cx: OpContext) {
 	if (title !== undefined && !title.trim()) throw new ApiError("invalid_params", "A title cannot be empty.");
 	const pinned = p.optBool("pinned");
 	const archived = p.optBool("archived");
-	// `yolo` is how apps from before chat modes switch YOLO on (and off, back to the bot's mode).
-	const yolo = p.optBool("yolo");
-	const mode = p.has("mode") || p.raw.mode === null ? modeParam(p) : yolo === undefined ? undefined : yolo ? "yolo" : null;
+	const mode = modeParam(p);
 	const model = modelParam(cx, p, !row.remote_node);
 	const thinking = p.optEnum("thinking", THINKING_LEVELS as readonly ThinkingLevel[]);
 	if (cx.caller.kind === "member" && (mode !== undefined || pinned !== undefined || archived !== undefined)) throw new ApiError("not_allowed", "A network member can change only a chat's title, model and reasoning.");

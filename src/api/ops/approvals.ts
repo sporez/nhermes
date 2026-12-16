@@ -7,8 +7,7 @@ import { memberOwns, sessionOf } from "../lookup.ts";
 import type { Op } from "../ops.ts";
 import { approvalJson } from "../shapes/chat.ts";
 
-/** "session" and "always" are what clients from before the simpler permission model send; both mean "chat". */
-const CHOICES = ["once", "chat", "deny", "session", "always"] as const;
+const CHOICES = ["once", "chat", "deny"] as const;
 
 export const approvalOps: Op[] = [
 	{

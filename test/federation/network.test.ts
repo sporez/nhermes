@@ -178,7 +178,7 @@ test("a member's WebSocket reaches only shareable bots and its own chats; offlin
 		await assert.rejects(ws.call("sessions.get", { id: ownerChat.id }), (e: { code: string }) => e.code === "session_not_found");
 		await assert.rejects(ws.call("sessions.list", {}), (e: { code: string }) => e.code === "unknown_op");
 		const { session: mine } = await ws.call<{ session: { id: string } }>("sessions.create", { botId: "nasbot" });
-		await assert.rejects(ws.call("sessions.update", { id: mine.id, yolo: true }), (e: { code: string }) => e.code === "not_allowed");
+		await assert.rejects(ws.call("sessions.update", { id: mine.id, mode: "yolo" }), (e: { code: string }) => e.code === "not_allowed");
 		// Uploads only into its own chats.
 		const png = pngBytes(2, 2).toString("base64");
 		await assert.rejects(ws.call("sessions.attach", { id: ownerChat.id, data: png }), (e: { code: string }) => e.code === "session_not_found");

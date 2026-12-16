@@ -97,7 +97,7 @@ test("the app on alpha chats with beta's bot: calls, events, approvals and histo
 		const { session: renamed } = await http(n.a.port)<{ session: Session }>(`PATCH /sessions/${sid}`, { title: "NAS check", pinned: true });
 		assert.deepEqual([renamed.title, renamed.pinned], ["NAS check", true]);
 		assert.equal(n.b.core.sessions.get(sid)?.title, "NAS check");
-		await assert.rejects(http(n.a.port)(`PATCH /sessions/${sid}`, { yolo: true }), (e: { code: string }) => e.code === "not_allowed");
+		await assert.rejects(http(n.a.port)(`PATCH /sessions/${sid}`, { mode: "yolo" }), (e: { code: string }) => e.code === "not_allowed");
 
 		await http(n.a.port)(`DELETE /sessions/${sid}`);
 		assert.equal(n.a.core.sessions.get(sid), undefined);
@@ -272,7 +272,7 @@ test("a member on the encrypted port reaches only member operations, this machin
 		await assert.rejects(asMember.call("sessions.submit", { id: owners.session.id, text: "hi" }), (e: { code: string }) => e.code === "session_not_found");
 		const mine = await asMember.call<{ session: Session & { source: string } }>("sessions.create", {});
 		assert.equal(mine.session.source, `member:${b.core.members.self().id}`, "work a member started is never trusted");
-		await assert.rejects(asMember.call("sessions.update", { id: mine.session.id, yolo: true }), (e: { code: string }) => e.code === "not_allowed");
+		await assert.rejects(asMember.call("sessions.update", { id: mine.session.id, mode: "yolo" }), (e: { code: string }) => e.code === "not_allowed");
 		// The owner's API is not on the encrypted port.
 		const res = await new Promise<number>((resolve) => {
 			const req = httpsRequest({ host: "127.0.0.1", port: a.server.pskPort!, path: "/api/v1/sessions", ...target.tls }, (r) => resolve(r.statusCode ?? 0));

@@ -30,7 +30,7 @@ const fails = async (p: Promise<unknown>, code: string, message?: RegExp) => {
 	await assert.rejects(p, (e: unknown) => e instanceof ApiCallError && e.code === code && (message === undefined || message.test(e.message)));
 };
 
-type Bot = { id: string; name: string; displayName: string; description: string; model: { provider: string; id: string }; thinking: string; toolGroups: string[]; private: boolean; trusted: boolean; isDefault: boolean; kind: string };
+type Bot = { id: string; name: string; displayName: string; description: string; model: { provider: string; id: string }; thinking: string; toolGroups: string[]; audience: string; isDefault: boolean; kind: string };
 type Server = { name: string; url: string; headers: { name: string; value: string | null }[]; botIds: string[]; enabledForBot?: boolean; status: { state: string; since: number | null }; toolList?: { name: string }[] };
 
 test("bots: create, clone, update and delete a local bot; the default bot stays", async () => {
@@ -49,8 +49,8 @@ test("bots: create, clone, update and delete a local bot; the default bot stays"
 		assert.equal(g.core.bots.get("twin")!.instructions, "Be brief.");
 		await fails(g.api("POST /bots", { name: "x", cloneFrom: "nope" }), "bot_not_found");
 
-		const updated = await g.api<{ bot: Bot }>("PATCH /bots/helper", { displayName: "Helper 2", thinking: "low", private: true, tools: ["memory"] });
-		assert.deepEqual([updated.bot.displayName, updated.bot.thinking, updated.bot.private, updated.bot.toolGroups], ["Helper 2", "low", true, ["memory"]]);
+		const updated = await g.api<{ bot: Bot }>("PATCH /bots/helper", { displayName: "Helper 2", thinking: "low", audience: "me", tools: ["memory"] });
+		assert.deepEqual([updated.bot.displayName, updated.bot.thinking, updated.bot.audience, updated.bot.toolGroups], ["Helper 2", "low", "me", ["memory"]]);
 		const cleared = await g.api<{ bot: Bot }>("PATCH /bots/helper", { description: null });
 		assert.equal(cleared.bot.description, "");
 		await fails(g.api("PATCH /bots/helper", {}), "invalid_params", /Nothing to change/);
@@ -231,9 +231,9 @@ test("a member's bot is edited on its own machine, once that machine allows it",
 		await fails(a.api("POST /bots", { name: "newbie", node: "beta" }), "invalid_params", /already exists/);
 		await fails(a.api("POST /bots", { name: "far", node: "beta", workspace: "/tmp/x" }), "invalid_params", /only on beta/);
 		await fails(a.api("POST /bots", { name: "far", node: "beta", cloneFrom: "main" }), "invalid_params");
-		const hidden = await a.api<{ bot: Bot | null }>("POST /bots", { name: "hush", node: "beta", private: true });
-		assert.equal(hidden.bot, null, "a private bot is not shared");
-		assert.equal(b.core.bots.get("hush")!.audience, "me", "an older app's private: true is the me audience");
+		const hidden = await a.api<{ bot: Bot | null }>("POST /bots", { name: "hush", node: "beta", audience: "me" });
+		assert.equal(hidden.bot, null, "a just-me bot is not shared");
+		assert.equal(b.core.bots.get("hush")!.audience, "me");
 		const updated = await a.api<{ bot: Bot }>(`PATCH /bots/${id}`, { description: "Changed", displayName: "Nas" });
 		assert.deepEqual([updated.bot.id, updated.bot.description, updated.bot.displayName, updated.bot.kind], [id, "Changed", "Nas", "member"]);
 		assert.equal(b.core.bots.get("nasbot")!.description, "Changed");

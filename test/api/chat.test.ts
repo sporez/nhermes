@@ -47,7 +47,7 @@ after(async () => {
 
 const api = () => http(server.port);
 const socket = () => ApiSocketClient.connect(server.port);
-type Session = { id: string; botId: string; title: string; running: boolean; model: { provider: string; id: string }; thinking: string; yolo: boolean; messageCount: number };
+type Session = { id: string; botId: string; title: string; running: boolean; model: { provider: string; id: string }; thinking: string; mode: string | null; messageCount: number };
 type Item = { type: string; id: string; at?: number; text?: string; name?: string; status?: string; args?: Record<string, unknown>; durationMs?: number | null; isError?: boolean; result?: { text: string; truncated: boolean; length: number; json?: unknown } | null };
 type Turn = { id: string; status: string; startedAt: number; endedAt: number | null; user: { content: { type: string; text?: string }[]; requestId?: string } | null; items: Item[] };
 const chatEvents = (c: ApiSocketClient, sid: string) => c.events.filter((e) => e.sessionId === sid);
@@ -374,12 +374,12 @@ test("a denied call is a blocked tool item, and an interrupt ends the turn as in
 test("chat settings: title, pin, archive, model, reasoning and Bypass, announced as session.updated", async () => {
 	const c = await socket();
 	const sid = await newChat(c);
-	const { session } = await api()<{ session: Session }>(`PATCH /sessions/${sid}`, { title: "Plans", pinned: true, model: "faux/faux-2", thinking: "low", yolo: true });
+	const { session } = await api()<{ session: Session }>(`PATCH /sessions/${sid}`, { title: "Plans", pinned: true, model: "faux/faux-2", thinking: "low", mode: "yolo" });
 	assert.equal(session.title, "Plans");
 	assert.deepEqual(session.model, { provider: "faux", id: "faux-2" });
 	assert.equal(session.thinking, "low");
-	assert.equal(session.yolo, true);
-	const updated = await c.waitEvent((e) => e.event === "session.updated" && (e.data.session as Session).id === sid && (e.data.session as Session).yolo);
+	assert.equal(session.mode, "yolo");
+	const updated = await c.waitEvent((e) => e.event === "session.updated" && (e.data.session as Session).id === sid && (e.data.session as Session).mode === "yolo");
 	assert.equal((updated.data.session as Session).title, "Plans");
 	await assert.rejects(api()(`PATCH /sessions/${sid}`, { model: "faux/nope" }), (e: { code: string }) => e.code === "invalid_params");
 	await assert.rejects(api()(`PATCH /sessions/${sid}`, { thinking: "max" }), (e: { code: string }) => e.code === "invalid_params");
@@ -439,22 +439,22 @@ test("turns, items, events and approvals never carry a registered secret", async
 	await c.close();
 });
 
-test("a chat's own mode is kept on the chat; the older yolo switch sets it; null goes back to the bot's", async () => {
-	type Moded = { mode: string | null; effectiveMode: string; yolo: boolean; approvalMode: string };
+test("a chat's own mode is kept on the chat; null goes back to the bot's; older names are refused", async () => {
+	type Moded = { mode: string | null; effectiveMode: string };
 	const c = await socket();
 	const id = await newChat(c);
 	const set = async (params: Record<string, unknown>) => (await c.call<{ session: Moded }>("sessions.update", { id, ...params })).session;
+	const botMode = core.bots.require(core.sessions.require(id).bot).approvals.mode;
 	const before = await set({});
-	assert.deepEqual([before.mode, before.effectiveMode], [null, before.approvalMode]);
+	assert.deepEqual([before.mode, before.effectiveMode], [null, botMode]);
+	assert.equal("yolo" in before || "approvalMode" in before, false, "the older fields are gone");
 	const ask = await set({ mode: "ask" });
-	assert.deepEqual([ask.mode, ask.effectiveMode, ask.yolo], ["ask", "ask", false]);
+	assert.deepEqual([ask.mode, ask.effectiveMode], ["ask", "ask"]);
 	assert.equal(core.sessions.require(id).mode, "ask", "stored on the chat, so a restart keeps it");
-	const yolo = await set({ yolo: true });
-	assert.deepEqual([yolo.mode, yolo.yolo], ["yolo", true]);
-	assert.equal((await set({ mode: "manual" })).mode, "ask", "the older name for ask");
+	assert.equal((await set({ mode: "yolo" })).effectiveMode, "yolo");
 	const cleared = await set({ mode: null });
-	assert.deepEqual([cleared.mode, cleared.effectiveMode], [null, cleared.approvalMode]);
-	await assert.rejects(set({ mode: "sometimes" }), { code: "invalid_params" });
+	assert.deepEqual([cleared.mode, cleared.effectiveMode], [null, botMode]);
+	for (const bad of ["sometimes", "manual", "off"]) await assert.rejects(set({ mode: bad }), { code: "invalid_params" });
 });
 
 test("a network member sees only the chats it started, cannot list chats, and cannot switch approvals off", async () => {
@@ -466,7 +466,6 @@ test("a network member sees only the chats it started, cannot list chats, and ca
 	const owners = await api()<{ session: Session }>("POST /sessions", {});
 	await assert.rejects(server.api.ops.call(op("sessions.get"), { id: owners.session.id }, cx), (e: { code: string }) => e.code === "session_not_found");
 	await assert.rejects(server.api.ops.call(op("sessions.list"), {}, cx), (e: { code: string }) => e.code === "unknown_op");
-	await assert.rejects(server.api.ops.call(op("sessions.update"), { id: own.session.id, yolo: true }, cx), (e: { code: string }) => e.code === "not_allowed");
 	await assert.rejects(server.api.ops.call(op("sessions.update"), { id: own.session.id, mode: "ask" }, cx), (e: { code: string }) => e.code === "not_allowed");
 	const { items } = (await server.api.ops.call(op("bots.list"), {}, cx)) as { items: { id: string }[] };
 	assert.deepEqual(items.map((b) => b.id), ["main", "ops"]);

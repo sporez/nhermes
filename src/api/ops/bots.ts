@@ -38,11 +38,6 @@ function localOnly(bot: Bot, what: string): void {
 function fieldsOf(p: Params, keys: readonly string[]): Record<string, unknown> {
 	const out: Record<string, unknown> = {};
 	for (const k of keys) if (p.raw[k] !== undefined) out[k] = p.raw[k];
-	// Older apps send private (true is the "me" audience, false "network").
-	if (out.private !== undefined) {
-		if (out.audience === undefined) out.audience = out.private === true ? "me" : "network";
-		delete out.private;
-	}
 	return out;
 }
 

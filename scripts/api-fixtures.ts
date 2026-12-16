@@ -435,7 +435,7 @@ try {
 
 	// The network.
 	save("network.json", await a.api("POST /network/refresh"));
-	save("network-update.json", await a.api("PATCH /network", { acceptBotEdits: true }));
+	save("network-update.json", await a.api("PATCH /network", { managed: true }));
 	const joinCode = await a.api<{ code: string; expiresAt: number }>("POST /network/invite");
 	save("network-preview.json", await c.api("POST /network/preview", { code: joinCode.code }));
 	// A real code carries a (throwaway) secret; the fixture has the shape of one for a documentation address.

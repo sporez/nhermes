@@ -242,10 +242,12 @@ test("config tools: always a card for the owner (even in YOLO), with a diff; den
 		assert.equal(denied[0]!.isError, true);
 		assert.notEqual(core.bots.require("main").description, "Hacked");
 		assert.equal(cards.length, 2);
-		// "always" from an older client counts as "chat", which keeps the answer for this chat only.
+		// "chat" keeps the answer for this chat only; the older "always" is refused.
 		const s = await core.sessions.create("main");
 		const ask = core.approvals.ask({ sessionId: s.id, bot: "main", toolName: "self_update", command: "x", description: "x", keys: ["config:self_update"], choices: ["once", "chat", "deny"] }, new AbortController().signal);
-		core.approvals.answer(core.approvals.pendingFor(s.id)[0]!.requestId, "always");
+		const pending = core.approvals.pendingFor(s.id)[0]!.requestId;
+		assert.throws(() => core.approvals.answer(pending, "always"), /answered with one of/);
+		core.approvals.answer(pending, "chat");
 		assert.equal(await ask, "chat");
 		assert.deepEqual(core.approvals.rules("bot:main"), []);
 		assert.deepEqual(core.approvals.rules(`session:${s.id}`), ["config:self_update"]);

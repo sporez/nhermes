@@ -7,14 +7,10 @@ import type { Op, OpContext } from "../ops.ts";
 import type { Params } from "../params.ts";
 import { networkJson } from "../shapes/network.ts";
 
-/** `managed`, or one of the three switches it replaced, which older apps send: each sets the one switch. */
-const SWITCHES = ["managed", "acceptKeys", "acceptBotEdits", "acceptLogins"] as const;
-
 function update(p: Params, cx: OpContext) {
-	const given = SWITCHES.map((k) => p.optBool(k)).filter((on) => on !== undefined);
-	if (given.length === 0) throw new ApiError("invalid_params", "Give managed: true or false.");
-	if (new Set(given).size > 1) throw new ApiError("invalid_params", "These switches are one now (managed): give one value.");
-	cx.core.members.setManaged(given[0]!);
+	const managed = p.optBool("managed");
+	if (managed === undefined) throw new ApiError("invalid_params", "Give managed: true or false.");
+	cx.core.members.setManaged(managed);
 	return networkJson(cx.core);
 }
 
