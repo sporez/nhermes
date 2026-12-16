@@ -61,6 +61,11 @@ Status per phase: see `docs/STATUS.md`.
   with whole tool and MCP results, attachments with ids, approvals on every device, typed settings), the
   app's engine moved onto it, the Hermes layer and Vory removed, native push. Plan: `docs/CLIENT-API.md`
   (done 2026-10-23, live on the owner's gateways).
+- [x] **13. A simpler permission model**: three modes (Ask, Smart, YOLO) per bot, chat and scheduled task;
+  reading never asks; an always-ask list matched on the command; command-keyed "Allow all … in this chat"
+  answers; delegation never loosening, across machines too; "Who can use this bot"; one network switch;
+  configured peers removed; Jev measured on real history first. Plan: `docs/PERMISSIONS.md`, in plain words
+  `docs/SECURITY.md` (done 2026-12-16; not yet on a deployed gateway).
 
 ## Future
 

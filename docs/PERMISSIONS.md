@@ -1,6 +1,6 @@
 # Simpler permissions (plan)
 
-Status: P0 to P4 done. P5 is next.
+Status: done (P0 to P5, 2026-12-16). Not yet on a deployed gateway.
 
 ## Goal
 
@@ -74,7 +74,14 @@ in their head, losing little real protection:
   the three card answers with `chatLabel`, the bot editor's mode and "Who can use this bot" (no Trusted switch or
   Always Allowed screen), a task's mode, and the one Network switch, with refreshed contract fixtures. Found on the
   way: `scripts/api-fixtures.ts` and `scripts/panel-dev.ts` still called the removed per-switch setters.
-- [ ] P5. Cleanup and docs pass
+- [x] P5. Cleanup and docs pass. The client API no longer sends or accepts the older fields and values
+  (`yolo`, `approvalMode`, `private`, a task's `approvals`, `acceptKeys`/`acceptBotEdits`/`acceptLogins`,
+  the `session`/`always` answers, the `manual`/`off` mode names), and a member gateway no longer maps
+  `chat` to an older member's `session`; the owner is the only user, so nothing waits for older apps.
+  config.yaml files with the older keys are still rewritten at startup. `AGENTS.md`, `ARCHITECTURE.md`,
+  `docs/API.md` ("Evolution"), `docs/OPERATIONS.md`, `docs/SPACES.md`, `docs/MCP.md` and notes at the top of
+  `docs/FEDERATION.md`, `docs/SECRETS-AND-REVIEW.md`, `docs/REMOTE-BOT-EDITS.md` and `docs/LOGINS.md` say
+  what is true now.
 
 ### P0. Jev replay (decision gate)
 

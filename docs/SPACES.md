@@ -37,9 +37,9 @@ Decided so far:
   `nhermes-<tag>-<bot>-<id>`, where `<tag>` is four hex characters of a hash of the gateway's data directory; the
   sweep deletes only names with its own `nhermes-<tag>-` prefix. `cua sb ls` is the only record of what exists.
   A call using a space counts it as in use (`Spaces.use`), and idle deletion skips it.
-- Opening a space is an ordinary tool call under the bot's approval policy: `space_open`, `space_list`,
-  `space_close`, `space_shell` and `space_copy` run in `smart` mode and ask in `manual` mode (the desktop tools
-  follow their usual policy). `space_shell` is not scanned like `bash`: a space has no route to the LAN and is
+- Opening a space is an ordinary tool call under the work's approval mode (`docs/SECURITY.md`): `space_list`
+  reads, and `space_open`, `space_close`, `space_shell` and `space_copy` are changes, which ask in Ask mode, go
+  to Jev in Smart and run in YOLO (the desktop tools follow their usual rules). `space_shell` is not scanned like `bash`: a space has no route to the LAN and is
   thrown away, so its commands (`sudo`, installs) are ordinary there; `space_copy` asks when it would write a
   sensitive file on the bot's machine, read the gateway's own files, or send a sensitive file into a space. Work
   a network member's bot started opens a space like any other change, under the mode the work was sent with

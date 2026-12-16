@@ -3,11 +3,8 @@
 How nHermes decides what a bot may do without asking you, in plain terms. These rules were decided on
 2026-12-16 to replace an older set that worked but was hard to remember.
 
-**Status:** being built, in the phases in `docs/PERMISSIONS.md`. Live in the gateway now: the three modes,
-reading never asks, the always-ask list, the gateway's files refused, the three card answers, Jev in Smart
-mode, delegation never loosening on this machine, a chat's or a task's own mode, scheduled tasks asking you,
-the Manage nHermes tool group in place of "trusted", "Who can use this bot", no more configured peers, the
-single network switch, and the mode travelling to other machines. Still to come: the app showing all of it.
+**Status:** built in the gateway, the panel and the nHermes app (`docs/PERMISSIONS.md`), and tested on
+throwaway gateways. Not yet running on a deployed gateway.
 
 ## The short version
 

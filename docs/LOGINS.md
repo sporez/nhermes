@@ -2,6 +2,9 @@
 
 Status: implemented (L0–L4); xAI device-code sign-in verified live on two members from a third machine's panel.
 
+Since then (2026-12-16, `docs/PERMISSIONS.md`): the sign-in switch, the keys switch and the edit switch are one,
+"Let my other machines manage this one". The sections below keep their history.
+
 ## Goal
 
 Log a gateway into a model provider (xAI/Grok, OpenAI Codex, ChatGPT, GitHub Copilot, Kimi, Anthropic,

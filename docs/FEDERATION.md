@@ -7,6 +7,13 @@ sessions in `src/federation/proxy.ts`, the member link in `link.ts`, `vory.ts`) 
 (`docs/CLIENT-API.md`, `docs/API.md`). Those sections keep their history; the bullets that say so describe how it
 works now.
 
+Note (2026-12-16): the simpler permission model (`docs/PERMISSIONS.md`, `docs/SECURITY.md`) removed hand-listed
+`peer:` bots (a config that still has one skips it with a warning), replaced `private: true` with "Who can use
+this bot" (`audience`: `me`, `bots` or `network`), folded the three network switches into one ("Let my other
+machines manage this one"), and replaced "work a member started is never trusted" with the mode travelling: work
+sent to another machine runs there no looser than it did where it started. Sections below that say otherwise
+keep their history.
+
 ## Goal
 
 Any number of machines run the same `nhermes serve` and form one network of equals. Adding a machine is

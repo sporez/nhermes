@@ -84,10 +84,16 @@ changes to these areas as security-relevant:
 
 - Approvals are enforced on the server (`src/core/approvals.ts`, `policy.ts`, `review.ts`), never only
   in a client. A client can only answer a request the server raised.
-- Delegation never raises privileges. A denied action must not succeed by routing it through a trusted
-  bot, a member gateway, a job or a room.
-- Every command in a shell line must be allowed on its own. A chat's "Allow all …" answer covers only
-  its own commands, only in that chat, and never the always-ask list (`docs/SECURITY.md`).
+- The model is in `docs/SECURITY.md`: three modes (Ask, Smart, YOLO), set per bot and overridable per chat
+  and per scheduled task by the owner only. Reading never asks. The always-ask list (disks, reboots, SSH
+  access, firewalls, changes to nHermes) asks the owner in every mode, never Jev; the gateway's own config,
+  secrets and databases are refused in every mode.
+- Delegation never loosens. Work runs in the strictest mode of the chat it started in and every bot it
+  passed through, and that mode travels to other machines. A denied action must not succeed by routing it
+  through another bot, a member gateway, a job or a room.
+- Every command in a shell line must be allowed on its own. A chat's "Allow all `<command>` commands in
+  this chat" answer is keyed on the command's first word, covers only that chat, is kept nowhere else, and
+  is never offered for the always-ask list.
 - Bot shells get a scrubbed environment. Known secret values are redacted from tool output, transcripts
   and events. Keep it that way when adding a tool, event or log line.
 - Secrets are write-only in the panel and CLI. Never log, return or echo a token, key or PSK.
@@ -157,8 +163,8 @@ changes to these areas as security-relevant:
 
 Each change lands as a tested commit, with its docs updated in the same commit:
 
-- `docs/API.md` when an operation, event, field or error code is added (never removed or changed within
-  v1), and `scripts/api-fixtures.ts` when a client's contract tests should see it.
+- `docs/API.md` when an operation, event, field or error code changes (the API changes together with the
+  app; see its "Evolution"), and `scripts/api-fixtures.ts` when a client's contract tests should see it.
 - `docs/STATUS.md` when something is newly verified, automated or live. Say which, and against what.
 - `docs/BACKLOG.md` when a phase item finishes or new work is deferred.
 - `docs/OPERATIONS.md` when install, config, CLI or panel use changes.

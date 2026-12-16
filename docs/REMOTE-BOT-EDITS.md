@@ -2,6 +2,10 @@
 
 Status: implemented.
 
+Since then (2026-12-16, `docs/PERMISSIONS.md`): the edit switch (`acceptBotEdits`) is part of the one switch "Let
+my other machines manage this one"; `trusted` and `private` became the "Manage nHermes" tool group and
+`audience`; `bots.rules` and configured peers are gone. The sections below keep their history.
+
 ## Goal
 
 Any gateway's panel manages every bot in the network. The Bots screen keeps its local list and adds a

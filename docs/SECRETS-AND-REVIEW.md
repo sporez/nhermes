@@ -2,8 +2,10 @@
 
 Status: implemented (S1–S6); decisions recorded at the end.
 
-The review's place in the guard has since changed: in Smart mode it answers every change, not a pattern
-list. See `docs/SECURITY.md` and `docs/PERMISSIONS.md`.
+Since then (2026-12-16) the permission model this plan worked within was replaced (`docs/PERMISSIONS.md`, in
+plain words `docs/SECURITY.md`): in Smart mode the review answers every change, not a pattern list; `trusted`
+bots, configured peers (and their `tokenEnv`) and "accept keys from network members" are gone, the last folded
+into the one switch "Let my other machines manage this one". The sections below keep their history.
 
 ## Goal
 
@@ -24,7 +26,7 @@ list. See `docs/SECURITY.md` and `docs/PERMISSIONS.md`.
 - Readers: `NHERMES_TOKEN` (startup), `PUSHOVER_*` (startup), provider keys referenced from Pi's
   `models.json` as `$NAME` and catalog provider keys such as `NEURALWATT_API_KEY` (read when Pi
   resolves the provider; setting or removing a catalog key also adds or withdraws its models), a bot's `secrets:` list for
-  `http_request` (`{{secret:NAME}}`, at call time), a configured peer's `tokenEnv` (at call time).
+  `http_request` (`{{secret:NAME}}`, at call time).
 - `GET /api/env` listed a fixed set of names for Vory with redacted values; nothing could change them. It went
   with the Hermes layer; the nHermes app uses `keys.list`, `keys.set` and `keys.delete` (`docs/API.md`), which
   never return a value.
@@ -52,7 +54,7 @@ list. See `docs/SECURITY.md` and `docs/PERMISSIONS.md`.
   unsets it. Variables read only at startup (`NHERMES_TOKEN`, `PUSHOVER_*`) report "takes effect
   after a restart", like config edits do.
 - A catalogue of known names, each with a description and where it is used: the built-ins above,
-  `$NAME` references found in `models.json`, the keys of the catalog providers (`src/models/`), every bot's `secrets:` list, every peer `tokenEnv`, and
+  `$NAME` references found in `models.json`, the keys of the catalog providers (`src/models/`), every bot's `secrets:` list, and
   `OPENROUTER_API_KEY` (S4). Unknown names in the file are listed as "not used by anything".
 - Each entry shows: set or not, set in `secrets.env` or by the process environment (then read-only
   here), last changed, and the last four characters only when the owner asks to identify a key.

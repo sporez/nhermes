@@ -70,10 +70,11 @@ successful when it was not.
   `mcp.action` and `mcp.setForBot` (`docs/API.md`), which also add and edit servers.
 - **Approvals.** `decide()` (`src/core/policy.ts`) classifies calls, and the `guard` hook
   (`src/agent/extensions.ts`) enforces them. Work a network member started (session source
-  `member:<node>`) is never trusted and is not reviewed by Jev. Its asks are relayed to the owner
-  through the member (`fromMachine` in `src/core/approvals.ts`, used by `src/tools/delegate.ts` and the member chat link, `src/federation/chats.ts`), and
-  configuration changes are refused. Otherwise it runs under normal policy at the strictest mode in
-  the chain.
+  `member:<node>`) runs in the stricter of the mode it was sent with and this machine's bot's, and is not
+  reviewed by Jev. Its asks are relayed to the owner through the member (`fromMachine` in
+  `src/core/approvals.ts`, used by `src/tools/delegate.ts` and the member chat link, `src/federation/chats.ts`),
+  and configuration changes are refused unless this machine lets the others manage it (then each asks the
+  owner).
 
 ## The MCP specification we build on
 

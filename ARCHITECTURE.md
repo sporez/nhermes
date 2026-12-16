@@ -123,8 +123,8 @@ records the call's intent:
    argument.
 2. `src/core/policy.ts` applies the work's mode (`docs/SECURITY.md`): reads run; the gateway's own files are
    refused; the always-ask list asks the owner in every mode; a change runs in `yolo`, asks in `ask`, and
-   goes to Jev first in `smart`. The mode is the strictest of the chat's (its YOLO switch, else its bot's)
-   and every bot the work passed through.
+   goes to Jev first in `smart`. The mode is the strictest of the chat's (its own mode, a scheduled task's, or
+   its bot's) and every bot the work passed through (`workMode` in `src/agent/extensions.ts`).
 3. `ask` creates an approval request, announces it to every owner socket (`approval.requested`, for every
    chat, followed or not), and waits (cancellable by interrupt, with a timeout that fails closed). The
    answer is an ordinary call from any device; every socket hears `approval.resolved`.
@@ -333,8 +333,8 @@ has one (`federation/notify.ts`), one hop at most.
   gateway settings stay editable only on that machine. The client API's bot settings for a `<bot>-<node>`
   follow the same path (`src/federation/manage-client.ts`), under the same switch. The same switch covers its MCP servers (`/federation/manage/mcp/*`); key values never travel.
 - **MCP servers belong to the machine that configures them**: only its bots call them, and the calls go
-  out from that machine. Another machine reaches them by delegating to such a bot, so the work stays
-  untrusted there and its approvals come back to the chat that started it; there is no second path.
+  out from that machine. Another machine reaches them by delegating to such a bot, so the work runs
+  there no looser than it did where it started, and its approvals come back to that chat; there is no second path.
 - **Signing members in (`src/federation/logins.ts`, `docs/LOGINS.md`):** when a gateway's owner allows it
   (the same switch), other members' panels, their apps (`logins.*` with `node`) and `nhermes auth --machine`
   call `/federation/logins/*` over the pair secret. The login runs in that gateway's `core/logins.ts`; codes and prompts travel, credentials do not.
@@ -343,7 +343,7 @@ has one (`federation/notify.ts`), one hop at most.
   leaves it out of the other bots' roster, and `delegate` answers as if it did not exist. Any bot can still
   delegate to others and is still listed on its own gateway. Older configs' `private: true` is `me`.
 - **Privileges never escalate through delegation:** a delegated task runs under the strictest approval mode
-  of its chat and every bot in the chain.
+  of its chat and every bot in the chain, on this machine or another (the mode travels with `sessions.create`).
 
 ## Group chats (`src/core/rooms.ts`)
 
@@ -366,7 +366,7 @@ bot messages bound it.
   indented in prompts so a bot cannot write a line that reads as the owner's.
 - **Notifications:** one when an exchange settles or is bounded with new bot replies.
 - **Members' bots** answer on their own machine: their room session is made there with `sessions.create
-  {kind: "room"}` (as work this gateway started, so untrusted there and its approvals come back here),
+  {kind: "room"}` (as work this gateway started: it runs no looser there than here, and its approvals come back here),
   catalogued here under the same id so the app opens it through the member, and each turn runs with
   `runOnPeer` keyed by the turn. Its prompt is kept in `room_turns`, so a restart sends it again under the
   same key and the member drops the repeat. An offline member's turn fails at once.
