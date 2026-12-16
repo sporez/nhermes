@@ -8,6 +8,7 @@ import { type CoreOptions, createCore } from "../src/app.ts";
 import type { BotConfig, Config, McpServerConfig } from "../src/config.ts";
 import type { SessionEvent } from "../src/core/events.ts";
 import { setLogLevel } from "../src/log.ts";
+import { DEFAULT_TOOL_GROUPS } from "../src/core/bots.ts";
 
 setLogLevel((process.env.NHERMES_LOG_LEVEL as "debug" | undefined) ?? "error");
 
@@ -43,7 +44,7 @@ export function testConfig(dir: string, bots?: BotConfig[], extra: Partial<Confi
 		spaces: { cua: join(dir, "no-such-cua"), image: "linux", perBot: 2, total: 3, idleMinutes: 30 },
 		bots: bots ?? [
 			{ name: "main", displayName: "Main", default: true, instructions: "You are the main test bot." },
-			{ name: "ops", displayName: "Ops", instructions: "You are the ops test bot.", trusted: true },
+			{ name: "ops", displayName: "Ops", instructions: "You are the ops test bot.", tools: [...DEFAULT_TOOL_GROUPS, "gateway"] },
 		],
 		...extra,
 	};

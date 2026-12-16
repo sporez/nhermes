@@ -74,12 +74,12 @@ export function lineDiff(before: string, after: string): string {
 }
 
 /**
- * What gateway_bot_update / gateway_bot_add may set. Left out even for trusted bots: sharedMemory (reaches other
+ * What gateway_bot_update / gateway_bot_add may set. Left out even for bots that manage nHermes: sharedMemory (reaches other
  * bots' data), secrets and peer (name environment variables that hold secrets, which a bot could then send out).
  */
-export const BOT_FIELDS = ["displayName", "description", "default", "instructions", "soulFile", "model", "thinking", "tools", "skills", "recentChats", "approvals", "trusted", "private", "workspace", "host", "browser", "desktop"] as const;
+export const BOT_FIELDS = ["displayName", "description", "default", "instructions", "soulFile", "model", "thinking", "tools", "skills", "recentChats", "approvals", "private", "workspace", "host", "browser", "desktop"] as const;
 
-/** Gateway settings a trusted bot may change (no server address or port, no key variable names). */
+/** Gateway settings a bot that manages nHermes may change (no server address or port, no key variable names). */
 function gatewayPatchOf(raw: Record<string, unknown>): GatewayPatch {
 	const rec = (v: unknown, keys: string[], where: string): Record<string, unknown> => {
 		if (v === undefined) return {};
@@ -130,7 +130,7 @@ export function aboutText(late: LateServices, services: SelfServices, bot: Bot):
 		"About you and nHermes:",
 		`You are a bot in nHermes, a self-hosted agent gateway named "${c.server.publicName}" on the machine "${machine}". The owner reaches you through the nHermes app (Mac, iPhone, iPad) or the web panel (${where}/panel/). One process runs the bots, sessions, memory, skills, scheduler and the approval guard.`,
 		"Your settings right now:",
-		`- model ${bot.model.provider}/${bot.model.modelId}, thinking ${bot.thinking}; approvals ${bot.approvals.mode}${bot.trusted ? "; trusted (an infrastructure bot)" : ""}`,
+		`- model ${bot.model.provider}/${bot.model.modelId}, thinking ${bot.thinking}; approvals ${bot.approvals.mode}${bot.toolGroups.includes("gateway") ? "; can manage nHermes" : ""}`,
 		`- tool groups: ${bot.toolGroups.join(", ") || "none"}; commands run ${whereCommandsRun(bot)}; workspace ${bot.workspace}`,
 		`- active skills: ${skills.join(", ") || "none"}; shared memory: ${bot.sharedMemory.join(", ") || "none"}; scheduled jobs: ${jobs}`,
 		`Documentation (read it only when asked about nHermes or yourself; read the whole file): ${INSTALL_DIR}. You can list and read it with nhermes_docs.`,
@@ -138,8 +138,8 @@ export function aboutText(late: LateServices, services: SelfServices, bot: Bot):
 		`- approvals, secrets and the Jev reviewer: ${d("docs/SECRETS-AND-REVIEW.md")}; the client API: ${d("docs/API.md")}; browser and desktop: ${d("docs/COMPUTER_USE.md")}`,
 		"How things change:",
 		"- You can change your own description, instructions, model, thinking and skills, and your own memory and scheduled jobs. self_models lists the models you can switch to. Every settings change asks the owner first, and you never edit config.yaml or the gateway's files yourself.",
-		`- Only the owner${bot.trusted ? " or a trusted bot (you are one)" : " or a trusted bot"} can change tools, trust, approvals, hosts, other bots and gateway settings.`,
-		"- Only the owner can handle secrets, tokens, the panel password, network invitations and backups. Software updates need a trusted bot and the owner's approval.",
+		`- Only the owner, or a bot with the Manage nHermes tools${bot.toolGroups.includes("gateway") ? " (you are one)" : ""} asking the owner, can change tools, approvals, hosts, other bots and gateway settings.`,
+		"- Only the owner can handle secrets, tokens, the panel password, network invitations and backups. Software updates need the Manage nHermes tools and the owner's approval.",
 		"- The owner can do all of it in the panel, in the nHermes app, or by editing config.yaml and running `nhermes reload`.",
 	].join("\n");
 }
@@ -221,12 +221,12 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		name: "self_info",
 		description:
 			"Your own configuration in nHermes: the config.yaml entry, what is in effect and runtime overrides (never secrets). " +
-			"A trusted bot can pass bot to see another bot, or gateway: true for the gateway's settings and every bot.",
+			"A bot with the Manage nHermes tools can pass bot to see another bot, or gateway: true for the gateway's settings and every bot.",
 		parameters: Type.Object({ bot: Type.Optional(Type.String()), gateway: Type.Optional(Type.Boolean()) }),
 		replay: "safe",
 		execute: async (args, api) => {
 			const me = botOf(api.conversationId as number);
-			if ((args.gateway || (args.bot && args.bot !== me.name)) && !me.trusted) throw new Error("only a trusted bot can look at other bots or the gateway");
+			if ((args.gateway || (args.bot && args.bot !== me.name)) && !me.toolGroups.includes("gateway")) throw new Error("only a bot with the Manage nHermes tools can look at other bots or the gateway");
 			const view = configView(services.view);
 			if (args.gateway) return text(JSON.stringify(view, null, 2));
 			const entry = view.bots.find((b) => b.name === (args.bot ?? me.name));
@@ -283,7 +283,7 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 			const bot = botOf(api.conversationId as number);
 			const patch = args as Record<string, unknown>;
 			const extra = Object.keys(patch).filter((k) => !(SELF_FIELDS as readonly string[]).includes(k));
-			if (extra.length > 0) throw new Error(`you cannot change ${extra.join(", ")} yourself; ask the owner (or a trusted bot) to`);
+			if (extra.length > 0) throw new Error(`you cannot change ${extra.join(", ")} yourself; ask the owner (or a bot with the Manage nHermes tools) to`);
 			const keys = SELF_FIELDS.filter((k) => patch[k] !== undefined);
 			if (keys.length === 0) throw new Error("nothing to change");
 			if (typeof args.model === "string" && !services.modelExists(args.model)) throw new Error(`unknown model "${args.model}" (use provider/model)`);
@@ -323,10 +323,10 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		},
 	});
 
-	// Gateway-wide tools: trusted bots only (the guard also refuses them through an untrusted delegation chain).
-	const trusted = (api: { conversationId: unknown }) => {
+	// Gateway-wide tools: offered only with the "gateway" group (Manage nHermes); each change asks the owner.
+	const manager = (api: { conversationId: unknown }) => {
 		const bot = botOf(api.conversationId as number);
-		if (!bot.trusted) throw new Error("only a trusted bot can change the gateway or other bots");
+		if (!bot.toolGroups.includes("gateway")) throw new Error("only a bot with the Manage nHermes tools can change the gateway or other bots");
 		return bot;
 	};
 	const settings = () => services.settings();
@@ -337,7 +337,7 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		parameters: Type.Object({ name: Type.String(), patch: Obj }),
 		replay: "safe",
 		execute: async (args, api) => {
-			const me = trusted(api);
+			const me = manager(api);
 			const patch = botPatchOf(args.patch, "owner only");
 			wrap(() => settings().withBackup(() => settings().editBot(args.name, patch as BotPatch)));
 			audit(api, me, "gateway_bot_update", { bot: args.name, patch });
@@ -350,7 +350,7 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		parameters: Type.Object({ config: Obj }),
 		replay: "safe",
 		execute: async (args, api) => {
-			const me = trusted(api);
+			const me = manager(api);
 			const { name, ...rest } = args.config;
 			if (typeof name !== "string") throw new Error("config.name is required");
 			const entry = { name, ...botPatchOf(rest, "owner only") } as BotConfig;
@@ -365,7 +365,7 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		parameters: Type.Object({ name: Type.String() }),
 		replay: "safe",
 		execute: async (args, api) => {
-			const me = trusted(api);
+			const me = manager(api);
 			if (args.name === me.name) throw new Error("a bot cannot remove itself");
 			wrap(() => settings().withBackup(() => settings().removeBot(args.name)));
 			audit(api, me, "gateway_bot_remove", { bot: args.name });
@@ -378,7 +378,7 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		parameters: Type.Object({ patch: Obj }),
 		replay: "safe",
 		execute: async (args, api) => {
-			const me = trusted(api);
+			const me = manager(api);
 			const patch = gatewayPatchOf(args.patch);
 			const result = wrap(() => settings().withBackup(() => settings().setGateway(patch)));
 			audit(api, me, "gateway_update", { patch });
@@ -391,7 +391,7 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		parameters: Type.Object({}),
 		replay: "safe",
 		execute: async (_args, api) => {
-			const me = trusted(api);
+			const me = manager(api);
 			const result = wrap(() => settings().reload());
 			audit(api, me, "gateway_reload", result);
 			return text(`Reloaded: ${JSON.stringify(result)}`);
@@ -409,7 +409,7 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		parameters: Type.Object({ name: Type.String(), skillMd: Type.String(), files: Type.Optional(Type.Record(Type.String(), Type.String())), bot: Type.Optional(Type.String()) }),
 		replay: "safe",
 		execute: async (args, api) => {
-			const me = trusted(api);
+			const me = manager(api);
 			const written = services.skills.write(skillRoot(args.bot), args.name, args.skillMd, args.files);
 			audit(api, me, "gateway_skill_write", { skill: args.name, bot: args.bot ?? "(global)", files: written });
 			return text(`Wrote skill "${args.name}" (${written.join(", ")}).`);
@@ -421,7 +421,7 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		parameters: Type.Object({ name: Type.String(), bot: Type.Optional(Type.String()) }),
 		replay: "safe",
 		execute: async (args, api) => {
-			const me = trusted(api);
+			const me = manager(api);
 			services.skills.remove(skillRoot(args.bot), args.name);
 			audit(api, me, "gateway_skill_delete", { skill: args.name, bot: args.bot ?? "(global)" });
 			return text(`Deleted skill "${args.name}".`);
@@ -435,7 +435,7 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		parameters: Type.Object({ action: Type.Union([Type.Literal("status"), Type.Literal("check"), Type.Literal("update"), Type.Literal("rollback")]), force: Type.Optional(Type.Boolean()) }),
 		replay: "safe",
 		execute: async (args, api) => {
-			const me = trusted(api);
+			const me = manager(api);
 			const show = (v: unknown) => JSON.stringify(v, (k, x) => (k === "remote" ? withoutCredentials(x as string) : x), 2);
 			try {
 				if (args.action === "status") return text(show(services.updates().status()));
@@ -453,7 +453,10 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 	});
 
 	return {
-		groups: new Map([["self", [info, modelsTool, docs, update, skillWrite, skillDelete, botUpdate, botAdd, botRemove, gwUpdate, reload, gwSkillWrite, gwSkillDelete, software] as ToolRegistration[]]]),
+		groups: new Map([
+			["self", [info, modelsTool, docs, update, skillWrite, skillDelete] as ToolRegistration[]],
+			["gateway", [botUpdate, botAdd, botRemove, gwUpdate, reload, gwSkillWrite, gwSkillDelete, software] as ToolRegistration[]],
+		]),
 		promptParts: [(bot) => (bot.toolGroups.includes("self") ? aboutText(late, services, bot) : undefined)],
 	};
 }

@@ -6,7 +6,7 @@ import { defineExtension, type Extension, hook, section, ToolTask } from "@earen
 import type { ApprovalMode, Config } from "../config.ts";
 import type { Approvals } from "../core/approvals.ts";
 import type { Bot } from "../core/bots.ts";
-import { isConfigCall, needsTrust } from "../core/classify.ts";
+import { isConfigCall, managesGateway } from "../core/classify.ts";
 import { decide, describeCall, NOT_APPROVED, strictest } from "../core/policy.ts";
 import type { JevReviewer, ReviewLog, ReviewRequest } from "../core/review.ts";
 import type { Sessions } from "../core/sessions.ts";
@@ -192,7 +192,7 @@ export function guardExtension(deps: AgentDeps): Extension {
 					const attention = deps.attentionSession(row.id);
 					const chatRules = [...new Set([...approvals.rules(`session:${row.id}`), ...approvals.rules(`session:${attention}`)])];
 					// Delegation never loosens: work runs in the strictest mode of the chat it started in (its YOLO switch,
-					// else its bot's mode) and every bot it passed through; it is trusted only if every bot is.
+					// else its bot's mode) and every bot it passed through.
 					const chain = deps.delegationChain(row.id);
 					const rootBot = chain.at(-1) ?? bot;
 					// The chat's own mode, a scheduled task's mode, or the bot's.
@@ -200,17 +200,13 @@ export function guardExtension(deps: AgentDeps): Extension {
 					const chatMode = root?.mode ?? deps.jobMode?.(attention) ?? rootBot.approvals.mode;
 					const job = root?.kind === "job";
 					const mode = strictest([...(row.id === attention ? [] : [bot, ...chain.slice(0, -1)]).map((b) => b.approvals.mode), chatMode]);
-					// Trust does not cross machines: work a network member started is never trusted here.
 					const source = sessions.get(attention)?.source ?? "";
 					const fromMember = source.startsWith("member:");
 					// The owner's own chat relayed from their client on a member (memberSource in src/federation/members.ts).
 					const relayed = fromMember && source.endsWith(":owner");
-					const effective: Bot = { ...bot, trusted: bot.trusted && chain.every((b) => b.trusted) && !fromMember };
 					const args = call.arguments as Record<string, unknown>;
-					// Trusted-only tools are refused, not asked, when the work is not trusted end to end.
-					if (needsTrust(call.name, args, bot.name) && !effective.trusted) {
-						return { block: `${call.name} is only available to trusted work: ${fromMember ? "a network member started this" : chain.some((b) => !b.trusted) ? "a bot that is not trusted delegated it" : "this bot is not trusted"}` };
-					}
+					// The gateway-wide tools act on this machine as a whole: work another machine started cannot use them.
+					if (managesGateway(call.name, args, bot.name) && fromMember) return { block: `${call.name} is not available to work another machine started` };
 					// Opening a space starts software on this host: work another machine's bot started cannot. The
 					// owner's own chat relayed from a member can, since the app talks to one gateway at a time.
 					if (call.name === "space_open" && fromMember && !relayed) return { block: "space_open is not available to work another machine started" };
@@ -260,7 +256,7 @@ export function guardExtension(deps: AgentDeps): Extension {
 							callSessionId: row.id,
 							bot: bot.name,
 							toolName: call.name,
-							command: config ? (deps.describeConfig?.(effective, call.name, args) ?? decision.command) : decision.command,
+							command: config ? (deps.describeConfig?.(bot, call.name, args) ?? decision.command) : decision.command,
 							description: `${attention === row.id ? decision.description : `${decision.description} (asked by ${bot.displayName} in a delegated task)`}${note}`,
 							keys: decision.keys,
 							choices: decision.choices,

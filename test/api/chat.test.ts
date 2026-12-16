@@ -33,7 +33,7 @@ before(async () => {
 	cleanup = t.cleanup;
 	const config = testConfig(t.dir, [
 		{ name: "main", displayName: "Main", default: true, instructions: "You are the main test bot.", tools: [...DEFAULT_TOOL_GROUPS, "probe"] },
-		{ name: "ops", displayName: "Ops", instructions: "You are the ops test bot.", trusted: true },
+		{ name: "ops", displayName: "Ops", instructions: "You are the ops test bot.", tools: [...DEFAULT_TOOL_GROUPS, "gateway"] },
 	]);
 	core = await testCore(t.dir, { models, config, features: () => [{ groups: new Map([["probe", [probe]]]), extensions: [] }] });
 	server = await startServer(core, { host: "127.0.0.1", port: 0, federationPort: null });

@@ -15,7 +15,6 @@ import { Rooms } from "./core/rooms.ts";
 import { Scheduler } from "./core/scheduler.ts";
 import { Sessions } from "./core/sessions.ts";
 import { ChatTitles } from "./core/chat-titles.ts";
-import { GATEWAY_TOOLS } from "./core/classify.ts";
 import { gatewayFilesPattern } from "./core/policy.ts";
 import { JevReviewer, ReviewLog } from "./core/review.ts";
 import { Secrets } from "./core/secrets.ts";
@@ -236,8 +235,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	const toolGroups = coreToolGroups();
 	let mcpTools: McpTools | undefined;
 	const agentFor = (bot: Bot): AgentChange => {
-		// Gateway-wide tools are not offered to bots that are not trusted.
-		const tools = [...toolsFor(toolGroups, bot.toolGroups), ...alwaysTools].filter((t) => bot.trusted || !GATEWAY_TOOLS.has(t.name));
+		const tools = [...toolsFor(toolGroups, bot.toolGroups), ...alwaysTools];
 		// Deferred MCP tools are found with tool_search.
 		if (mcpTools && tools.some((t) => t.deferred)) tools.push(mcpTools.searchTool);
 		return { model: bot.model, thinkingLevel: bot.thinking as AgentChange["thinkingLevel"], cwd: HostEnvs.isRemote(bot) ? undefined : bot.workspace, tools };

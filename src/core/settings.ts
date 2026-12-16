@@ -8,7 +8,7 @@ import type { Models } from "@earendil-works/pi-ai";
 import { type Document, isMap, isSeq, parseDocument, type YAMLMap } from "yaml";
 import { type ApprovalMode, type BotConfig, parseApprovalMode, chatTitlesPatch, type Config, ConfigError, loadConfig, MCP_SERVER_NAME, type McpServerConfig, type ThinkingLevel } from "../config.ts";
 import { logger, redact } from "../log.ts";
-import type { Bots, BotOverrides } from "./bots.ts";
+import { type Bots, type BotOverrides, DEFAULT_TOOL_GROUPS } from "./bots.ts";
 
 const log = logger("settings");
 
@@ -153,8 +153,8 @@ export class Settings {
 
 	/**
 	 * Takes the tool groups and bot keys of retired features out of config.yaml, so a file written for an
-	 * earlier version still accepts edits: OpenChamber's, and the approval rule lists and mode names of the
-	 * permission model before docs/SECURITY.md. Leaves the file alone when there are none. Returns the bots
+	 * earlier version still accepts edits: OpenChamber's, and the approval rule lists, mode names and `trusted`
+	 * of the permission model before docs/SECURITY.md. Leaves the file alone when there are none. Returns the bots
 	 * changed ("defaults" for the gateway's default mode).
 	 */
 	dropRetired(): string[] {
@@ -165,6 +165,7 @@ export class Settings {
 				.filter((item) => {
 					let changed = dropToolGroups(item, RETIRED.groups);
 					for (const k of RETIRED.keys) changed = item.delete(k) || changed;
+					changed = retireTrusted(item) || changed;
 					return retireApprovals(item) || changed;
 				})
 				.map((item) => String(item.get("name")))
@@ -356,6 +357,22 @@ export class Settings {
 function seqItems(doc: Document): YAMLMap[] {
 	const seq = doc.get("bots");
 	return isSeq(seq) ? seq.items.filter((i): i is YAMLMap => isMap(i)) : [];
+}
+
+/**
+ * `trusted: true` gave a bot the gateway-wide tools; the "gateway" tool group (Manage nHermes) does that now, so
+ * the bot gets the group (on top of the default groups when it listed none). True when changed.
+ */
+function retireTrusted(item: YAMLMap): boolean {
+	if (!item.has("trusted")) return false;
+	if (item.get("trusted") === true) {
+		const tools = item.get("tools");
+		if (isSeq(tools)) {
+			if (!tools.items.some((t) => String((t as { value?: unknown }).value ?? t) === "gateway")) tools.add("gateway");
+		} else item.set("tools", [...DEFAULT_TOOL_GROUPS, "gateway"]);
+	}
+	item.delete("trusted");
+	return true;
 }
 
 /** A bot's `approvals` as this version reads it: the mode under its current name, no rule lists. True when changed. */

@@ -22,7 +22,7 @@ const READ_TOOLS = new Set([
 	"desktop_screenshot", "desktop_accessibility", "desktop_windows",
 ]);
 
-/** Tools that exist only for trusted bots: not offered to others, refused through an untrusted delegation chain. */
+/** The Manage nHermes tools (the "gateway" tool group): other bots, gateway settings, shared skills, software. */
 export const GATEWAY_TOOLS: ReadonlySet<string> = new Set(["gateway_bot_update", "gateway_bot_add", "gateway_bot_remove", "gateway_update", "gateway_reload", "gateway_skill_write", "gateway_skill_delete", "gateway_software"]);
 
 /** Tools that change nHermes's own configuration or software: always the owner's to answer. */
@@ -33,8 +33,8 @@ export function isConfigCall(name: string, args: Record<string, unknown>): boole
 	return CONFIG_TOOLS.has(name);
 }
 
-/** Calls only a trusted bot may make: the gateway tools, and looking at other bots or the gateway with self_info. */
-export function needsTrust(name: string, args: Record<string, unknown>, botName: string): boolean {
+/** Calls about the whole gateway: the Manage nHermes tools, and looking at other bots or the gateway with self_info. */
+export function managesGateway(name: string, args: Record<string, unknown>, botName: string): boolean {
 	return GATEWAY_TOOLS.has(name) || (name === "self_info" && (args.gateway === true || (typeof args.bot === "string" && args.bot !== botName)));
 }
 

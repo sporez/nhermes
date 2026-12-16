@@ -1,6 +1,6 @@
 # Simpler permissions (plan)
 
-Status: P0 and P1 done; P2 in progress.
+Status: P0, P1 and P2 done. P3 is next.
 
 ## Goal
 
@@ -57,10 +57,11 @@ in their head, losing little real protection:
   covers Pi's provider logins and leaves skill folders and workspaces out. Tests run in YOLO by default
   (`test/helpers.ts`); approval tests choose their mode. Not yet done: the panel and app screens (P4) beyond
   the panel's mode pickers and card buttons.
-- [ ] P2. Delegation, jobs and rooms under one rule. Done: a chat's and a task's own mode (stored, owner-only),
-  a task's cards wait and notify until it comes due, Jev reviews scheduled runs against their prompt, config
-  changes in a scheduled run ask instead of being refused. Found and fixed on the way: `schedule_update` let a
-  bot set fields its schema does not offer. Left: `trusted` into a "Manage nHermes" tool group.
+- [x] P2. Delegation, jobs and rooms under one rule. A chat's and a task's own mode (stored, owner-only); a
+  task's cards wait and notify until it comes due; Jev reviews scheduled runs against their prompt; config
+  changes in a scheduled run ask instead of being refused; `trusted` became the `gateway` tool group ("Manage
+  nHermes"), and older configs are converted at startup. Found and fixed on the way: `schedule_update` let a
+  bot set fields its schema does not offer.
 - [ ] P3. Federation: the mode travels; one switch; no configured peers
 - [ ] P4. Client API, panel and app
 - [ ] P5. Cleanup and docs pass

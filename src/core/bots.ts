@@ -33,7 +33,6 @@ export type Bot = {
 	/** Latest chats a new chat is told about (0: none). */
 	recentChats: number;
 	approvals: { mode: ApprovalMode };
-	trusted: boolean;
 	/** Hidden from other bots' rosters and refused as a delegation target; never shared with members. */
 	private: boolean;
 	/** Mode B: an independent agent on another machine, reached by delegation (configured peers and network members' bots). */
@@ -76,7 +75,6 @@ function remoteBot(r: RemoteBot, config: Config): Bot {
 		sharedMemory: [],
 		recentChats: 0,
 		approvals: { mode: config.defaults.approvals },
-		trusted: false,
 		private: false,
 		isPeer: true,
 		remote: { nodeId: r.nodeId, node: r.node, bot: r.bot, reachable: r.reachable },
@@ -188,7 +186,6 @@ export class Bots {
 			approvals: {
 				mode: b.approvals?.mode ?? this.config.defaults.approvals,
 			},
-			trusted: b.trusted === true,
 			private: o.private ?? b.private === true,
 			isPeer: b.peer !== undefined,
 			workspace,

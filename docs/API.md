@@ -44,7 +44,8 @@ approval modes (`manual` is `ask`, `off` is `yolo`; both old names are still acc
 `session` and `always` answers with `chat` (both still accepted, as `chat`), replaced an approval's
 `patternKey` with `keys` and `chatLabel`, and removed `bots.rules`, `bots.addRule` and `bots.removeRule`. A
 chat's and a task's own `mode` replaced the in-memory `yolo` switch and a task's `approvals`; both older fields
-are still sent and accepted.
+are still sent and accepted. A bot's `trusted` is gone: the `gateway` tool group ("Manage nHermes") gives the
+gateway-wide tools, and an older client's `trusted` in an edit is ignored.
 
 ## Errors
 
@@ -254,7 +255,7 @@ description that starts with `from <machine>:`. Uploads into such a chat are kep
   "id": "nasbot-beta", "name": "nasbot", "displayName": "NAS bot", "description": "…",
   "isDefault": false, "kind": "member", "node": {"id": "…", "name": "beta", "online": true},
   "model": {"provider": "openai", "id": "gpt-5.5"}, "thinking": "medium", "approvals": {"mode": "smart"},
-  "toolGroups": [], "skillCount": 0, "private": false, "trusted": false, "avatar": null
+  "toolGroups": [], "skillCount": 0, "private": false, "avatar": null
 }
 ```
 
@@ -715,7 +716,7 @@ reads the log from any `seq`.
 
 `bots.settings` answers `{botId, config, effective, editableKeys, choices}`: `config` is the bot's entry as the
 gateway keeps it, `effective` what is in force (`displayName`, `description`, `model` as `provider/id`,
-`thinking`, `tools`, `approvals`, `recentChats`, `trusted`, `private`, `default`, `instructions`,
+`thinking`, `tools`, `approvals`, `recentChats`, `private`, `default`, `instructions`,
 `instructionsFrom`), `editableKeys` what may be changed from here, and `choices` the models, tool groups and
 shared memory spaces to pick from. For a member's bot it comes from that machine, which shows only what members
 may change (never its host, workspace or keys), and changes need its "Let other machines edit this machine's

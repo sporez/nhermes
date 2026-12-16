@@ -46,8 +46,6 @@ export type BotConfig = {
 	/** How many of its latest chats a new chat is told about (default 5; 0 turns it off). Needs the memory tools. */
 	recentChats?: number;
 	approvals?: { mode?: ApprovalMode };
-	/** Owner-trusted infrastructure bot: broad shell, only high-impact patterns ask. */
-	trusted?: boolean;
 	/** Kept to itself: other bots do not see it or delegate to it, and it is not shared with members. */
 	private?: boolean;
 	workspace?: string;
@@ -297,7 +295,6 @@ function parseBot(raw: unknown, i: number): BotConfig {
 		sharedMemory: strList(r.sharedMemory, `${where}.sharedMemory`),
 		recentChats: recent as number | undefined,
 		approvals: { mode },
-		trusted: r.trusted === true,
 		private: r.private === true,
 		workspace: str(r.workspace, `${where}.workspace`),
 		host,

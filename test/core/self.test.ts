@@ -10,6 +10,7 @@ import { loadConfig } from "../../src/config.ts";
 import { INSTALL_DIR } from "../../src/tools/self.ts";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { collect, fauxModels, TOKEN, tempDir, testConfig, testCore } from "../helpers.ts";
+import { DEFAULT_TOOL_GROUPS } from "../../src/core/bots.ts";
 
 async function setup(bots = testConfig("/x").bots) {
 	const t = await tempDir();
@@ -41,7 +42,7 @@ test("about: the prompt section shows live settings and the docs map, only for b
 test("self tools: self_info shows the bot's own entry without secrets; trusted-only views are refused otherwise; nhermes_docs is confined", async () => {
 	const { core, faux, cleanup } = await setup([
 		{ name: "main", default: true, instructions: "m", secrets: ["MY_KEY"] },
-		{ name: "ops", instructions: "o", trusted: true },
+		{ name: "ops", instructions: "o", tools: [...DEFAULT_TOOL_GROUPS, "gateway"] },
 	]);
 	try {
 		const run = async (bot: string, calls: [string, Parameters<typeof fauxToolCall>[1]][]) => {
@@ -128,7 +129,7 @@ test("self_update: allowed fields change config.yaml (kept as .prev); privileged
 		assert.doesNotMatch(readFileSync(`${path}.prev`, "utf8"), /Answers questions/);
 		for (const i of [1, 2, 3, 4]) assert.equal(r[i]!.isError, true);
 		assert.match(r[1]!.resultText, /cannot change tools/);
-		assert.equal(core.bots.require("main").trusted, false);
+		assert.equal(core.bots.require("main").toolGroups.includes("gateway"), false);
 		const audit = core.db.all<{ kind: string; bot: string }>("SELECT kind, bot FROM audit WHERE kind LIKE 'config.%'");
 		assert.deepEqual(audit.map((a) => [a.kind, a.bot]), [["config.self_update", "main"]]);
 	} finally {
@@ -163,7 +164,7 @@ test("self skills: written into the bot's own folder after validation; traversal
 	}
 });
 
-test("gateway tools: offered to trusted bots only; edits any bot and the gateway; leaves out sharedMemory, secrets, server", async () => {
+test("gateway tools: offered with the Manage nHermes group only; edits any bot and the gateway; leaves out sharedMemory, secrets, server", async () => {
 	const { core, path, dir, run, cleanup } = await setupFile();
 	try {
 		const names = (bot: string) => (core.agentFor(core.bots.require(bot)).tools as unknown as { name: string }[]).map((t) => t.name);
@@ -171,7 +172,7 @@ test("gateway tools: offered to trusted bots only; edits any bot and the gateway
 		assert.ok(names("main").includes("self_update") && !names("main").some((n) => n.startsWith("gateway_")));
 		const md = "---\nname: backup-check\ndescription: Check backups\n---\n\nLook.\n";
 		const r = await run("ops", [
-			["gateway_bot_update", { name: "main", patch: { description: "Front desk", trusted: false, tools: ["files", "self"] } }],
+			["gateway_bot_update", { name: "main", patch: { description: "Front desk", tools: ["files", "self"] } }],
 			["gateway_bot_update", { name: "main", patch: { sharedMemory: ["all"] } }],
 			["gateway_bot_update", { name: "main", patch: { secrets: ["X"] } }],
 			["gateway_bot_add", { config: { name: "research", description: "Reads papers", tools: ["files"] } }],
@@ -254,22 +255,27 @@ test("config tools: always a card for the owner (even in YOLO), with a diff; den
 	}
 });
 
-test("config tools: trusted-only tools are refused through an untrusted chain or a member; a scheduled run asks like any chat", async () => {
+test("config tools: delegated work and scheduled runs ask the owner; another machine's work is refused", async () => {
 	const { core, cards, run, cleanup } = await setupFile();
 	try {
+		// A change to nHermes handed down by another bot asks the owner, like any other: the card is the gate.
 		const parent = await core.sessions.create("main");
-		const viaUntrusted = await run("ops", [["gateway_bot_update", { name: "main", patch: { description: "x" } }], ["self_info", { gateway: true }]], { parentId: parent.id });
-		assert.deepEqual(viaUntrusted.map((x) => x.isError), [true, true]);
-		const fromMember = await run("ops", [["gateway_update", { patch: { timezone: "UTC" } }], ["self_update", { description: "x" }]], { source: "member:abc" });
-		assert.deepEqual(fromMember.map((x) => x.isError), [true, true]);
+		const delegated = await run("ops", [["gateway_bot_update", { name: "main", patch: { description: "Delegated" } }], ["self_info", { gateway: true }]], { parentId: parent.id });
+		assert.deepEqual(delegated.map((x) => x.isError), [false, false], "asked and allowed once; looking needs no card");
+		assert.deepEqual(cards.map((c) => c.toolName), ["gateway_bot_update"]);
+		assert.equal(core.bots.require("main").description, "Delegated");
+		// Work another machine started cannot use the gateway-wide tools or change settings.
+		const fromMember = await run("ops", [["gateway_update", { patch: { timezone: "UTC" } }], ["self_update", { description: "x" }], ["self_info", { gateway: true }]], { source: "member:abc" });
+		assert.deepEqual(fromMember.map((x) => x.isError), [true, true, true]);
+		assert.equal(cards.length, 1, "refused, not asked");
+		// A scheduled run asks like any chat.
 		const job = await run("ops", [["gateway_reload", {}], ["self_update", { description: "x" }], ["self_info", {}]], { kind: "job" });
 		assert.deepEqual(job.map((x) => x.isError), [false, false, false], "asked, and allowed once");
-		assert.deepEqual(cards.map((c) => c.toolName), ["gateway_reload", "self_update"]);
-		assert.notEqual(core.bots.require("main").description, "x");
-		// An untrusted bot that is somehow given a gateway tool call is refused too.
+		assert.deepEqual(cards.map((c) => c.toolName), ["gateway_bot_update", "gateway_reload", "self_update"]);
+		// A bot without the Manage nHermes tools has no gateway tool to call.
 		const direct = await run("main", [["gateway_reload", {}]]);
 		assert.equal(direct[0]!.isError, true);
-		assert.equal(cards.length, 2);
+		assert.equal(cards.length, 3);
 	} finally {
 		await core.close();
 		await cleanup();
@@ -285,7 +291,7 @@ test("config tools: the owner's chat relayed by a member is asked when this mach
 		assert.equal(cards.length, 0);
 		core.members.setAcceptsBotEdits(true);
 		const on = await run("main", [["self_update", { description: "Relayed" }], ["gateway_update", { patch: { timezone: "UTC" } }]], relayed);
-		assert.deepEqual(on.map((x) => x.isError), [false, true], "self tools asked; gateway tools still need trust");
+		assert.deepEqual(on.map((x) => x.isError), [false, true], "self tools asked; the gateway-wide tools stay this machine's");
 		assert.deepEqual(cards.map((c) => c.toolName), ["self_update"]);
 		assert.equal(core.bots.require("main").description, "Relayed");
 		// Delegated work from a member stays refused whatever the setting.

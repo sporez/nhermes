@@ -15,6 +15,7 @@ import { type GatewayServer, startServer } from "../../src/server.ts";
 import { ApiClient, setPeerHeartbeat } from "../../src/remote/api-client.ts";
 import { ApiSocketClient } from "../api/client.ts";
 import { collect, pngBytes, tempDir, testConfig, testCore } from "../helpers.ts";
+import { DEFAULT_TOOL_GROUPS } from "../../src/core/bots.ts";
 
 type Gw = { core: Core; server: GatewayServer; faux: ReturnType<typeof fauxProvider>; port: number };
 
@@ -38,7 +39,7 @@ test("a member's bots are delegated to with approvals in the caller's chat and n
 	const { dir, cleanup } = await tempDir();
 	const a = await gateway(dir, "alpha", [{ name: "main", default: true, description: "Home assistant" }]);
 	const b = await gateway(dir, "beta", [
-		{ name: "nasbot", default: true, description: "Runs on the NAS", trusted: true },
+		{ name: "nasbot", default: true, description: "Runs on the NAS", tools: [...DEFAULT_TOOL_GROUPS, "gateway"] },
 		{ name: "vault", description: "Keeps secrets", private: true },
 	]);
 	for (const g of [a, b]) g.core.config.defaults.approvals = "smart";

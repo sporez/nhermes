@@ -161,8 +161,9 @@ in the panel. The instructions were measured on a live gateway's history before 
 
 Trust boundaries: bot instructions and configured hosts are owner-trusted. Tool output (web pages, files,
 logs, API responses) is untrusted content; it never changes policy, and approvals are keyed on what the
-call does, not on what a page said. `trusted: true` still decides who may use the gateway tools, and is the
-whole delegation chain's; it no longer changes what asks.
+call does, not on what a page said. The gateway-wide tools (other bots, gateway settings, shared skills,
+software) are a tool group, `gateway` ("Manage nHermes"); every change through them asks the owner, so handing
+work to such a bot gains nothing a card would not show. Work another machine started cannot use them.
 
 ## Tools
 
@@ -320,8 +321,8 @@ has one (`federation/notify.ts`), one hop at most.
   socket (the operations marked for members), never its HTTP routes or `/admin/*`. Each member publishes its
   shareable bots (`/federation/roster`); the others list them as `<bot>-<node>` (`remote_bots`, kept while a
   member is offline) and delegate to them over that socket like a peer. On the owning gateway such a chat has source `member:<node id>`: a
-  member's connection sees only those chats and shareable bots, cannot turn approvals off, and the work
-  is never trusted.
+  member's connection sees only those chats and shareable bots, cannot set a chat's mode, and the work
+  cannot use the gateway-wide tools or change settings.
 - **Editing members' bots (`src/federation/manage.ts`, `docs/REMOTE-BOT-EDITS.md`):** when a gateway's
   owner allows it (panel, Network), the other members' panels list its bots, private ones included, with
   the same editor as local bots. The panel calls `/federation/manage/*` on the owning gateway with the
@@ -337,8 +338,8 @@ has one (`federation/notify.ts`), one hop at most.
 - **Private bots:** `private: true` leaves a bot out of the other bots' roster and makes `delegate`
   answer as if it did not exist; it is not shared with members either. It can still delegate to others
   and is still listed on its own gateway.
-- **Privileges never escalate through delegation:** a delegated task is trusted only if every bot in the
-  chain is, and runs under the strictest approval mode in the chain.
+- **Privileges never escalate through delegation:** a delegated task runs under the strictest approval mode
+  of its chat and every bot in the chain.
 
 ## Group chats (`src/core/rooms.ts`)
 

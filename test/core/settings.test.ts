@@ -10,6 +10,7 @@ import { createCore } from "../../src/app.ts";
 import { loadConfig } from "../../src/config.ts";
 import { startServer } from "../../src/server.ts";
 import { collect, fauxModels, TOKEN, tempDir } from "../helpers.ts";
+import { DEFAULT_TOOL_GROUPS } from "../../src/core/bots.ts";
 
 const CONFIG = `# Household gateway
 server:
@@ -215,5 +216,30 @@ test("turning off chat titles cancels a pending request and keeps the opening li
 		gate.resolve();
 		await core.close();
 		await cleanup();
+	}
+});
+
+test("a config.yaml from before the simpler permission model loads with the old settings mapped and removed", async () => {
+	const t = await tempDir();
+	process.env.NHERMES_TOKEN = TOKEN;
+	const path = join(t.dir, "config.yaml");
+	const old = CONFIG.replace("  model: faux/faux-1 # the cheap one", "  model: faux/faux-1 # the cheap one\n  approvals: off")
+		.replace("    instructions: You are main.", "    instructions: You are main.\n    trusted: true\n    approvals:\n      mode: manual\n      ask: [\"^make deploy\"]\n      allow: [\"npm test\"]")
+		.replace("    tools: [files, shell]", "    tools: [files, shell]\n    trusted: true\n    approvals: { mode: off, deny: [\"tool:forbidden\"] }");
+	writeFileSync(path, old);
+	const { models } = fauxModels();
+	const core = await createCore(loadConfig(path), { models });
+	try {
+		const text = readFileSync(path, "utf8");
+		assert.doesNotMatch(text, /trusted|make deploy|npm test|forbidden|manual|: off/);
+		assert.match(text, /# infrastructure/, "comments kept");
+		// A trusted bot keeps its gateway-wide tools as the Manage nHermes group; one that listed no groups keeps the defaults.
+		assert.deepEqual(core.bots.require("main").toolGroups, [...DEFAULT_TOOL_GROUPS, "gateway"]);
+		assert.deepEqual(core.bots.require("ops").toolGroups, ["files", "shell", "gateway"]);
+		assert.deepEqual([core.bots.require("main").approvals.mode, core.bots.require("ops").approvals.mode, core.config.defaults.approvals], ["ask", "yolo", "yolo"]);
+		assert.deepEqual(core.settings.dropRetired(), [], "nothing left to remove");
+	} finally {
+		await core.close();
+		await t.cleanup();
 	}
 });

@@ -34,7 +34,6 @@ export function botJson(core: Core, bot: Bot, caller?: Caller) {
 		toolGroups: local ? bot.toolGroups : [],
 		skillCount: local ? core.skills.catalog(bot).filter((s) => s.active).length : 0,
 		private: bot.private,
-		trusted: bot.trusted,
 		avatar: null,
 		...(signIn ? { signIn } : {}),
 	};
