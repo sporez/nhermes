@@ -228,11 +228,16 @@ member, through Pi's own login flows (`docs/LOGINS.md`):
 - Live (2026-10-21): two members were each signed in to xAI from a third machine's Logins tab, approving
   the device codes on a phone. Each machine saved its own login (their stored credentials differ), and the
   members logged the sign-in as started by the third machine.
+- Live (2026-12-17): "Sign in with ChatGPT" on the hermes VM, driven from the iPhone app, finished through the
+  paste step. It failed twice with "Paste the full callback URL from the browser": Safari copies
+  `127.0.0.1:1455/auth/callback?…` without `http://`, and it worked once that was typed by hand. Since then the
+  gateway adds the scheme to such an address before Pi reads it, and keeps it redacted; a callback without the
+  issued `client_id` fails with a message that says what to do (`test/core/logins.test.ts`; automated only).
 - Not yet verified:
-  - a callback provider's paste step
+  - the paste step without typing `http://`, from the app
   - `nhermes auth` in a terminal
   - a real expired token
-  - sign-ins driven from the nHermes app, and the push on a real device
+  - the "needs signing in" push on a real device
 
 ## Attachments from Vory
 

@@ -33,13 +33,17 @@ machine.
     `manual_code`.
   - Nothing in this is terminal-specific, so a web page can drive it.
 - The flows are of two kinds:
-  - Device-code flows (`xai`, `github-copilot`, `kimi-coding`, `meta`, `openai-chatgpt`, `openai-codex`
-    and `radius` mention device codes) work from anywhere: the machine shows a code and a link, you approve
-    on any device.
-  - Callback flows (`anthropic`, `openai-codex`, `openrouter`, `radius`) start a callback server on the
-    gateway's own `127.0.0.1`, and race it against a `manual_code` prompt (`callback-server.ts`). A
-    browser on another device can't reach that callback, but pasting the redirected address into the
-    prompt completes the login.
+  - Device-code flows (`xai`, `github-copilot`, `kimi-coding`, `meta`, and `openai-codex` and `radius`
+    also offer one) work from anywhere: the machine shows a code and a link, you approve on any device.
+  - Callback flows (`anthropic`, `openai-chatgpt`, `openrouter`, `google-ai-ultra`, `openai-codex`,
+    `radius`) start a callback server on the gateway's own `127.0.0.1`, and race it against a
+    `manual_code` prompt (`callback-server.ts`; `openai-chatgpt`, "Sign in with ChatGPT" on the `openai`
+    provider, runs its own on `127.0.0.1:1455`, checked at pi-ai 1.10.0). A browser on another device
+    can't reach that callback, but pasting the redirected address into the prompt completes the login.
+    Safari copies that address without `http://`; the gateway adds it to a pasted `127.0.0.1:`,
+    `localhost:` or `[::1]:` address before Pi reads it (`callbackAddress` in `src/core/logins.ts`).
+    ChatGPT's callback must also carry the `client_id` OpenAI issued; without it the sign-in fails with
+    a message that says to start again.
 - Today a new login means running `pi` on the machine, in a shell where it is on PATH, with the same
   `auth.json` path. The only way to reuse a login elsewhere is copying `auth.json`. Two machines then
   share one refresh token, and a provider that rotates refresh tokens breaks whichever refreshes second.

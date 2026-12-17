@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import type { AuthInteraction, Models } from "@earendil-works/pi-ai";
 import { adminRoutes } from "../../src/admin.ts";
-import { LoginError, Logins } from "../../src/core/logins.ts";
+import { callbackAddress, LoginError, Logins } from "../../src/core/logins.ts";
 import { startServer } from "../../src/server.ts";
 import { registerSecret, setLogLevel, setLogSink } from "../../src/log.ts";
 import { AppDb } from "../../src/store/db.ts";
@@ -109,6 +109,39 @@ test("a login shows its events and prompts, takes answers, and finishes", async 
 	assert.ok(!JSON.stringify(done).includes(secret));
 	assert.ok(!lines.join("\n").includes(secret));
 	assert.ok(lines.some((l) => l.includes("login started") && l.includes('"by":"cli"')));
+});
+
+test("a callback address pasted without its scheme (as Safari copies it) reaches Pi with http://, and stays redacted", async () => {
+	let received = "";
+	const { logins } = harness({
+		a: async (i) => {
+			received = await i.prompt({ type: "manual_code", message: "Paste the final redirect URL" });
+		},
+	});
+	const s = logins.start("a", "app");
+	const pasted = "127.0.0.1:1455/auth/callback?code=ac_secret0123456789&scope=openid&state=st4te&client_id=app_x";
+	logins.answer(s.id, `  ${pasted}\n`);
+	await flush();
+	assert.equal(received, `http://${pasted}`);
+	assert.equal(logins.get(s.id).state, "done");
+	assert.ok(!lines.join("\n").includes("ac_secret0123456789"));
+	// An address that already has a scheme, and anything else, is passed on as given.
+	assert.equal(callbackAddress("https://127.0.0.1:1455/auth/callback?code=x"), "https://127.0.0.1:1455/auth/callback?code=x");
+	assert.equal(callbackAddress("localhost:1455/auth/callback?code=x"), "http://localhost:1455/auth/callback?code=x");
+	assert.equal(callbackAddress("ABCD-1234"), "ABCD-1234");
+});
+
+test("a callback without the issued client_id fails with what to do, not Pi's wording", async () => {
+	const { logins } = harness({
+		a: async () => {
+			throw new Error("OpenAI OAuth registration callback did not contain an issued client ID");
+		},
+	});
+	const s = logins.start("a", "app");
+	await flush();
+	const g = logins.get(s.id);
+	assert.equal(g.state, "failed");
+	assert.match(g.message ?? "", /no client_id.*Start again/);
 });
 
 test("a failed attempt is reported in plain words with secrets redacted, and does not mark the provider", async () => {

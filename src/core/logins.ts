@@ -55,6 +55,23 @@ export type LoginSession = {
 	message?: string;
 };
 
+/**
+ * A pasted callback address as Pi's flows read it (`new URL()`). Safari copies a local address without its scheme
+ * (`127.0.0.1:1455/auth/callback?code=…`), which `new URL()` refuses, so a local one gets `http://`.
+ */
+export function callbackAddress(value: string): string {
+	const v = value.trim();
+	return /^(?:127\.0\.0\.1|localhost|\[::1\]):\d+\//i.test(v) ? `http://${v}` : value;
+}
+
+/** Pi's wording for a failed sign-in, where it is about the pasted address, in words that say what to do. */
+function plainFailure(message: string): string {
+	if (/did not contain an issued client ID/i.test(message))
+		return "The address from the browser has no client_id, so the sign-in cannot finish. Start again, and when the browser shows the page that could not load, copy its whole address.";
+	if (/Paste the full callback URL/i.test(message)) return "That is not a whole web address. Copy the address of the page the browser ended on, from the address bar, and paste all of it.";
+	return message;
+}
+
 export class LoginError extends Error {
 	readonly status: number;
 	constructor(status: number, message: string) {
@@ -435,7 +452,7 @@ export class Logins {
 					return;
 				}
 				// The attempt's own failure: a stored sign-in may well still work, so the provider is not marked.
-				const message = text(error instanceof Error ? error.message : String(error)) || "sign-in failed";
+				const message = plainFailure(text(error instanceof Error ? error.message : String(error))) || "sign-in failed";
 				this.finish(entry, "failed", message);
 				this.changed(provider);
 				log.warn("login finished", { provider, by, outcome: "failed", error: message });
@@ -458,11 +475,15 @@ export class Logins {
 		const pending = e.pending;
 		if (!pending || e.session.state !== "prompt") throw new LoginError(409, "this login is not waiting for an answer");
 		if (pending.prompt.type === "select" && !pending.prompt.options?.some((o) => o.id === value)) throw new LoginError(400, "choose one of the offered options");
-		if (pending.prompt.type === "secret" || pending.prompt.type === "manual_code") registerSecret(value);
+		const given = pending.prompt.type === "manual_code" ? callbackAddress(value) : value;
+		if (pending.prompt.type === "secret" || pending.prompt.type === "manual_code") {
+			registerSecret(value);
+			registerSecret(given);
+		}
 		e.pending = undefined;
 		e.session.state = "waiting";
 		e.session.prompt = undefined;
-		pending.resolve(value);
+		pending.resolve(given);
 		return this.view(e);
 	}
 
