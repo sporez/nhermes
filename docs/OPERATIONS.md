@@ -90,6 +90,11 @@ Naming sends the start of your opening message to that model, with known secrets
 is unclear, it may also use the next message. These extra requests can incur charges. The title model
 gets no attachments, tool output or bot replies. Chats you name yourself keep their titles.
 
+If naming fails, the chat keeps its first line. After the bot successfully answers a later message
+from you, the gateway tries once more with the original redacted text. For example, if the provider
+asks you to sign in again, sign in and continue the chat. The `chat-titles` warning in the gateway log
+gives the reason and whether the request was a retry. It omits your message and the provider's reply.
+
 ### Notifications
 
 The nHermes app gets push notifications straight from Apple: approvals (with Approve once and Deny on the

@@ -72,8 +72,10 @@ export type SettingsDeps = {
 	toolGroups: () => string[];
 	/** Called for each bot whose entry changed or went away (drop cached connections). */
 	botChanged: (name: string) => void;
-	/** Called after every applied change (services that follow bot settings, e.g. chat titles). */
+	/** Called after every applied change. */
 	applied?: () => void;
+	/** A new title model or opt-in choice invalidates pending title requests. */
+	chatTitlesChanged?: () => void;
 	/** Called when `mcp.servers` changed (connections follow it). */
 	mcpChanged?: () => void;
 };
@@ -346,10 +348,12 @@ export class Settings {
 		config.addedRules = next.addedRules;
 		config.review = next.review;
 		config.modelLists = next.modelLists;
+		const titlesChanged = config.chatTitles.enabled !== next.chatTitles.enabled || config.chatTitles.model !== next.chatTitles.model;
 		config.chatTitles = next.chatTitles;
 		config.defaults = { ...next.defaults, approvalTimeoutS: config.defaults.approvalTimeoutS };
 		const mcpChanged = JSON.stringify(config.mcp) !== JSON.stringify(next.mcp);
 		config.mcp = next.mcp;
+		if (titlesChanged) this.d.chatTitlesChanged?.();
 		if (mcpChanged) this.d.mcpChanged?.();
 		for (const n of [...changed, ...removed]) this.d.botChanged(n);
 		this.d.applied?.();

@@ -428,7 +428,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	engineRef = engine;
 	await restoreWakeUps(engine, wakeUps);
 	mcpTools.attach(engine.registry);
-	const titles = new ChatTitles(config, engine);
+	const titles = new ChatTitles(config, engine, db, hub);
 	sessions = new Sessions(engine, db, bots, hub, approvals, agentFor, titles, (m) => logins.modelOutcome(m));
 	// The chats of a bot that are followed hear about its spaces; one space belongs to all of the bot's chats.
 	spaces.onChanged((bot) => {
@@ -458,10 +458,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		bots,
 		toolGroups: () => [...toolGroups.keys()],
 		botChanged: (name) => hosts.reset(name),
-		applied: () => {
-			titles.settingsChanged();
-			hub.publishGlobal({ type: "bots.changed" });
-		},
+		applied: () => hub.publishGlobal({ type: "bots.changed" }),
+		chatTitlesChanged: () => titles.settingsChanged(),
 		mcpChanged: () => {
 			mcp.apply();
 			mcpTools?.republish();

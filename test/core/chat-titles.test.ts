@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai";
 import { cleanTitle } from "../../src/core/chat-titles.ts";
-import { registerSecret } from "../../src/log.ts";
+import { registerSecret, setLogLevel, setLogSink } from "../../src/log.ts";
 import { collect, fauxModels, tempDir, testConfig, testCore } from "../helpers.ts";
 
 const reply = (text: string) => fauxAssistantMessage([fauxText(text)]);
@@ -111,13 +111,17 @@ test("a slow title never delays the answer or replaces a manual rename", async (
 	}
 });
 
-test("opt-in only applies to new, unnamed owner chats and provider errors preserve the first line", async () => {
+test("only new, unnamed owner chats opt in and a failed retry keeps the first line", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const core = await testCore(dir, { models });
 	try {
 		let calls = 0;
-		models.completeSimple = async () => { calls++; throw new Error("offline"); };
+		const retried = Promise.withResolvers<void>();
+		models.completeSimple = async () => {
+			if (++calls === 2) retried.resolve();
+			throw new Error("offline");
+		};
 		async function turn(id: string) {
 			faux.setResponses([reply("Done")]);
 			const events = collect(core.hub, id);
@@ -134,10 +138,107 @@ test("opt-in only applies to new, unnamed owner chats and provider errors preser
 		assert.equal(calls, 0);
 		const current = await core.sessions.create("main");
 		await turn(current.id);
-		await turn(current.id);
 		assert.equal(calls, 1);
 		assert.equal(core.sessions.require(current.id).title, "Planting bulbs");
+		await turn(current.id);
+		await retried.promise;
+		await turn(current.id);
+		assert.equal(calls, 2);
+		assert.equal(core.sessions.require(current.id).title, "Planting bulbs");
 	} finally {
+		await core.close();
+		await cleanup();
+	}
+});
+
+test("after sign-in a successful owner turn retries the original redacted request once, even across restart", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const config = testConfig(dir, undefined, { chatTitles: { enabled: true, model: null } });
+	let core = await testCore(dir, { models, config });
+	try {
+		const row = await core.sessions.create("main", { source: "member:beta:owner" });
+		const denied = fauxAssistantMessage([], { stopReason: "error", errorMessage: "OAuth refresh failed for faux" });
+		const prompts: unknown[] = [];
+		models.completeSimple = async (_model, context) => {
+			prompts.push(context.messages[0]?.content);
+			return prompts.length === 1 ? { ...denied, errorMessage: denied.errorMessage + " private detail" } : reply("Garden lights");
+		};
+		registerSecret("private-test-value");
+		const warnings: string[] = [];
+		setLogSink((line) => void warnings.push(line));
+		setLogLevel("warn");
+		faux.setResponses([denied]);
+		const first = collect(core.hub, row.id);
+		await core.sessions.submit(row.id, [
+			{ type: "text", text: "Check garden lights private-test-value @file:uploads/private.txt" },
+			{ type: "text", text: "private attachment" },
+		]);
+		await first.until((e) => e.type === "run.finished" && e.status === "error");
+		assert.deepEqual(prompts, ["Check garden lights [redacted]"]);
+		const warning = warnings.find((line) => line.includes("chat-titles") && line.includes(row.id));
+		assert.match(warning ?? "", /sign-in required/);
+		assert.doesNotMatch(warning ?? "", /private|garden/i);
+		// Pi delivers usage after the end of the run in the same batch. Let the watch finish before restarting.
+		await first.until((e) => e.type === "usage");
+		await core.close();
+		core = await testCore(dir, { models, config });
+		assert.deepEqual(warnings.filter((line) => line.includes("event listener failed")), []);
+		faux.setResponses([denied, reply("Background"), reply("Done"), reply("Still done")]);
+		const events = collect(core.hub, row.id);
+		await core.sessions.submit(row.id, "Try again");
+		await events.until((e) => e.type === "run.finished" && e.status === "error");
+		await core.sessions.submit(row.id, "Report", { from: { from: { kind: "delegate", bot: "ops", task: "Report" }, header: "" } });
+		await events.until((e) => e.type === "run.finished" && e.text === "Background");
+		assert.match(core.sessions.require(row.id).title_source, /^retry:/);
+		assert.equal(prompts.length, 1);
+		await core.sessions.submit(row.id, "Now try again");
+		await events.until((e) => e.type === "title" && e.title === "Garden lights");
+		assert.ok(events.events.some((e) => e.type === "run.finished" && e.text === "Done" && e.status === "complete"));
+		assert.equal(core.sessions.require(row.id).title_source, "generated");
+		const last = collect(core.hub, row.id);
+		await core.sessions.submit(row.id, "And now?");
+		await last.until((e) => e.type === "run.finished");
+		await last.until((e) => e.type === "usage");
+		assert.deepEqual(prompts, ["Check garden lights [redacted]", "Check garden lights [redacted]"]);
+	} finally {
+		setLogLevel("error");
+		setLogSink((line) => process.stderr.write(line + "\n"));
+		await core.close();
+		await cleanup();
+	}
+});
+
+test("a late naming failure still retries once when a later reply already finished", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const core = await testCore(dir, { models, config: testConfig(dir, undefined, { chatTitles: { enabled: true, model: null } }) });
+	const gate = Promise.withResolvers<void>();
+	try {
+		const row = await core.sessions.create("main");
+		const prompts: unknown[] = [];
+		models.completeSimple = async (_model, context) => {
+			prompts.push(context.messages[0]?.content);
+			if (prompts.length === 1) {
+				await gate.promise;
+				throw new Error("offline");
+			}
+			return reply("Train times");
+		};
+		faux.setResponses([reply("At 5 pm."), reply("Yes.")]);
+		for (const text of ["When is the last train?", "Today?"]) {
+			const events = collect(core.hub, row.id);
+			await core.sessions.submit(row.id, text);
+			await events.until((e) => e.type === "run.finished");
+			events.off();
+		}
+		assert.equal(prompts.length, 1);
+		const events = collect(core.hub, row.id);
+		gate.resolve();
+		await events.until((e) => e.type === "title" && e.title === "Train times");
+		assert.deepEqual(prompts, ["When is the last train?", "When is the last train?"]);
+	} finally {
+		gate.resolve();
 		await core.close();
 		await cleanup();
 	}

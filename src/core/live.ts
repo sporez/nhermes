@@ -19,15 +19,17 @@ type Msg = { role: string; content: string | Block[]; timestamp?: number; stopRe
 type TokenUsage = { input: number; output: number; cacheRead: number; cacheWrite: number; reasoning?: number; totalTokens: number; cost?: { total: number } };
 type ToolItem = Extract<TurnItem, { type: "tool" }>;
 
+export type OwnerPrompt = { entryId: number; words: string };
+
 export type LiveHooks = {
 	/** A user prompt was placed (counts and titles). */
-	onUserPlaced(sessionId: string, text: string, ownerWords?: string): void;
+	onUserPlaced(sessionId: string, text: string, owner?: OwnerPrompt): void;
 	/** A model response was recorded. */
 	onAssistant(sessionId: string): void;
 	/** How a model call ended, for the provider's sign-in record. */
 	onModelOutcome?(m: { provider?: string; stopReason?: string; errorMessage?: string }): void;
 	/** A run ended (catalogue update). */
-	onRunFinished(sessionId: string, text: string, status: RunStatus): void;
+	onRunFinished(sessionId: string, text: string, status: RunStatus, ownerEntryId?: number): void;
 	usage(sessionId: string): Promise<UsageSummary>;
 };
 
@@ -50,6 +52,7 @@ export class LiveSession {
 	private toolStarts = new Map<string, number>();
 	/** The turn open now (named after its user message), its model replies so far, and its tool calls. */
 	private turn: string | undefined;
+	private ownerEntryId: number | undefined;
 	private ordinal = 0;
 	/** The open turn has its answer: a notice from here on is not part of it (as in core/turns.ts). */
 	private answered = false;
@@ -195,6 +198,7 @@ export class LiveSession {
 		this.runParts = [];
 		this.lastAssistant = undefined;
 		this.turn = lastUser >= 0 ? turnId(entries[lastUser]!.id as number) : undefined;
+		this.ownerEntryId = undefined;
 		this.ordinal = 0;
 		this.answered = false;
 		this.tools.clear();
@@ -208,6 +212,7 @@ export class LiveSession {
 			if (!this.running) this.turnStartedAt = Date.now() / 1000;
 			// The calls the open turn is still waiting on, so their results finish the same items.
 			const open = projectTurns(entries, { running: true }).at(-1);
+			if (open?.user && !open.user.from && open.id === this.turn) this.ownerEntryId = entries[lastUser]!.id as number;
 			if (open && open.id === this.turn) for (const item of open.items) if (item.type === "tool" && item.status === "running") this.tools.set(item.id, item);
 			// projectTurns holds back a running `show` or `ask`; the hub still needs it to finish as a card.
 			for (const entry of entries.slice(lastUser + 1)) {
@@ -290,7 +295,8 @@ export class LiveSession {
 		if (m.role === "user") {
 			this.prompt = userDisplay(m.content);
 			const user = this.startTurn(entry, m);
-			this.hooks.onUserPlaced(this.sessionId, this.prompt, user.from ? undefined : textOf(user.content));
+			this.ownerEntryId = user.from ? undefined : entry.id as number;
+			this.hooks.onUserPlaced(this.sessionId, this.prompt, this.ownerEntryId === undefined ? undefined : { entryId: this.ownerEntryId, words: textOf(user.content) });
 			return;
 		}
 		if (m.role !== "assistant") return;
@@ -441,7 +447,7 @@ export class LiveSession {
 		const usage = await this.hooks.usage(this.sessionId);
 		log.debug("run finished", { session: this.sessionId, status });
 		this.emit({ type: "run.finished", text, answer, reasoning: this.runReasoning.join("\n"), status, error, usage });
-		this.hooks.onRunFinished(this.sessionId, text, status);
+		this.hooks.onRunFinished(this.sessionId, text, status, this.ownerEntryId);
 	}
 }
 

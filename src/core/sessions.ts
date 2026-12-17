@@ -10,7 +10,7 @@ import type { AppDb } from "../store/db.ts";
 import type { Approvals } from "./approvals.ts";
 import type { Bot, Bots } from "./bots.ts";
 import type { Hub, UsageSummary } from "./events.ts";
-import { type LiveHooks, LiveSession } from "./live.ts";
+import { type LiveHooks, LiveSession, type OwnerPrompt } from "./live.ts";
 import { projectTranscript, recentToolCalls, type ToolCallRecord, type TranscriptRow, userPlain } from "./transcript.ts";
 import { projectTurns, type Turn } from "./turns.ts";
 
@@ -367,10 +367,10 @@ export class Sessions {
 		let live = this.lives.get(id);
 		if (!live) {
 			live = new LiveSession(id, row.conversation_id, this.engine, this.hub, {
-				onUserPlaced: (sid, text, ownerWords) => this.onUserPlaced(sid, text, ownerWords),
+				onUserPlaced: (sid, text, owner) => this.onUserPlaced(sid, text, owner),
 				onAssistant: (sid) => void this.db.run("UPDATE sessions SET model_calls = model_calls + 1 WHERE id = ?", sid),
 				onModelOutcome: this.modelOutcome,
-				onRunFinished: (sid, text) => this.onRunFinished(sid, text),
+				onRunFinished: (sid, text, status, ownerEntryId) => this.onRunFinished(sid, text, status === "complete" ? ownerEntryId : undefined),
 				usage: (sid) => this.usage(sid),
 			});
 			this.lives.set(id, live);
@@ -552,7 +552,7 @@ export class Sessions {
 		};
 	}
 
-	private onUserPlaced(id: string, shown: string, ownerWords?: string): void {
+	private onUserPlaced(id: string, shown: string, owner?: OwnerPrompt): void {
 		const row = this.get(id);
 		if (!row) return;
 		const text = userPlain(shown);
@@ -563,26 +563,17 @@ export class Sessions {
 			this.db.run("UPDATE sessions SET title = ? WHERE id = ?", title, id);
 			if (!row.remote_node) this.hub.publish(id, { type: "title", title });
 		}
-		if (ownerWords !== undefined) {
-			// Only a greeting or an attachment without text leaves the next message eligible.
-			if (row.title_source === "awaiting-topic") this.db.run("UPDATE sessions SET title_source = 'auto' WHERE id = ?", id);
-			this.titles.prompt(row, ownerWords, (title) => {
-				const changed = this.db.run(
-					"UPDATE sessions SET title = COALESCE(?, title), title_source = ? WHERE id = ? AND title_source = 'auto' AND deleted = 0 AND archived = 0",
-					title, title ? "generated" : "awaiting-topic", id,
-				);
-				if (title && changed.changes) this.hub.publish(id, { type: "title", title });
-			});
-		}
+		if (owner) this.titles.prompt(row, owner);
 		if (!row.preview) this.db.run("UPDATE sessions SET preview = ? WHERE id = ?", text.replace(/\s+/g, " ").slice(0, 200), id);
 	}
 
-	private onRunFinished(id: string, text: string): void {
+	private onRunFinished(id: string, text: string, completedOwnerEntry?: number): void {
 		const row = this.get(id);
 		if (!row) return;
 		const preview = text.trim() ? text.replace(/\s+/g, " ").slice(0, 200) : row.preview;
 		// message_count: user prompts and answers in the transcript (two per finished run).
 		this.db.run("UPDATE sessions SET last_active = ?, preview = ?, message_count = message_count + 2 WHERE id = ?", Date.now() / 1000, preview, id);
+		if (completedOwnerEntry !== undefined) this.titles.answered(row, completedOwnerEntry);
 		this.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
 		log.debug("run finished", { session: id });
 	}

@@ -219,6 +219,37 @@ test("turning off chat titles cancels a pending request and keeps the opening li
 	}
 });
 
+test("a queued title retry is cancelled by a new title model or turning naming off", async () => {
+	const { core, faux, cleanup } = await setup();
+	try {
+		let calls = 0;
+		core.models.completeSimple = async () => {
+			calls++;
+			throw new Error("offline");
+		};
+		for (const change of [{ model: "faux/faux-2" }, { enabled: false }]) {
+			await core.settings.editGateway({ chatTitles: { enabled: true, model: null } }, core.models);
+			const row = await core.sessions.create("main");
+			faux.setResponses([fauxAssistantMessage([fauxText("Done.")]), fauxAssistantMessage([fauxText("Done.")])]);
+			const first = collect(core.hub, row.id);
+			await core.sessions.submit(row.id, "Bus schedule");
+			await first.until((e) => e.type === "run.finished");
+			assert.match(core.sessions.require(row.id).title_source, /^retry:/);
+			await core.settings.editGateway({ chatTitles: change }, core.models);
+			assert.equal(core.sessions.require(row.id).title_source, "auto");
+			await core.settings.editGateway({ chatTitles: { enabled: true } }, core.models);
+			const next = collect(core.hub, row.id);
+			await core.sessions.submit(row.id, "And tomorrow?");
+			await next.until((e) => e.type === "run.finished");
+			assert.equal(core.sessions.require(row.id).title, "Bus schedule");
+		}
+		assert.equal(calls, 2);
+	} finally {
+		await core.close();
+		await cleanup();
+	}
+});
+
 test("a config.yaml from before the simpler permission model loads with the old settings mapped and removed", async () => {
 	const t = await tempDir();
 	process.env.NHERMES_TOKEN = TOKEN;

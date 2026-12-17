@@ -119,7 +119,7 @@ export type LoginsOptions = {
  * (the code itself is gone by then), always one of these three texts from `auth/resolve.ts`. Matching
  * them keeps rate limits and API errors out of the sign-in record.
  */
-const OAUTH_FAILURE = /^OAuth (?:refresh failed for|refresh returned a token that expires too soon for|auth derivation failed for) (\S+)/;
+export const OAUTH_FAILURE = /^OAuth (?:refresh failed for|refresh returned a token that expires too soon for|auth derivation failed for) (\S+)/;
 
 export type ModelOutcome = { provider?: string; stopReason?: string; errorMessage?: string };
 

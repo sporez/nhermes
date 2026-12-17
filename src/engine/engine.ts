@@ -243,11 +243,16 @@ export class Engine {
 		await (await this.conv(id)).submit({ type: "write", entry: { kind: "nh.run", data: record } }, ctx);
 	}
 
-	/** The text of an answer entry (the `answer` of a settled input). */
-	async answerText(id: ConvId, entryId: number): Promise<string> {
+	/** Read one recorded message without loading the rest of the conversation. */
+	async entry(id: ConvId, entryId: number): Promise<EntryRecord | undefined> {
 		const conv = await this.conv(id);
 		const page = await conv.entries({ minEntryId: entryId as EntryRecord["id"], maxEntryId: entryId as EntryRecord["id"] }, 1, undefined, ctx);
-		const msg = page.items[0]?.model?.[0] as { content?: { type: string; text?: string }[] } | undefined;
+		return page.items[0];
+	}
+
+	/** The text of an answer entry (the `answer` of a settled input). */
+	async answerText(id: ConvId, entryId: number): Promise<string> {
+		const msg = (await this.entry(id, entryId))?.model?.[0] as { content?: { type: string; text?: string }[] } | undefined;
 		// Cards shown with the answer read as their captions: this text goes where cards are not drawn.
 		return withCardNotes((msg?.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join(""), msg?.content);
 	}

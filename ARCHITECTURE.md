@@ -96,9 +96,14 @@ The session catalogue holds one title and its source. A new unnamed chat gets th
 message immediately. When enabled on the bot's machine, `core/chat-titles.ts` asks Pi's authenticated
 model runtime for a brief topic in parallel with the reply. It makes a tool-free completion using the
 chat model or a configured alternative. Only visible owner text is eligible, with known secrets removed.
-An attachment without text or a model response of `WAIT` leaves one more message eligible. This extra
-request is outside the chat's transcript and usage totals. Settings changes, manual renames and deletion
-can cancel pending work. A conditional catalogue update preserves a name the owner supplied.
+An attachment without text or a model response of `WAIT` leaves one more message eligible. Title
+requests stay outside the chat's transcript and usage totals.
+
+If naming fails, the catalogue's `title_source` records the failed message's entry ID and a digest of
+the redacted text and title model setting. The next successful reply to a later owner message allows
+one retry. The gateway reads just that entry through the engine and checks the digest before sending
+the same text again. This also works after a restart. Changing the title settings, renaming, archiving
+or deleting the chat cancels pending work. A conditional update preserves a name the owner supplied.
 The usual title event updates clients and the member relaying the chat, even after the reply ends.
 
 ## Events

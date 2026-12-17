@@ -437,6 +437,11 @@ that entry (or the file, and `pi.modelsPath` with it) to switch a machine to the
 
 ## Chat titles and notification previews
 
+- Automated with faux providers in `test/core/chat-titles.test.ts` and `test/core/settings.test.ts`.
+  A failed sign-in leaves one retry across a gateway restart. A later successful owner turn triggers it,
+  including when the first title request finishes late. Failed turns and delegated reports leave it
+  pending. Tests check redacted input, private error details staying out of logs, cancellation on title
+  settings changes and keeping the first line if the retry also fails. No live provider was used.
 - Automated with faux providers and temporary gateways. Tests cover opting in per machine, changing
   providers and returning to the chat model, concurrent messages, delayed topics, manual title protection,
   a disabled setting cancelling an in-flight request, failure handling, owner-only input, redaction
