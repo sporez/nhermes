@@ -30,6 +30,11 @@ The original Hermes was removed from the hermes VM and the Mac on 2026-10-16. On
 
 ## Client API (`/api/v1`, `docs/API.md`)
 
+`npm run typecheck` covers the TypeScript scripts alongside the gateway and tests. The app's
+`onlyOpsHasGatewayTools` contract test checks the recorded bot list from `scripts/api-fixtures.ts`.
+Only Ops has the Manage nHermes tool group. Both local `scripts/panel-dev.ts` gateways served the
+panel and bot list, and the primary gateway reported that group for Ops.
+
 Automated in `test/api/chat.test.ts` with a paused fake reply. Waiting messages switch both ways in place,
 edits keep the named upload, and deleting one message leaves the reply and other messages alone. A change
 after placement is refused.

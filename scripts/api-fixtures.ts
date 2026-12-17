@@ -173,7 +173,7 @@ const gateway = async (name: string, bots: Parameters<typeof testConfig>[1]) => 
 
 const a = await gateway("alpha", [
 	{ name: "main", displayName: "Main", default: true, description: "The everyday bot", instructions: "You are the main test bot.", tools: [...DEFAULT_TOOL_GROUPS, "reminders", "spaces"], sharedMemory: ["house"] },
-	{ name: "ops", displayName: "Ops", description: "Runs the servers", instructions: "You are the ops test bot.", trusted: true, sharedMemory: ["house"] },
+	{ name: "ops", displayName: "Ops", description: "Runs the servers", instructions: "You are the ops test bot.", tools: [...DEFAULT_TOOL_GROUPS, "gateway"], sharedMemory: ["house"] },
 ]);
 const b = await gateway("beta", [{ name: "nasbot", displayName: "Nasbot", default: true, description: "Runs on the NAS" }]);
 // Its own gateway, so the bot that needs a sign-in appears only in the sign-in fixtures.

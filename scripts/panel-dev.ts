@@ -33,7 +33,7 @@ const fakeJev = (async (_url: string, init: RequestInit) => {
 
 // Dev-only fake sign-in providers so the Logins tab has something to drive: a device code that is "approved"
 // after 8 seconds, a flow that asks for a pasted address, and a provider that only takes a key.
-function withFakeLogins<T extends { getProviders(): unknown[] }>(models: T): T {
+function withFakeLogins<T extends { getProviders(): readonly unknown[] }>(models: T): T {
 	const wait = (ms: number, signal?: AbortSignal) => new Promise<void>((res, rej) => {
 		const t = setTimeout(res, ms);
 		signal?.addEventListener("abort", () => { clearTimeout(t); rej(new Error("cancelled")); });
@@ -150,8 +150,7 @@ const a = await gateway(
   - name: ops
     displayName: Ops
     description: Infrastructure and machines
-    trusted: true
-    tools: [files, shell, web, memory, delegate]
+    tools: [files, shell, web, memory, delegate, gateway]
   - name: vault
     displayName: Vault
     description: Keeps private notes
