@@ -242,13 +242,14 @@ export async function start() {
 	await route();
 }
 
-/** A small "update available" mark next to the machine name (from the gateway's last check). */
+/** A small "update available" mark next to the machine name (from the gateway's last checks: software and Pi). */
 export async function refreshUpdateBadge(sw) {
 	try {
-		sw ??= await api("GET", "/software");
+		const [software, pi] = await Promise.all([sw ?? api("GET", "/software"), api("GET", "/pi").catch(() => null)]);
 		const brand = document.getElementById("machine").parentElement;
-		brand.querySelector(".update-badge")?.remove();
-		if (sw.available?.length) brand.append(h("a", { href: "#gateway", class: "badge warn update-badge" }, `update available (${sw.available.length})`));
+		brand.querySelectorAll(".update-badge").forEach((el) => el.remove());
+		if (software.available?.length) brand.append(h("a", { href: "#gateway", class: "badge warn update-badge" }, `update available (${software.available.length})`));
+		if (pi?.notify) brand.append(h("a", { href: "#gateway", class: "badge warn update-badge" }, `Pi ${pi.latest} available`));
 	} catch {
 		// Not important enough to report.
 	}

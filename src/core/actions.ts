@@ -1,8 +1,11 @@
-// Gateway upkeep actions (check, update, rollback, restart, doctor) and the record of their progress, for the client
+// Gateway upkeep actions (check, update, rollback, restart, doctor, piUpdate) and the record of their progress, for the client
 // API. A record lives in app.sqlite under a key; one that restarts the
 // gateway stays "running" while the process that started it lives and is done once a new process answers.
 import { randomUUID } from "node:crypto";
 import type { Core } from "../app.ts";
+import { redact } from "../log.ts";
+import type { PiUpgrade } from "./pi-boot.ts";
+import { UpdateError } from "./updates.ts";
 import { VERSION } from "../version.ts";
 import { runDoctor } from "./doctor.ts";
 
@@ -11,7 +14,7 @@ const BOOT = randomUUID();
 
 export type ActionRecord = {
 	boot: string;
-	/** "check" | "update" | "rollback" | "restart" | "doctor" */
+	/** "check" | "update" | "rollback" | "restart" | "doctor" | "piUpdate" */
 	kind?: string;
 	/** Unix seconds. */
 	startedAt: number;
@@ -100,6 +103,43 @@ export function startDoctor(core: Core, name: string, kind?: string): { record: 
 		},
 	);
 	return { record, done };
+}
+
+/**
+ * Starts an update of Pi (core/pi-updates.ts). The record is running at once and gains a line per step; refused at
+ * once (throws) when no update can start. When it restarts the gateway, the next start finishes the record.
+ */
+export function startPiUpdate(core: Core, name: string, kind?: string): { record: ActionRecord; done: Promise<ActionRecord> } {
+	const s = core.piUpdates.status();
+	if (!s.canUpdate) throw new UpdateError(409, core.piUpdates.refusal(s));
+	const record: ActionRecord = { boot: BOOT, ...(kind ? { kind } : {}), startedAt: Date.now() / 1000, lines: [] };
+	const progress = (text: string) => {
+		record.lines = [...record.lines, redact(text)];
+		saveAction(core, name, record);
+	};
+	saveAction(core, name, record);
+	const done = core.piUpdates.update(name, progress).then(
+		(r) => {
+			const a: ActionRecord = { ...record, exitCode: r.installed ? 0 : 1, ...(r.restarting ? { restarting: true } : { finishedAt: Date.now() / 1000 }) };
+			saveAction(core, name, a);
+			return a;
+		},
+		(error: unknown) => {
+			const a: ActionRecord = { ...record, finishedAt: Date.now() / 1000, exitCode: 1, lines: [...record.lines, redact(error instanceof Error ? error.message : String(error))] };
+			saveAction(core, name, a);
+			return a;
+		},
+	);
+	return { record, done };
+}
+
+/** A start that ran (or undid) a Pi update finishes the update's record with how it went. */
+export function finishPiUpdate(core: Core, u: PiUpgrade): void {
+	if (!u.action) return;
+	const row = core.db.get<{ value: string }>("SELECT value FROM settings WHERE key = ?", key(u.action));
+	if (!row) return;
+	const a = JSON.parse(row.value) as ActionRecord;
+	saveAction(core, u.action, { ...a, restarting: false, finishedAt: Date.now() / 1000, exitCode: u.phase === "done" ? 0 : 1, lines: [...a.lines, u.message ?? (u.phase === "done" ? `Pi ${u.to} is running.` : `Pi stays at ${u.from}.`)] });
 }
 
 /** Keeps the records of the client API's last 20 actions; older ones are dropped. */

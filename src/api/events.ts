@@ -145,6 +145,7 @@ export function globalFeed(core: Core) {
 			else if (e.type === "bots.changed" && caller.kind === "owner") emit("bots.changed", {});
 			else if (e.type === "projects.changed" && caller.kind === "owner") emit("projects.changed", {});
 			else if (e.type === "logins.changed" && caller.kind === "owner") emit("logins.changed", { provider: e.provider });
+			else if (e.type === "pi.changed" && caller.kind === "owner") emit("pi.changed", {});
 			else if (e.type === "rooms.changed" && caller.kind === "owner") {
 				if (e.events.length === 0 || e.events.some((x) => x.kind === "room.disbanded")) {
 					const room = core.rooms.get(e.roomId);

@@ -414,6 +414,7 @@ Every machine runs the same gateway; together they form one network of equals (`
 | `workspaces/<bot>/` | each local bot's working directory; `uploads/` in it holds what was sent from a client, each upload with its id (kept until removed by hand) |
 | `browser/<bot>/` | browser profile (cookies, logins) and screenshots — treat as sensitive |
 | `ssh/known_hosts` | pinned host keys for remote bots |
+| `pi-update/` | Pi updates: the Pi installed here ahead of the code (`override.json`), an update between its install and its first start (`upgrade.json`), the store as it was before that start (`durable-before/`), the last try's output (`last-try.log`) and, while one is tried, the test copy |
 
 ## Backup, restore, upgrade
 
@@ -435,6 +436,19 @@ extracted document text live in `app.sqlite`. Keep the original files separately
   version cannot open it after that (the update to Pi 1.10.0 is such a step): `nhermes update rollback` past
   one needs the backup taken before it. Take a backup first; the six Pi packages are pinned together (see `UPSTREAM.md`) and `npm run test:upstream` checks
   the API we rely on after a bump.
+- Pi updates: the panel's Gateway tab → "Pi (the engine)", or the nHermes app's Settings, shows when npm has a
+  newer Pi (checked daily, or "Check now") with a link to what is new. "Update" tries it first in a test copy of
+  the gateway under `<dataDir>/pi-update/`: installs it there, type-checks the code against it and runs the
+  tests, which takes several minutes. A test that fails is run again with the current Pi, and only one that
+  fails with the new Pi alone stops the update; until then nothing on the gateway changes. Then it installs the
+  new Pi with `npm install --no-save` (package.json and the lockfile stay as they are, so software updates still
+  work) and restarts. The release is recorded in `pi-update/override.json`: a start that finds the pinned Pi
+  installed again (after a software update's or a hand-run `npm ci`) puts the newer one back first, because the
+  older one cannot open a store the newer one migrated. The first start on a new Pi copies `durable.sqlite` to
+  `pi-update/durable-before/`; if the gateway then fails to start twice, it goes back to the Pi before and that
+  copy, and the update reports why. `pi-update/last-try.log` holds the last try's npm and test output. The
+  override goes away by itself once a software update pins the same Pi or a newer one. Nothing updates Pi
+  unless the owner starts it.
 - Interrupted work: runs and scheduled jobs in progress continue after a restart. A tool call that was
   executing is not repeated unless it is read-only; the model is told it was interrupted.
 

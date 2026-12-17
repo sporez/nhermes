@@ -7,7 +7,7 @@ import type { Core } from "../../app.ts";
 import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { APPROVAL_MODES, type ApprovalMode, THINKING_LEVELS, type ThinkingLevel } from "../../config.ts";
-import { loadAction, pruneActions, runCheck, runRestart, runRollback, runUpdate, startDoctor } from "../../core/actions.ts";
+import { loadAction, pruneActions, runCheck, runRestart, runRollback, runUpdate, startDoctor, startPiUpdate } from "../../core/actions.ts";
 import { clientAddresses, gatewayToken } from "../../core/connect.ts";
 import type { GatewayPatch } from "../../core/settings.ts";
 import { jobJson, ms, runJson } from "../../core/job-shapes.ts";
@@ -22,7 +22,7 @@ import { ApiError } from "../errors.ts";
 import { botOf, localSession, networkNode } from "../lookup.ts";
 import type { Op, OpContext } from "../ops.ts";
 import { modeParam, type Params } from "../params.ts";
-import { actionJson, gatewaySettingsJson, keyJson, reviewJson, softwareJson } from "../shapes/manage.ts";
+import { actionJson, gatewaySettingsJson, keyJson, piJson, reviewJson, softwareJson } from "../shapes/manage.ts";
 
 const REVIEW_OUTCOMES = ["auto_allowed", "asked", "unavailable"] as const;
 
@@ -187,7 +187,7 @@ function fileAnswer(cx: OpContext, path: string, botName?: string) {
 
 // ---- Actions ----
 
-const ACTION_KINDS = ["check", "update", "rollback", "restart", "doctor"] as const;
+const ACTION_KINDS = ["check", "update", "rollback", "restart", "doctor", "piUpdate"] as const;
 const RUN = { check: runCheck, update: runUpdate, rollback: runRollback, restart: runRestart } as const;
 
 function startAction(p: Params, cx: OpContext) {
@@ -196,8 +196,8 @@ function startAction(p: Params, cx: OpContext) {
 	const id = randomUUID();
 	const name = `run.${id}`;
 	pruneActions(cx.core);
-	if (kind === "doctor") {
-		const { record } = startDoctor(cx.core, name, kind);
+	if (kind === "doctor" || kind === "piUpdate") {
+		const { record } = (kind === "doctor" ? startDoctor : startPiUpdate)(cx.core, name, kind);
 		return { action: actionJson(id, record) };
 	}
 	return { action: actionJson(id, RUN[kind](cx.core, name, kind)) };
@@ -394,6 +394,9 @@ export const manageOps: Op[] = [
 		},
 	},
 	{ name: "software.status", http: "GET /software", handle: owner((_p, cx) => softwareJson(cx.core, cx.core.updates.status())) },
+	{ name: "pi.status", http: "GET /pi", handle: owner((_p, cx) => piJson(cx.core.piUpdates.status())) },
+	{ name: "pi.check", http: "POST /pi/check", handle: owner(async (_p, cx) => piJson(await cx.core.piUpdates.check())) },
+	{ name: "pi.dismiss", http: "POST /pi/dismiss", handle: owner((p, cx) => piJson(cx.core.piUpdates.dismiss(p.str("version")))) },
 	{ name: "actions.start", http: "POST /actions", handle: owner(startAction) },
 	{
 		name: "actions.get",

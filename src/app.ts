@@ -20,6 +20,7 @@ import { ChatTitles } from "./core/chat-titles.ts";
 import { gatewayFilesPattern } from "./core/policy.ts";
 import { JevReviewer, ReviewLog } from "./core/review.ts";
 import { Secrets } from "./core/secrets.ts";
+import { PiUpdates, type PiUpdatesOptions } from "./core/pi-updates.ts";
 import { Updates, type UpdatesOptions } from "./core/updates.ts";
 import { WakeUps } from "./core/wakeups.ts";
 import { Settings } from "./core/settings.ts";
@@ -113,6 +114,8 @@ export type Core = {
 	reviewer: JevReviewer;
 	reviewLog: ReviewLog;
 	updates: Updates;
+	/** Updates of Pi's packages on this machine, tried in a test copy first. */
+	piUpdates: PiUpdates;
 	/** MCP servers: connections, availability, tool snapshots. */
 	mcp: McpServers;
 	/** Their tools as Durable tools, by tool group `mcp:<server>`. */
@@ -152,6 +155,8 @@ export type CoreOptions = {
 	browserExecutable?: string;
 	/** Software updates: the checkout, package install and restart (the CLI passes restart; tests replace the rest). */
 	updates?: UpdatesOptions;
+	/** Pi updates: npm, the commands they run (tests replace both). Restart comes from `updates`. */
+	piUpdates?: Pick<PiUpdatesOptions, "fetchJson" | "run" | "codeDir">;
 	/** Replaces the HTTP call to Jev (tests). */
 	reviewFetch?: typeof fetch;
 	/** Membership clock/transport overrides (tests). */
@@ -196,6 +201,14 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	const reviewer = new JevReviewer(config, { fetch: options.reviewFetch });
 	const reviewLog = new ReviewLog(db);
 	const updates = new Updates(db, options.updates);
+	const piUpdates = new PiUpdates(db, {
+		dataDir: config.dataDir,
+		codeDir: options.updates?.codeDir,
+		...options.piUpdates,
+		restart: options.updates?.restart,
+		canRestart: () => updates.canRestart,
+		changed: () => hub.publishGlobal({ type: "pi.changed" }),
+	});
 	bots.setRemote(() => roster.list());
 	members.onChange(() => void roster.sync().then(() => hub.publishGlobal({ type: "bots.changed" })));
 	const approvals = new Approvals(hub, db, config.defaults.approvalTimeoutS * 1000, () => config.defaults.questionTimeoutS * 1000);
@@ -509,6 +522,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		reviewer,
 		reviewLog,
 		updates,
+		piUpdates,
 		mcp,
 		mcpTools,
 		agentFor,
@@ -516,6 +530,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			members.stop();
 			logins.close();
 			updates.stop();
+			piUpdates.stop();
 			catalogs.stop();
 			titles.close();
 			push.stop();

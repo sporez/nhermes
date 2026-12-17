@@ -44,6 +44,10 @@ for Mac, iPhone and iPad speaks.
   agent state beyond per-socket bookkeeping (followed chats) and a short buffer of recent chat events for
   clients that reconnect. `src/server.ts` owns the listeners and authentication for it, the admin API, the
   panel and the federation port.
+- **Pi is installed before it loads.** `nhermes serve` first runs `core/pi-boot.ts`, which imports no Pi: it puts a
+  Pi updated on this machine back in place after an `npm ci`, and follows a Pi update to its first start
+  (`core/pi-updates.ts` tries one in a test copy, then installs it; see `docs/OPERATIONS.md`). Only then does the
+  CLI import the modules that load Pi.
 - **Upstream before custom.** Providers, OAuth and `models.json` custom endpoints come from Pi's
   `ModelRuntime`; catalog providers (`src/models/`, a key fetches the provider's model list) are
   registered into it with Pi's own `registerProvider`; SKILL.md discovery from Pi's skills loader; SSH

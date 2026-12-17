@@ -33,7 +33,8 @@
 // permission reviews: `reviews.json`. Upkeep, from a gateway running from files on disk with a throwaway
 // checkout: `gateway-connect.json`, `gateway-token.json`, `gateway-new-token.json` (the token replaced by a
 // stand-in), `gateway-token-pending.json` (one waiting for the restart), `gateway-reload.json`,
-// `software-previous.json`, `action-rollback.json` (running) and `action-rollback-done.json`.
+// `software-previous.json`, `action-rollback.json` (running) and `action-rollback-done.json`; Pi updates: `pi.json`
+// (a newer Pi is out: the red dot and the banner) and `pi-dismissed.json` (that release dismissed).
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -128,7 +129,9 @@ async function upkeep(): Promise<void> {
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
 	const models = createModels();
 	models.setProvider(faux.provider);
-	const core = await createCore(loadConfig(configPath), { models, updates: { codeDir: code, installPackages: () => {}, restart: () => {}, managed: true } });
+	// npm, as a stand-in: Pi 99.1.0 is out, so the gateway's own Pi is behind it.
+	const piFetch = async () => ({ "dist-tags": { latest: "99.1.0" }, versions: { "99.1.0": {} } });
+	const core = await createCore(loadConfig(configPath), { models, updates: { codeDir: code, installPackages: () => {}, restart: () => {}, managed: true }, piUpdates: { fetchJson: piFetch, codeDir: resolve(import.meta.dirname, "..") } });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0, federationPort: null });
 	const api = http(server.port);
 	try {
@@ -147,6 +150,8 @@ async function upkeep(): Promise<void> {
 		// As the restarted gateway finds it: begun by an earlier process.
 		core.db.run("UPDATE settings SET value = json_set(value, '$.boot', 'earlier') WHERE key = ?", `actions.run.${back.action.id}`);
 		save("action-rollback-done.json", await api(`GET /actions/${back.action.id}`));
+		save("pi.json", await api("POST /pi/check"));
+		save("pi-dismissed.json", await api("POST /pi/dismiss", { version: "99.1.0" }));
 	} finally {
 		await server.close();
 		await core.close();

@@ -2,7 +2,7 @@
 // and "beta" (port 9192) with a fake model, a few bots, memories, a job, a pending approval, and MCP
 // servers in each state (a fake one online, one offline, one missing its key), and a running space (fake cua).
 // usage: node scripts/panel-dev.ts   → open http://127.0.0.1:9191/panel/   (Ctrl-C stops and deletes it)
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
@@ -12,11 +12,14 @@ import { loadConfig } from "../src/config.ts";
 import { federationAdminRoutes } from "../src/federation/routes.ts";
 import { startServer } from "../src/server.ts";
 import { setLogLevel } from "../src/log.ts";
+import { installedPi, PI_PACKAGES } from "../src/core/pi-boot.ts";
+import type { FetchJson, Run } from "../src/core/pi-updates.ts";
 import { closedPort, FakeMcpServer } from "../test/mcp/server.ts";
 
 setLogLevel("warn");
 process.env.NHERMES_TOKEN ??= "panel-dev-token-0123456789";
 const root = mkdtempSync(join(tmpdir(), "nh-panel-"));
+const codeDir = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 // Spaces come from the tests' fake cua: a sandbox is a folder under the throwaway directory.
 process.env.FAKE_CUA_DIR = join(root, "cua");
 const fakeCua = new URL("../test/spaces/fake-cua.mjs", import.meta.url).pathname;
@@ -94,16 +97,39 @@ const MCP = `mcp:
         Authorization: "Bearer {{secret:CONTACTS_MCP_TOKEN}}"
 `;
 
+// A stand-in npm for Pi updates: the next minor release is out; an update walks the steps in the test copy (one
+// test fails with both releases), and installing it into this checkout is refused, so nothing here changes.
+const piFetch: FetchJson = async () => {
+	const [major = 1, minor = 0] = (installedPi(codeDir) ?? "1.0.0").split(".").map(Number);
+	const next = `${major}.${minor + 1}.0`;
+	return { "dist-tags": { latest: next }, versions: { [next]: {} } };
+};
+const piRun: Run = async (cmd, args, { cwd }) => {
+	await new Promise((r) => setTimeout(r, 1200));
+	if (cwd === codeDir) return args[0] === "ci" ? { code: 0, output: "" } : { code: 1, output: "panel-dev does not install packages into the checkout" };
+	const pkg = args.find((x) => x.startsWith("@earendil-works/"));
+	const version = pkg ? pkg.slice(pkg.lastIndexOf("@") + 1) : (JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")) as { dependencies: Record<string, string> }).dependencies[PI_PACKAGES[0]!]!;
+	if (cmd === "npm" && (args[0] === "install" || args[0] === "ci")) {
+		for (const p of PI_PACKAGES) {
+			mkdirSync(join(cwd, "node_modules", p), { recursive: true });
+			writeFileSync(join(cwd, "node_modules", p, "package.json"), JSON.stringify({ version }));
+		}
+	}
+	const failing = "ℹ tests 2\n\n✖ failing tests:\n\ntest at test/computer/browser.test.ts:34:1\n✖ browser workflow (12ms)";
+	if (cmd === "npm" && args[0] === "test") return { code: 1, output: failing };
+	if (cmd === "node") return { code: 1, output: failing };
+	return { code: 0, output: "" };
+};
+
 async function gateway(name: string, port: number, bots: string, extra = "") {
 	const dir = join(root, name);
 	const path = join(dir, "config.yaml");
-	const { mkdirSync } = await import("node:fs");
 	mkdirSync(dir, { recursive: true });
 	writeFileSync(path, `# ${name} (panel dev)\nserver:\n  host: 127.0.0.1\n  port: ${port}\nnode:\n  name: ${name}\ndefaults:\n  model: faux/faux-1\nspaces:\n  cua: ${fakeCua}\n${extra}bots:\n${bots}`);
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1", reasoning: true }, { id: "faux-2" }], tokensPerSecond: 200 });
 	const models = withFakeLogins(createModels());
 	models.setProvider(faux.provider);
-	const core = await createCore(loadConfig(path), { models, reviewFetch: fakeJev });
+	const core = await createCore(loadConfig(path), { models, reviewFetch: fakeJev, piUpdates: { fetchJson: piFetch, run: piRun } });
 	const server = await startServer(core, { host: "127.0.0.1", port, extraRouters: [adminRoutes(core), federationAdminRoutes(core)] });
 	await core.scheduler.start();
 	core.members.start(() => core.roster.sync(), 15_000);

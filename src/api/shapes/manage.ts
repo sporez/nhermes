@@ -7,6 +7,7 @@ import type { ActionRecord } from "../../core/actions.ts";
 import { ms } from "../../core/job-shapes.ts";
 import type { ReviewRow } from "../../core/review.ts";
 import type { SecretInfo } from "../../core/secrets.ts";
+import type { PiStatus } from "../../core/pi-updates.ts";
 import type { SoftwareStatus } from "../../core/updates.ts";
 import { redact } from "../../log.ts";
 import { VERSION } from "../../version.ts";
@@ -51,6 +52,24 @@ export function softwareJson(core: Core, s: SoftwareStatus) {
 		canRestart: core.updates.canRestart,
 		reason: (!s.updatable ? s.reason : restartReason) ?? null,
 		running: core.sessions.runningCount(),
+	};
+}
+
+/** Pi, the engine's packages, on this machine: the release it runs and the newest one out (core/pi-updates.ts). */
+export function piJson(s: PiStatus) {
+	return {
+		installed: s.installed,
+		pinned: s.pinned,
+		latest: s.latest,
+		notesUrl: s.notesUrl,
+		lastCheck: ms(s.lastCheck),
+		available: s.available,
+		dismissed: s.dismissed,
+		notify: s.notify,
+		canUpdate: s.canUpdate,
+		reason: s.reason,
+		runningActionId: s.running?.replace(/^run\./, "") ?? null,
+		lastActionId: s.lastAction?.replace(/^run\./, "") ?? null,
 	};
 }
 

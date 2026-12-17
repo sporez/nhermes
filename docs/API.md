@@ -83,7 +83,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -96,7 +96,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   Cards), `questions` (see Questions), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
   Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
   Every bot's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
-  Sessions), `sessions.updateWaiting` (see Chat operations), `projects` (see Projects), `push.apns` (see Push notifications).
+  Sessions), `sessions.updateWaiting` (see Chat operations), `projects` (see Projects), `pi.updates` (see Pi updates), `push.apns` (see Push notifications).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -229,8 +229,11 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `files.content` | `GET /files/content` | | `path`. The bytes (base64 `{name, mime, data}` over the socket); at most 50 MB |
 | `sessions.file` | `GET /sessions/:id/files/content` | yes | `path`, relative to the chat's bot's workspace or absolute inside it: a picture a reply names, also for a chat with a member's bot |
 | `software.status` | `GET /software` | | `{version, commit, branch, behind, commits, lastCheck, previous, canUpdate, canRestart, reason, running}`. See Gateway upkeep |
-| `actions.start` | `POST /actions` | | `kind`: `check`, `update`, `rollback`, `restart`, `doctor`. `{action}` |
-| `actions.get` | `GET /actions/:id` | | `{action}`: `{id, kind, status: "running" \| "done" \| "failed", startedAt, finishedAt, exitCode, lines}`. An update, rollback or restart stays `running` until the restarted gateway answers |
+| `pi.status` | `GET /pi` | | `{installed, pinned, latest, notesUrl, lastCheck, available, dismissed, notify, canUpdate, reason, runningActionId, lastActionId}`. See Pi updates |
+| `pi.check` | `POST /pi/check` | | Asks npm now. The status, as `pi.status`; `not_available` when npm cannot be reached |
+| `pi.dismiss` | `POST /pi/dismiss` | | `version`: stop reminding of that release (a newer one reminds again). The status |
+| `actions.start` | `POST /actions` | | `kind`: `check`, `update`, `rollback`, `restart`, `doctor`, `piUpdate`. `{action}` |
+| `actions.get` | `GET /actions/:id` | | `{action}`: `{id, kind, status: "running" \| "done" \| "failed", startedAt, finishedAt, exitCode, lines}`. An update, rollback, restart or Pi update that restarts stays `running` until the restarted gateway answers |
 | `devices.register` | `POST /devices` | | `token` (the APNs device token, hex), `platform` (`ios`, `macos`), `environment` (`development`, `production`: the build's `aps-environment`), `bundleId`, `name?`. The same token again is the same device. `{device, pushEnabled}` |
 | `devices.list` | `GET /devices` | | `{items: [Device], pushEnabled}` |
 | `devices.delete` | `DELETE /devices/:id` | | `{deleted: true}` |
@@ -668,6 +671,7 @@ Every owner socket also gets, without subscribing:
 | `projects.changed` | `{}` for the owner when project settings, notes or files change or a project is created or deleted. Reload the catalogue |
 | `bots.changed` | `{}`: bots' settings changed, or a member machine's list of bots did; list them again |
 | `logins.changed` | `{provider}`: a provider on this gateway changed: signed in or out, a sign-in or renewal failed, it works again, a key it reads was set, replaced or removed, or its models appeared with a new key or could not be fetched; list sign-ins and bots again (their `signIn`). Not sent for a member's sign-ins or keys (feature `logins`) |
+| `pi.changed` | `{}`: a newer Pi was found, a release was dismissed, or a Pi update started or ended; read `pi.status` again (feature `pi.updates`) |
 | `room.updated` | `{room}`: a group chat was created or disbanded |
 | `room.event` | `{roomId, event}`: a group chat filed an event in its log |
 
@@ -797,6 +801,37 @@ keeps accepting **only the old token until it restarts**, and from then on only 
 
 If the answer is lost, ask again while the old token still works: each call replaces the one waiting. The call
 is `conflict` when the service's own environment sets the token (change it there).
+
+## Pi updates
+
+With feature `pi.updates`. Pi is the engine the gateway runs its bots on: six packages released together. The
+gateway asks npm once a day for the newest release all six have; `pi.check` asks now.
+
+`pi.status`: `installed` is the release this gateway runs and `pinned` the one its code names; they differ after
+an update made on this machine, ahead of the code. `latest` is the newest release from the last check
+(`lastCheck`, or `null` before one), with `notesUrl`, its release notes. `available` says `latest` is newer than
+`installed`; `dismissed` is the release the owner chose not to be reminded of; `notify` is `available` and
+`latest` is not the dismissed one. `canUpdate` says an update can start now; when one is available but cannot
+start, `reason` says why (a newer Node needed, an update already under way, a gateway not installed from its git
+repository). `runningActionId` is the update under way and `lastActionId` the latest one started; read either
+with `actions.get`.
+
+What a client shows:
+
+- **A dot** while `notify` is `true`: in the sidebar, on the entry that leads to Settings, and in Settings on the
+  row or section that leads to this. Read `pi.status` after connecting and again on `pi.changed`.
+- **A banner** at the top of Settings while `available` (`installed → latest`, a link to `notesUrl`) with a button
+  to start the update when `canUpdate`, or `reason` when not. Dismissing it calls `pi.dismiss` with `latest`:
+  the dot goes, the banner may stay with its button. Both go once `installed` is `latest`.
+- **The update**: ask the owner first (it takes several minutes, and the gateway restarts at the end), then
+  `actions.start` with `kind: "piUpdate"`. Show the action's `lines` as they grow (poll `actions.get`, or read
+  it again on `pi.changed`). The update is tried in a test copy of the gateway first: the release installed
+  there, the code type-checked against it, and the tests run; a test that fails is run again with the current
+  release, and only one that fails with the new release alone stops it. Nothing on the gateway changes before
+  then. When it is installed the gateway restarts, and the action stays `running` until the restarted gateway
+  answers (allow a few minutes); it ends `done` when the gateway runs the new release, or `failed` with why: the
+  tests stopped it, the install failed, or the new release did not start and the gateway went back to the one
+  before. `conflict` when no update can start (the message says why). Never start one by itself.
 
 ## Keys
 

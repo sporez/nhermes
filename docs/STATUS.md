@@ -462,6 +462,25 @@ version keeps the chat's history, lists the wake-up again, fires it on time and 
 Pi's `openai` provider (Sign in with ChatGPT) lists `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and
 `gpt-6.3-astra`. Live: not yet deployed.
 
+## Pi updates
+
+The gateway checks npm daily for a newer Pi; the owner starts an update from the panel or the client API
+(`pi.*`, `actions.start` `piUpdate`, `pi.changed`). Automated (`test/core/pi-updates.test.ts`,
+`test/api/pi.test.ts`; npm and the test runs are fakes): the newest release all six packages have, one lagging
+package, a release needing a newer Node, npm unreachable; reminders and dismissing one; an update that passes
+installs into the checkout without changing its tracked files, records the release and restarts; a test failing
+with both releases does not stop it, one failing with the new release alone does, and so does a type error, with
+nothing changed; a failed install puts the release before back; a start puts an updated Pi back after `npm ci`,
+copies the store aside before the first start on a new Pi, and after two failed starts goes back to the release
+and the store before; the action's lines over the API, `running` until the restart. Panel-dev, light and dark:
+the badge, the card, the confirmation and an update's lines (a stand-in npm). End to end on the development VM
+(2026-12-17), a throwaway gateway run from a clone pinned at Pi 1.9.1: the check found 1.10.0 on npm, and the update
+installed it in the test copy, type-checked, ran all 435 tests, ran the 2 that failed (the browser tests, no
+Playwright browser on that VM) again on 1.9.1, where they failed too, then installed 1.10.0 with the checkout still
+clean, and restarted. The next start copied the store aside, ran 1.10.0, and finished the action with "Pi 1.10.0 is
+running." After an `npm ci` put 1.9.1 back, the next start put 1.10.0 back before loading Pi. About four minutes in
+all. Not yet: an update on a deployed gateway, or the app's dot and banner.
+
 ## Open items
 
 - Pick a second VM for `ops` (real remote host) and, if wanted, move the Mac peer to a VM.

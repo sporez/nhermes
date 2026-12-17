@@ -4,6 +4,7 @@
 // Either way, every change must come from the panel's own page: a custom header that cross-site pages
 // cannot send without a CORS preflight (never granted), a matching Origin, and a Host that is an address
 // or a local name (so a public DNS name pointed at this machine cannot reach it from a browser).
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join } from "node:path";
@@ -11,6 +12,7 @@ import { configView } from "../admin.ts";
 import type { Core } from "../app.ts";
 import { APPROVAL_MODES, type ApprovalMode, type BotConfig, ConfigError } from "../config.ts";
 import type { Bot } from "../core/bots.ts";
+import { loadAction, pruneActions, startPiUpdate } from "../core/actions.ts";
 import { clientAddresses, gatewayToken } from "../core/connect.ts";
 import { describeSpec } from "../core/schedule.ts";
 import { specOf } from "../core/scheduler.ts";
@@ -297,6 +299,20 @@ export class Panel {
 		r.on("POST", "/panel/api/software/check", () => ({ ...c.updates.check(), running: c.sessions.runningCount() }));
 		r.on("POST", "/panel/api/software/update", () => c.updates.update());
 		r.on("POST", "/panel/api/software/rollback", () => c.updates.rollback());
+
+		// Pi, the engine's packages: the release here, the newest one, and an update tried in a test copy first.
+		const piView = () => {
+			const s = c.piUpdates.status();
+			return { ...s, managed: c.updates.canRestart, chats: c.sessions.runningCount(), action: s.lastAction ? (loadAction(c, s.lastAction) ?? null) : null };
+		};
+		r.on("GET", "/panel/api/pi", () => piView());
+		r.on("POST", "/panel/api/pi/check", async () => (await c.piUpdates.check(), piView()));
+		r.on("POST", "/panel/api/pi/dismiss", (q) => (c.piUpdates.dismiss(str(obj(q.body).version, "version")), piView()));
+		r.on("POST", "/panel/api/pi/update", () => {
+			pruneActions(c);
+			startPiUpdate(c, `run.${randomUUID()}`, "piUpdate");
+			return piView();
+		});
 
 		// Jev permission reviews, newest first, with totals for the last day.
 		r.on("GET", "/panel/api/reviews", (q) => {

@@ -99,7 +99,8 @@ async function gatewayScreen() {
 			h("div", { class: "field" }), h("button", { class: "primary", on: { click: save } }, "Save")),
 		modelListsCard(),
 		h("div", { class: "card" }, h("h3", {}, "Panel password"), pass),
-		softwareCard());
+		softwareCard(),
+		piCard());
 }
 
 /** Which providers' models appear in the model pickers here and in the app. */
@@ -193,4 +194,59 @@ function softwareCard() {
 	};
 	run(async () => render(await api("GET", "/software")));
 	return h("div", { class: "card" }, h("h3", {}, "Software"), body);
+}
+
+/** Pi, the engine: the release here, the newest one out, and an update that is tried in a test copy first. */
+function piCard() {
+	const body = h("div", {}, h("div", { class: "muted small" }, "Loading…"));
+	let timer;
+	const refresh = () => run(async () => render(await api("GET", "/pi")));
+	const waitForRestart = async () => {
+		toast("Pi is installed; the gateway is restarting…");
+		await new Promise((r) => setTimeout(r, 3000));
+		for (let i = 0; i < 60; i++) {
+			try {
+				await api("GET", "/session");
+				location.reload();
+				return;
+			} catch {
+				await new Promise((r) => setTimeout(r, 2000));
+			}
+		}
+		toast("The gateway has not come back yet; check its logs.", true);
+	};
+	const update = (pi) => run(async () => {
+		const chats = pi.chats ? ` ${pi.chats} running chat${pi.chats === 1 ? "" : "s"} will pause for a few seconds and carry on.` : "";
+		const restart = pi.managed ? `If the tests pass, the gateway installs it and restarts.${chats}` : "If the tests pass, it is installed; then restart the gateway yourself.";
+		if (!await ask(`Update Pi from ${pi.installed} to ${pi.latest}?\n\nIt is tried in a test copy of the gateway first: installed there, the code checked against it, and the tests run. That takes several minutes. Nothing here changes unless they pass. ${restart}`, "Update")) return;
+		render(await api("POST", "/pi/update"));
+	});
+	const render = (pi) => {
+		clearTimeout(timer);
+		void refreshUpdateBadge();
+		const action = pi.action;
+		const going = pi.running !== null;
+		const restarting = !going && action?.restarting && action.finishedAt === undefined;
+		const outcome = action && action.finishedAt !== undefined ? badge(action.exitCode === 0 ? "done" : "not updated", action.exitCode === 0 ? "ok" : "warn") : null;
+		fill(body,
+			h("div", {}, h("span", { class: "muted small" }, "Running "), h("span", { class: "mono" }, `Pi ${pi.installed ?? "(unknown)"}`),
+				pi.pinned && pi.installed && pi.pinned !== pi.installed ? h("span", { class: "muted small" }, ` · updated here, ahead of the ${pi.pinned} the code pins`) : null),
+			h("div", { class: "muted small" }, `Last checked ${pi.lastCheck ? ago(pi.lastCheck) : "never"}`),
+			pi.available
+				? h("div", { class: "notice" }, `Pi ${pi.latest} is out. `, pi.notesUrl ? h("a", { href: pi.notesUrl, target: "_blank", rel: "noopener" }, "What is new") : null,
+					pi.dismissed === pi.latest ? h("span", { class: "muted small" }, " · no reminder for this release") : null)
+				: h("div", { class: "field muted" }, pi.latest ? "Up to date." : "Not checked yet."),
+			pi.available && !pi.canUpdate && !going && pi.reason ? h("div", { class: "hint" }, pi.reason) : null,
+			action?.lines?.length ? h("div", { class: "field" }, h("strong", {}, going ? "Updating Pi… " : "Last update of Pi "), outcome, h("div", { class: "pre-wrap mono small" }, action.lines.join("\n"))) : null,
+			h("div", { class: "row" },
+				h("button", { disabled: going, on: { click: () => run(async () => render(await api("POST", "/pi/check"))) } }, "Check now"),
+				pi.canUpdate && h("button", { class: "primary", on: { click: () => update(pi) } }, `Update to Pi ${pi.latest}`),
+				pi.notify && !going && h("button", { on: { click: () => run(async () => render(await api("POST", "/pi/dismiss", { version: pi.latest }))) } }, "Not now")),
+			h("div", { class: "hint" }, "Pi runs the bots: models, tools and chats. An update is never installed by itself."),
+		);
+		if (restarting) void waitForRestart();
+		else if (going) timer = setTimeout(refresh, 2000);
+	};
+	refresh();
+	return h("div", { class: "card" }, h("h3", {}, "Pi (the engine)"), body);
 }

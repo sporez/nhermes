@@ -4,12 +4,11 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline/promises";
-import { adminRoutes, restoreBackup } from "./admin.ts";
-import { createCore } from "./app.ts";
 import { ConfigError, loadConfig, NODE_NAME } from "./config.ts";
-import { federationAdminRoutes } from "./federation/routes.ts";
-import { startServer } from "./server.ts";
+import { prepareStart } from "./core/pi-boot.ts";
 import { logger } from "./log.ts";
+// Everything that loads Pi is imported where it is used: `serve` first makes sure the Pi this data needs is
+// installed (core/pi-boot.ts), which must happen before Pi's modules load.
 
 const log = logger("cli");
 
@@ -93,13 +92,24 @@ bots:
 async function serve(configPath: string): Promise<void> {
 	const config = loadConfig(configPath);
 	mkdirSync(config.dataDir, { recursive: true });
+	for (const line of prepareStart(config.dataDir, resolve(import.meta.dirname, ".."))) log.info(`pi: ${line}`);
+	const [{ adminRoutes }, { createCore }, { federationAdminRoutes }, { startServer }, { finishPiUpdate }] = await Promise.all([
+		import("./admin.ts"),
+		import("./app.ts"),
+		import("./federation/routes.ts"),
+		import("./server.ts"),
+		import("./core/actions.ts"),
+	]);
 	// After a software update the gateway exits with 75; systemd (Restart=on-failure) and launchd (KeepAlive) start it again.
 	let restart: () => void = () => {};
 	const core = await createCore(config, { updates: { restart: () => restart() } });
+	const piUpdate = core.piUpdates.afterStart();
+	if (piUpdate) finishPiUpdate(core, piUpdate);
 	const server = await startServer(core, { host: config.server.host, port: config.server.port, federationPort: config.server.federationPort, extraRouters: [adminRoutes(core), federationAdminRoutes(core)] });
 	await core.scheduler.start();
 	core.members.start(() => core.roster.sync());
 	core.updates.start();
+	core.piUpdates.start();
 	log.info("gateway ready", { bots: core.bots.names(), port: server.port, dataDir: config.dataDir });
 	let stopping = false;
 	const stop = async (signal: string) => {
@@ -432,6 +442,7 @@ async function main(): Promise<void> {
 			if (!file) throw new ConfigError("restore needs a backup file");
 			if (await gatewayRunning(configPath)) throw new ConfigError("stop the gateway first (systemctl --user stop nhermes)");
 			const config = loadConfig(configPath);
+			const { restoreBackup } = await import("./admin.ts");
 			const r = restoreBackup(resolve(file), config.dataDir, config.configDir, values["with-config"] === true);
 			process.stdout.write(`Restored into ${config.dataDir}${r.previous ? `; the previous data is in ${r.previous}` : ""}. Start the gateway again.\n`);
 			return;
