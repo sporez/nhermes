@@ -6,9 +6,10 @@
 // approvals, so they reach the owner the same way a local bot's do, and the answer goes back.
 import { type Approvals, forwardedRequest, fromMachine } from "../core/approvals.ts";
 import type { Bot, Bots } from "../core/bots.ts";
+import type { ProjectAnswer, ProjectRequest } from "../core/project-context.ts";
 import { cardNote } from "../core/cards.ts";
 import type { Hub } from "../core/events.ts";
-import type { SessionRow, Sessions } from "../core/sessions.ts";
+import type { ProjectAssignment, SessionRow, Sessions } from "../core/sessions.ts";
 import { logger } from "../log.ts";
 import { thinkingLevel } from "./roster.ts";
 import type { WakeUpJson } from "../api/shapes/chat.ts";
@@ -51,6 +52,9 @@ class Link {
 
 	async call<T = Record<string, unknown>>(op: string, params: Record<string, unknown>, timeoutMs?: number): Promise<T> {
 		const c = await this.connect();
+		if (params.projectRelay && (!Array.isArray(c.hello.features) || !c.hello.features.includes("projects"))) {
+			throw new RemoteError("not_available", `Update ${this.name} before using its bots in a project.`);
+		}
 		return c.call<T>(op, params, timeoutMs);
 	}
 
@@ -142,13 +146,18 @@ export class MemberChats {
 		this.links.clear();
 	}
 
+	/** The reverse direction: ask the member that owns this project's catalogue for just this chat's context. */
+	projectContext(node: string, id: string, request: ProjectRequest): Promise<ProjectAnswer> {
+		return this.link(node).call("sessions.projectContext", { id, ...request });
+	}
+
 	/** Starts a chat with a member's bot; it is the owner's own chat there (`relay`), not delegated work. */
-	async create(bot: Bot, opts: { title?: string; source?: string }): Promise<SessionRow> {
+	async create(bot: Bot, opts: ProjectAssignment & { title?: string; source?: string }): Promise<SessionRow> {
 		const remote = this.remoteOf(bot);
-		const r = await this.link(remote.nodeId).call<{ session: { id: string } }>("sessions.create", { botId: remote.bot, relay: true, ...(opts.title ? { title: opts.title } : {}) });
+		const r = await this.link(remote.nodeId).call<{ session: { id: string } }>("sessions.create", { botId: remote.bot, relay: true, ...(opts.projectId ? { projectRelay: true } : {}), ...(opts.title ? { title: opts.title } : {}) });
 		const id = r.session.id;
 		if (!id) throw new RemoteError("internal", `${remote.node} did not start a chat`);
-		return this.d.sessions().registerRemote(id, bot.name, remote.nodeId, { source: opts.source ?? "app", title: opts.title });
+		return this.d.sessions().registerRemote(id, bot.name, remote.nodeId, { ...opts, source: opts.source ?? "app" });
 	}
 
 	/** Passes one call about a chat with a member's bot to the member; its answer comes back with local ids. */

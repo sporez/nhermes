@@ -75,6 +75,8 @@ export async function sessionJson(core: Core, row: SessionRow) {
 		effectiveMode: row.mode ?? bot?.approvals.mode ?? null,
 		approvalsWaiting: core.approvals.pendingFor(row.id).length,
 		parentId: row.parent_id,
+		projectId: row.project_id,
+		projectPrivate: Boolean(row.project_private),
 		jobId: row.job_id,
 		wakeUps: row.remote_node ? core.memberChats.wakeUps(row.id) : core.wakeUps.list(row.id).map(wakeUpJson),
 	};

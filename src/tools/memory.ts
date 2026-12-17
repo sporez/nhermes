@@ -6,6 +6,7 @@ import { Type } from "@earendil-works/pi-ai";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { NOT_THE_OWNER } from "../agent/extensions.ts";
 import type { Feature, LateServices } from "../app.ts";
+import type { ProjectContext } from "../core/project-context.ts";
 import type { Bot } from "../core/bots.ts";
 import { autoTitle, type SessionRow } from "../core/sessions.ts";
 import type { TranscriptRow } from "../core/transcript.ts";
@@ -32,11 +33,16 @@ function text(t: string) {
 	return { output: [{ type: "text" as const, text: t }] };
 }
 
-export function memoryFeature(late: LateServices, store: MemoryStore): Feature {
+export function memoryFeature(late: LateServices, store: MemoryStore, projects: ProjectContext): Feature {
 	const botOf = (conversationId: number): Bot => {
 		const bot = late.sessions().botOf(conversationId);
 		if (!bot) throw new Error("this conversation has no bot");
 		return bot;
+	};
+	const projectChat = (conversationId: number) => {
+		const row = late.sessions().byConversation(conversationId);
+		if (!row || row.deleted) throw new Error("This chat no longer exists.");
+		return row.project_id || row.project_relay ? row : undefined;
 	};
 	const sessionOf = (conversationId: number) => late.sessions().byConversation(conversationId)?.id ?? "unknown";
 
@@ -55,6 +61,8 @@ export function memoryFeature(late: LateServices, store: MemoryStore): Feature {
 		}),
 		execute: async (args, api) => {
 			const bot = botOf(api.conversationId as number);
+			const chat = projectChat(api.conversationId as number);
+			if (chat) return text((await projects.ask(chat, { action: "remember", body: args.text, title: args.title, pinned: args.pinned })).text);
 			const item = store.add(bot, { body: args.text, title: args.title, kind: args.kind, tags: args.tags, pinned: args.pinned, space: args.space, source: `session:${sessionOf(api.conversationId as number)}` });
 			return text(`Saved memory #${item.id}${item.owner !== bot.name ? ` in ${item.owner}` : ""}.`);
 		},
@@ -71,8 +79,11 @@ export function memoryFeature(late: LateServices, store: MemoryStore): Feature {
 		replay: "safe",
 		execute: async (args, api) => {
 			const bot = botOf(api.conversationId as number);
+			const chat = projectChat(api.conversationId as number);
+			const project = chat && await projects.ask(chat, { action: "search", query: args.query });
+			if (project && project.mode !== "standard") return text(project.text);
 			const hits = store.search(bot, args.query, { limit: args.limit, space: args.space });
-			return text(hits.length === 0 ? "No matching memories." : hits.map(formatItem).join("\n"));
+			return text([project?.text, ...hits.map(formatItem)].filter(Boolean).join("\n") || "No matching memories.");
 		},
 	});
 
@@ -82,6 +93,7 @@ export function memoryFeature(late: LateServices, store: MemoryStore): Feature {
 		parameters: Type.Object({ id: Type.Number() }),
 		execute: async (args, api) => {
 			const bot = botOf(api.conversationId as number);
+			if (projectChat(api.conversationId as number)) return text("Edit project notes in the project brief. General memories cannot be changed here.");
 			return text(store.forget(bot, args.id) ? `Forgot #${args.id}.` : `No memory #${args.id}.`);
 		},
 	});
@@ -92,6 +104,7 @@ export function memoryFeature(late: LateServices, store: MemoryStore): Feature {
 		parameters: Type.Object({ id: Type.Number(), text: Type.Optional(Type.String()), title: Type.Optional(Type.String()), pinned: Type.Optional(Type.Boolean()) }),
 		execute: async (args, api) => {
 			const bot = botOf(api.conversationId as number);
+			if (projectChat(api.conversationId as number)) return text("Edit project notes in the project brief. General memories cannot be changed here.");
 			const m = store.update(bot, args.id, { body: args.text, title: args.title, pinned: args.pinned });
 			return text(`Updated ${formatItem(m)}`);
 		},
@@ -104,8 +117,11 @@ export function memoryFeature(late: LateServices, store: MemoryStore): Feature {
 		replay: "safe",
 		execute: async (args, api) => {
 			const bot = botOf(api.conversationId as number);
+			const chat = projectChat(api.conversationId as number);
+			const project = chat && await projects.ask(chat, { action: "search" });
+			if (project && project.mode !== "standard") return text(project.text);
 			const items = store.list(bot, { limit: args.limit ?? 20, space: args.space });
-			return text(items.length === 0 ? "No memories yet." : items.map(formatItem).join("\n"));
+			return text([project?.text, ...items.map(formatItem)].filter(Boolean).join("\n") || "No memories yet.");
 		},
 	});
 
@@ -124,10 +140,13 @@ export function memoryFeature(late: LateServices, store: MemoryStore): Feature {
 			const question = asked && autoTitle(asked) !== c.title ? `last asked ${JSON.stringify(clip(asked, RECAP_SNIPPET))}; ` : "";
 			lines.push(`- ${heading(c)}: ${question}last answer ${JSON.stringify(clip(c.preview, RECAP_SNIPPET))}`);
 		}
+		// A chat might have moved to a project while its transcript was being read.
+		const allowed = lines.filter((_, i) => sessions.ownerChat(bot.name, chats[i]!.id));
+		if (!allowed.length) return "";
 		return (
 			"Recent chats: your latest conversations with the owner, newest first, as they stood when this chat began. " +
 			"A new chat often picks up one of them; when this one seems to, read it with chat_read before answering, and use chat_search for older ones.\n" +
-			lines.join("\n")
+			allowed.join("\n")
 		);
 	};
 
@@ -139,11 +158,13 @@ export function memoryFeature(late: LateServices, store: MemoryStore): Feature {
 		execute: async (args, api) => {
 			const bot = botOf(api.conversationId as number);
 			const sessions = late.sessions();
+			const project = projectChat(api.conversationId as number);
+			if (project) return text((await projects.ask(project, { action: "search", query: args.query })).text);
 			const here = sessionOf(api.conversationId as number);
 			const words = args.query.toLowerCase().split(/\s+/).filter(Boolean);
 			if (words.length === 0) return text("Give some words to search for.");
 			const limit = Math.min(Math.max(1, args.limit ?? 8), 20);
-			const hits: string[] = [];
+			const hits = new Map<string, string>();
 			const seen = new Set<string>();
 			for (const c of sessions.ownerChats(bot.name, { limit: SEARCH_DEPTH, except: here })) {
 				seen.add(c.id);
@@ -152,17 +173,18 @@ export function memoryFeature(late: LateServices, store: MemoryStore): Feature {
 				if (!words.every((w) => all.includes(w))) continue;
 				const where = rows.find((r) => r.text.toLowerCase().includes(words[0]!));
 				const at = where ? Math.max(0, where.text.toLowerCase().indexOf(words[0]!) - 80) : 0;
-				hits.push(`- ${heading(c)}: ${JSON.stringify(clip(where ? where.text.slice(at) : c.preview, 240))}`);
-				if (hits.length >= limit) break;
+				hits.set(c.id, `- ${heading(c)}: ${JSON.stringify(clip(where ? where.text.slice(at) : c.preview, 240))}`);
+				if (hits.size >= limit) break;
 			}
-			if (hits.length < limit) {
+			if (hits.size < limit) {
 				for (const c of sessions.ownerChats(bot.name, { limit: 200, except: here, search: words.join(" ") })) {
 					if (seen.has(c.id)) continue;
-					hits.push(`- ${heading(c)}: ${JSON.stringify(clip(c.preview, 240))}`);
-					if (hits.length >= limit) break;
+					hits.set(c.id, `- ${heading(c)}: ${JSON.stringify(clip(c.preview, 240))}`);
+					if (hits.size >= limit) break;
 				}
 			}
-			return text(hits.length === 0 ? "No earlier chats match." : hits.join("\n"));
+			const allowed = [...hits].filter(([id]) => sessions.ownerChat(bot.name, id)).map(([, hit]) => hit);
+			return text(allowed.join("\n") || "No earlier chats match.");
 		},
 	});
 
@@ -174,9 +196,12 @@ export function memoryFeature(late: LateServices, store: MemoryStore): Feature {
 		execute: async (args, api) => {
 			const bot = botOf(api.conversationId as number);
 			const sessions = late.sessions();
+			const project = projectChat(api.conversationId as number);
+			if (project) return text((await projects.ask(project, { action: "read", ref: args.id, page: Math.max(1, Math.floor(args.page ?? 1)) })).text);
 			const chat = sessions.ownerChat(bot.name, args.id);
 			if (!chat) return text(`No chat ${args.id} of yours to read.`);
 			const rows = (await sessions.rows(chat.id)).filter((r) => (r.role === "user" || r.role === "assistant") && r.text.trim());
+			if (!sessions.ownerChat(bot.name, chat.id)) return text("That chat is no longer available.");
 			const parts = rows.map((r) => `${r.role === "user" ? "Owner" : "You"}: ${r.text.length > READ_MESSAGE ? `${r.text.slice(0, READ_MESSAGE)}…` : r.text}`);
 			// Pages from the end, whole messages each.
 			const pages: string[][] = [];
@@ -204,8 +229,10 @@ export function memoryFeature(late: LateServices, store: MemoryStore): Feature {
 	return {
 		groups: new Map([["memory", tools]]),
 		promptParts: [
-			(bot) => {
-				if (!bot.toolGroups.includes("memory")) return undefined;
+			async (bot, id) => {
+				const row = id ? late.sessions().get(id) : undefined;
+				const project = row && (row.project_id || row.project_relay) ? await projects.ask(row, { action: "prompt" }) : undefined;
+				if (project?.mode === "project" || !bot.toolGroups.includes("memory")) return project?.text || undefined;
 				const pinned = store.list(bot, { pinnedOnly: true, limit: 40 });
 				const lines: string[] = [];
 				let used = 0;
@@ -216,7 +243,7 @@ export function memoryFeature(late: LateServices, store: MemoryStore): Feature {
 					used += line.length;
 				}
 				const spaces = bot.sharedMemory.length ? ` Shared spaces you can use: ${bot.sharedMemory.join(", ")}.` : "";
-				const head = `Memory: you keep durable memories across conversations. Use recall to look things up before saying you don't know, and remember to save durable facts the owner tells you.${spaces}`;
+				const head = project?.mode ? `${project.text}\nGeneral memory is available through recall. Keep new memories in this project.` : `Memory: you keep durable memories across conversations. Use recall to look things up before saying you don't know, and remember to save durable facts the owner tells you.${spaces}`;
 				return lines.length ? `${head}\nPinned:\n${lines.join("\n")}` : head;
 			},
 			async (bot, sessionId) => {
@@ -225,7 +252,7 @@ export function memoryFeature(late: LateServices, store: MemoryStore): Feature {
 				if (sessionId === "") return (await recap(bot, "")) || undefined;
 				const sessions = late.sessions();
 				const row = sessions.get(sessionId);
-				if (!row || row.kind !== "chat") return undefined;
+				if (!row || row.kind !== "chat" || row.project_id || row.project_relay) return undefined;
 				if (row.source.startsWith("member:") && !row.source.endsWith(":owner")) return undefined;
 				if (row.recap !== null) return row.recap || undefined;
 				const section = await recap(bot, row.id);

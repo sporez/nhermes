@@ -49,6 +49,10 @@ export type SessionRow = {
 	remote_thinking: string | null;
 	/** The "recent chats" prompt section as this chat first saw it; null until then. */
 	recap: string | null;
+	project_id: string | null;
+	project_private: number;
+	/** The member that relayed this owner chat holds its project and controls access. */
+	project_relay: number;
 };
 
 /** How chats with a member's bot are run (src/federation/proxy.ts). */
@@ -56,9 +60,14 @@ export type RemoteSessionHooks = { running: (id: string) => boolean; deleted: (r
 
 /** A bot's chats with the owner (`Sessions.ownerChats`); its one parameter is the bot. */
 const OWNER_CHAT =
-	"bot = ? AND deleted = 0 AND archived = 0 AND kind = 'chat' AND remote_node IS NULL AND message_count > 0 AND (source NOT LIKE 'member:%' OR source LIKE 'member:%:owner')";
+	"bot = ? AND deleted = 0 AND archived = 0 AND kind = 'chat' AND remote_node IS NULL AND project_id IS NULL AND project_relay = 0 AND message_count > 0 AND (source NOT LIKE 'member:%' OR source LIKE 'member:%:owner')";
 
-export type ListOptions = { limit: number; offset: number; archived: "exclude" | "only" | "include"; order: "recent" | "created"; kinds?: SessionKind[]; exceptKinds?: SessionKind[]; exceptUnless?: string[]; search?: string };
+const SHARED_CHAT = "project_id = ? AND id != ? AND deleted = 0 AND archived = 0 AND kind = 'chat' AND project_private = 0";
+
+export type ProjectAssignment = { projectId?: string | null; projectPrivate?: boolean; projectRelay?: boolean };
+type CreateOptions = ProjectAssignment & { kind?: SessionKind; source?: string; title?: string; parentId?: string; jobId?: string; skills?: string[] };
+
+export type ListOptions = { projectId?: string; limit: number; offset: number; archived: "exclude" | "only" | "include"; order: "recent" | "created"; kinds?: SessionKind[]; exceptKinds?: SessionKind[]; exceptUnless?: string[]; search?: string };
 
 
 type Block = { type: string };
@@ -95,12 +104,12 @@ export class Sessions {
 	private readonly bots: Bots;
 	private readonly hub: Hub;
 	private readonly approvals: Approvals;
-	private readonly agentFor: (bot: Bot) => AgentChange;
+	private readonly agentFor: (bot: Bot, project?: boolean) => AgentChange;
 	private remote: RemoteSessionHooks | undefined;
 	private readonly modelOutcome: LiveHooks["onModelOutcome"];
 	private readonly titles: ChatTitles;
 
-	constructor(engine: Engine, db: AppDb, bots: Bots, hub: Hub, approvals: Approvals, agentFor: (bot: Bot) => AgentChange, titles: ChatTitles, modelOutcome?: LiveHooks["onModelOutcome"]) {
+	constructor(engine: Engine, db: AppDb, bots: Bots, hub: Hub, approvals: Approvals, agentFor: (bot: Bot, project?: boolean) => AgentChange, titles: ChatTitles, modelOutcome?: LiveHooks["onModelOutcome"]) {
 		this.agentFor = agentFor;
 		this.modelOutcome = modelOutcome;
 		this.titles = titles;
@@ -133,10 +142,10 @@ export class Sessions {
 		return row ? this.bots.get(row.bot) : undefined;
 	}
 
-	async create(botName: string, opts: { kind?: SessionKind; source?: string; title?: string; parentId?: string; jobId?: string; skills?: string[] } = {}): Promise<SessionRow> {
+	async create(botName: string, opts: CreateOptions = {}): Promise<SessionRow> {
 		const bot = this.bots.require(botName);
 		if (bot.isPeer) throw new Error(`${bot.name} is an agent on another machine; delegate to it instead`);
-		const convId = await this.engine.create(this.agentFor(bot));
+		const convId = await this.engine.create(this.agentFor(bot, Boolean(opts.projectId || opts.projectRelay)));
 		return this.register(convId, bot.name, opts);
 	}
 
@@ -145,14 +154,14 @@ export class Sessions {
 	}
 
 	/** Catalogues a chat whose conversation lives on a member, under the id it has there. */
-	registerRemote(id: string, botName: string, nodeId: string, opts: { source?: string; title?: string; kind?: SessionKind } = {}): SessionRow {
+	registerRemote(id: string, botName: string, nodeId: string, opts: CreateOptions = {}): SessionRow {
 		const existing = this.get(id);
 		if (existing) return existing;
 		const now = Date.now() / 1000;
 		const placeholder = Math.min(0, this.db.get<{ m: number | null }>("SELECT MIN(conversation_id) AS m FROM sessions")?.m ?? 0) - 1;
 		this.db.run(
-			`INSERT INTO sessions (id, conversation_id, bot, kind, title, title_source, source, created_at, last_active, remote_node)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO sessions (id, conversation_id, bot, kind, title, title_source, source, created_at, last_active, remote_node, project_id, project_private)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id,
 			placeholder,
 			botName,
@@ -163,6 +172,8 @@ export class Sessions {
 			now,
 			now,
 			nodeId,
+			opts.projectId ?? null,
+			opts.projectPrivate ? 1 : 0,
 		);
 		this.hub.publishGlobal({ type: "sessions.changed", bot: botName, sessionId: id });
 		return this.require(id);
@@ -183,14 +194,14 @@ export class Sessions {
 	}
 
 	/** Records a conversation created elsewhere (a delegation's child) as a session of `botName`. */
-	register(convId: ConvId, botName: string, opts: { kind?: SessionKind; source?: string; title?: string; parentId?: string; jobId?: string; skills?: string[] } = {}): SessionRow {
+	register(convId: ConvId, botName: string, opts: CreateOptions = {}): SessionRow {
 		const existing = this.db.get<SessionRow>("SELECT * FROM sessions WHERE conversation_id = ?", convId);
 		if (existing) return existing;
 		const id = sessionIdNow();
 		const now = Date.now() / 1000;
 		this.db.run(
-			`INSERT INTO sessions (id, conversation_id, bot, kind, title, title_source, source, created_at, last_active, parent_id, job_id, skills)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO sessions (id, conversation_id, bot, kind, title, title_source, source, created_at, last_active, parent_id, job_id, skills, project_id, project_private, project_relay)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id,
 			convId,
 			botName,
@@ -203,6 +214,9 @@ export class Sessions {
 			opts.parentId ?? null,
 			opts.jobId ?? null,
 			JSON.stringify(opts.skills ?? []),
+			opts.projectId ?? null,
+			opts.projectPrivate ? 1 : 0,
+			opts.projectRelay ? 1 : 0,
 		);
 		this.byConvCache.set(convId, id);
 		this.hub.publishGlobal({ type: "sessions.changed", bot: botName, sessionId: id });
@@ -216,6 +230,10 @@ export class Sessions {
 		if (botName !== undefined) {
 			where.push("bot = ?");
 			params.push(botName);
+		}
+		if (o.projectId !== undefined) {
+			where.push("project_id = ?");
+			params.push(o.projectId);
 		}
 		if (o.archived === "exclude") where.push("archived = 0");
 		if (o.archived === "only") where.push("archived = 1");
@@ -257,6 +275,29 @@ export class Sessions {
 	/** One of `ownerChats`, by id. */
 	ownerChat(botName: string, id: string): SessionRow | undefined {
 		return this.db.get<SessionRow>(`SELECT * FROM sessions WHERE ${OWNER_CHAT} AND id = ?`, botName, id);
+	}
+
+	/** Project recall is independent of the owner's pin order and of the bot the chat belongs to. */
+	projectChats(projectId: string, except: string, limit: number, offset: number) {
+		const rows = this.db.all<SessionRow>(`SELECT * FROM sessions WHERE ${SHARED_CHAT} ORDER BY last_active DESC, id DESC LIMIT ? OFFSET ?`, projectId, except, limit, offset);
+		const total = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM sessions WHERE ${SHARED_CHAT}`, projectId, except)?.n ?? 0;
+		return { rows, total };
+	}
+
+	projectChat(projectId: string, except: string, id: string): SessionRow | undefined {
+		return this.db.get<SessionRow>(`SELECT * FROM sessions WHERE ${SHARED_CHAT} AND id = ?`, projectId, except, id);
+	}
+
+	/** An existing chat may already be in another chat's cached recap. Remove that reference when it moves. */
+	assign(id: string, assignment: ProjectAssignment): SessionRow {
+		const row = this.require(id);
+		const project = assignment.projectId === undefined ? row.project_id : assignment.projectId;
+		const hidden = project && (assignment.projectPrivate ?? row.project_private) ? 1 : 0;
+		const relay = assignment.projectRelay ?? Boolean(row.project_relay);
+		this.db.run("UPDATE sessions SET project_id = ?, project_private = ?, project_relay = ?, recap = NULL WHERE id = ?", project, hidden, relay ? 1 : 0, id);
+		this.db.run("UPDATE sessions SET recap = NULL WHERE bot = ? AND instr(recap, ?) > 0", row.bot, id);
+		this.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+		return this.require(id);
 	}
 
 	setRecap(id: string, recap: string): void {
@@ -361,7 +402,7 @@ export class Sessions {
 		const bot = this.bots.get(row.bot);
 		if (!bot) return;
 		const current = await this.engine.agentModel(row.conversation_id);
-		const wanted = this.agentFor(bot).tools;
+		const wanted = this.agentFor(bot, Boolean(row.project_id || row.project_relay)).tools;
 		const change: { model?: { provider: string; modelId: string }; thinkingLevel?: AgentChange["thinkingLevel"]; tools?: AgentChange["tools"] } = {};
 		if (!row.model_override && (current.model?.provider !== bot.model.provider || current.model?.modelId !== bot.model.modelId)) change.model = bot.model;
 		if (!row.thinking_override && current.thinking !== bot.thinking) change.thinkingLevel = bot.thinking as AgentChange["thinkingLevel"];

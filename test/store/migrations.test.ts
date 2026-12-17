@@ -8,11 +8,34 @@ import { tempDir } from "../helpers.ts";
 /** A database at `version` with `prepare` applied, then opened again so the later migrations run on it. */
 function upgradeFrom(path: string, version: number, prepare: (db: AppDb) => void): AppDb {
 	const db = new AppDb(path);
+	// Recreate the older schema before replaying migrations that add columns.
+	if (version < 22) db.db.exec(`
+		DROP INDEX sessions_project_recent;
+		ALTER TABLE sessions DROP COLUMN project_id;
+		ALTER TABLE sessions DROP COLUMN project_private;
+		ALTER TABLE sessions DROP COLUMN project_relay;
+		DROP TABLE project_items;
+		DROP TABLE projects;
+	`);
 	db.run("UPDATE schema_version SET version = ?", version);
 	prepare(db);
 	db.close();
 	return new AppDb(path);
 }
+
+test("existing chats have no project and keep their history on upgrade", async () => {
+	const { dir, cleanup } = await tempDir();
+	try {
+		const db = upgradeFrom(join(dir, "chats.sqlite"), 21, (prior) => {
+			prior.run("INSERT INTO sessions (id, conversation_id, bot, title, created_at, last_active) VALUES ('chat', 7, 'main', 'Workshop', 1, 2)");
+		});
+		const chat = db.get<object>("SELECT conversation_id, title, project_id, project_private, project_relay FROM sessions WHERE id = 'chat'");
+		assert.deepEqual({ ...chat }, { conversation_id: 7, title: "Workshop", project_id: null, project_private: 0, project_relay: 0 });
+		db.close();
+	} finally {
+		await cleanup();
+	}
+});
 
 test("the three network switches become one, on only if all three were on", async () => {
 	const { dir, cleanup } = await tempDir();

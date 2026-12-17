@@ -67,6 +67,10 @@ Status per phase: see `docs/STATUS.md`.
   configured peers removed; Jev measured on real history first. Plan: `docs/PERMISSIONS.md`, in plain words
   `docs/SECURITY.md` (done 2026-12-16; not yet on a deployed gateway).
 
+- [x] **Projects in the native app.** Organize a bot's existing chats across bots and machines,
+  share instructions, files and notes, and let bots find and cite related conversations. See
+  `docs/API.md` and `docs/SECURITY.md`.
+
 ## Future
 
 - **Provider logins from the panel, on any machine.** Sign a gateway into xAI, Codex, ChatGPT, Copilot,
@@ -84,7 +88,6 @@ Status per phase: see `docs/STATUS.md`.
   - `sessions.rewind` (optionally into a new chat) for editing, regenerating and branching from a turn.
   - `sessions.search`: an FTS5 index of turn text, answering chats with the matching turn and a snippet.
   - `memory.list` / `update` / `delete` / `pin`, so the app can show and edit what bots remember.
-  - Lighter bots made from a template, or folders of chats inside a bot, for project-style work.
 
 ## Deferred
 

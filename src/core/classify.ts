@@ -16,7 +16,7 @@ export type CallClass = {
 
 /** Tools that only look, or only touch the bot's own memory, wake-ups and conversation. */
 const READ_TOOLS = new Set([
-	"read", "web_fetch", "chat_read", "chat_search", "recall", "remember", "forget", "memory_list", "memory_update", "nhermes_docs",
+	"read", "web_fetch", "chat_read", "chat_search", "project_read", "project_search", "recall", "remember", "forget", "memory_list", "memory_update", "nhermes_docs",
 	"schedule_list", "schedule_history", "self_info", "self_models", "skill", "space_list", "wake_me", "wake_cancel", "wake", "ask", "delegate", "show",
 	"browser_open", "browser_back", "browser_snapshot", "browser_screenshot", "browser_scroll", "browser_tabs", "browser_wait",
 	"desktop_screenshot", "desktop_accessibility", "desktop_windows",

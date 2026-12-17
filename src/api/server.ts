@@ -19,7 +19,9 @@ import { manageOps } from "./ops/manage.ts";
 import { memoryOps } from "./ops/memory.ts";
 import { modelOps } from "./ops/models.ts";
 import { networkOps } from "./ops/network.ts";
+import { projectOps } from "./ops/projects.ts";
 import { roomOps } from "./ops/rooms.ts";
+import { projectContextOps } from "./ops/project-context.ts";
 import { sessionOps } from "./ops/sessions.ts";
 import { spaceOps } from "./ops/spaces.ts";
 import { type Caller, OpTable } from "./ops.ts";
@@ -44,6 +46,7 @@ export class ClientApi {
 		this.ops = new OpTable([
 			...gatewayOps,
 			...sessionOps,
+			...projectContextOps,
 			...spaceOps,
 			...chatOps,
 			...attachmentOps,
@@ -56,6 +59,7 @@ export class ClientApi {
 			...loginOps,
 			...memoryOps,
 			...networkOps,
+			...projectOps,
 		]);
 		this.feeds = new ChatFeeds(core);
 		this.globalFeed = globalFeed(core);

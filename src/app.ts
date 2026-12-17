@@ -11,6 +11,8 @@ import { Attachments, type PdfRenderer } from "./core/attachments.ts";
 import { type Bot, Bots } from "./core/bots.ts";
 import { Hub } from "./core/events.ts";
 import { Logins } from "./core/logins.ts";
+import { ProjectContext } from "./core/project-context.ts";
+import { Projects } from "./core/projects.ts";
 import { Rooms } from "./core/rooms.ts";
 import { Scheduler } from "./core/scheduler.ts";
 import { Sessions } from "./core/sessions.ts";
@@ -46,6 +48,7 @@ import { Push } from "./notify/push.ts";
 import { Skills } from "./skills/skills.ts";
 import { delegateExtension } from "./tools/delegate.ts";
 import { memoryFeature } from "./tools/memory.ts";
+import { projectTools } from "./tools/projects.ts";
 import { askFeature } from "./tools/ask.ts";
 import { cardsFeature } from "./tools/cards.ts";
 import { scheduleFeature } from "./tools/schedule.ts";
@@ -64,6 +67,8 @@ const log = logger("app");
 export type Core = {
 	config: Config;
 	db: AppDb;
+	projects: Projects;
+	projectContext: ProjectContext;
 	engine: Engine;
 	bots: Bots;
 	sessions: Sessions;
@@ -234,8 +239,9 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	let sessions: Sessions | undefined;
 	const toolGroups = coreToolGroups();
 	let mcpTools: McpTools | undefined;
-	const agentFor = (bot: Bot): AgentChange => {
+	const agentFor = (bot: Bot, project = false): AgentChange => {
 		const tools = [...toolsFor(toolGroups, bot.toolGroups), ...alwaysTools];
+		if (project) tools.push(...contextTools);
 		// Deferred MCP tools are found with tool_search.
 		if (mcpTools && tools.some((t) => t.deferred)) tools.push(mcpTools.searchTool);
 		return { model: bot.model, thinkingLevel: bot.thinking as AgentChange["thinkingLevel"], cwd: HostEnvs.isRemote(bot) ? undefined : bot.workspace, tools };
@@ -281,6 +287,9 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	});
 	toolGroups.set("delegate", delegation.tools);
 	const memory = new MemoryStore(db);
+	const projects = new Projects(db, hub, late.sessions);
+	const projectContext = new ProjectContext(projects, late.sessions, () => memberChats);
+	const contextTools = projectTools(late, projectContext);
 	const skills = new Skills(config.skillsDir, db);
 	const browsers = new Browsers(config.dataDir, { headless: options.browserHeadless ?? true, executablePath: options.browserExecutable ?? config.browserExecutable });
 	const devices = new Devices(db);
@@ -316,7 +325,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	});
 	const desktop = desktopFeature(late);
 	const features = [
-		memoryFeature(late, memory),
+		memoryFeature(late, memory, projectContext),
 		skillsFeature(late, skills),
 		selfFeature(late, selfServices),
 		cardsFeature(late),
@@ -381,7 +390,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		mcpTool: (name) => mcpTools?.lookup(name),
 	};
 	// MCP tools live in their own extension, which is re-installed when a server's tool list changes.
-	const allTools: ToolRegistration[] = [...new Map([...[...toolGroups.entries()].filter(([g]) => !g.startsWith("mcp:")).flatMap(([, tools]) => tools), ...alwaysTools].map((t) => [t.name, t])).values()];
+	const allTools: ToolRegistration[] = [...new Map([...[...toolGroups.entries()].filter(([g]) => !g.startsWith("mcp:")).flatMap(([, tools]) => tools), ...alwaysTools, ...contextTools].map((t) => [t.name, t])).values()];
 	const extensions: Extension[] = [
 		personaExtension(deps),
 		defineExtension({ name: "tools", tools: allTools }),
@@ -464,6 +473,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	return {
 		config,
 		db,
+		projects,
+		projectContext,
 		engine,
 		bots,
 		sessions,

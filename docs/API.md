@@ -83,7 +83,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -96,7 +96,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   Cards), `questions` (see Questions), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
   Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
   Every bot's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
-  Sessions), `sessions.updateWaiting` (see Chat operations), `push.apns` (see Push notifications).
+  Sessions), `sessions.updateWaiting` (see Chat operations), `projects` (see Projects), `push.apns` (see Push notifications).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -125,10 +125,10 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `ping` | `GET /ping` | yes | |
 | `bots.list` | `GET /bots` | yes | `{items: [Bot]}`. A member gets this machine's shareable bots |
 | `bots.get` | `GET /bots/:id` | yes | `{bot}` |
-| `sessions.list` | `GET /sessions` | | `botId?`, `archived?` (`exclude` default, `only`, `include`; `include` when `q` is given), `order?` (`recent` default: pinned first, then last active; `created`), `kinds?`, `q?` (title and preview), `limit?` (50, at most 200), `cursor?`. `{items: [Session], total, nextCursor}`. Without `kinds`, group-chat and delegated sessions are left out, except one with an approval waiting |
+| `sessions.list` | `GET /sessions` | | `botId?`, `projectId?` (intersects the other filters), `archived?` (`exclude` default, `only`, `include`; `include` when `q` is given), `order?` (`recent` default: pinned first, then last active; `created`), `kinds?`, `q?` (title and preview), `limit?` (50, at most 200), `cursor?`. `{items: [Session], total, nextCursor}`. Without `kinds`, group-chat and delegated sessions are left out, except one with an approval waiting |
 | `sessions.get` | `GET /sessions/:id` | yes | `{session}` |
-| `sessions.create` | `POST /sessions` | yes | `botId?` (the default bot), `title?`, `source?`, `mode?` (`ask`, `smart` or `yolo`: the chat's own mode, as in `sessions.update`). `{session}`. A member may pass `kind: "room"` and `relay`, and passes `mode` as the mode the work ran in on its side; the work runs in the stricter of that and this machine's bot's mode |
-| `sessions.update` | `PATCH /sessions/:id` | yes | Any of `title`, `pinned`, `archived`, `model` (`"provider/id"` or `{provider, id}`), `thinking`, `mode` (`ask`, `smart`, `yolo`, or `null` for the bot's). `{session}`. A member may change only title, model and thinking |
+| `sessions.create` | `POST /sessions` | yes | `botId?` (the default bot), `title?`, `source?`, `projectId?`, `projectPrivate?`, `mode?` (`ask`, `smart` or `yolo`: the chat's own mode, as in `sessions.update`). `{session}`. A member may pass `kind: "room"` and `relay`, and passes `mode` as the mode the work ran in on its side; the work runs in the stricter of that and this machine's bot's mode |
+| `sessions.update` | `PATCH /sessions/:id` | yes | Any of `title`, `pinned`, `archived`, `projectId` (null to detach), `projectPrivate`, `model` (`"provider/id"` or `{provider, id}`), `thinking`, `mode` (`ask`, `smart`, `yolo`, or `null` for the bot's). `{session}`. A member may change title, model and thinking or enable project relay on its own relayed owner chat (see Projects) |
 | `sessions.delete` | `DELETE /sessions/:id` | yes | `{deleted: true}`. The bot, its memory and its jobs are untouched |
 | `sessions.turns` | `GET /sessions/:id/turns` | yes | `limit?` (50, at most 500), `cursor?`. `{items: [Turn], nextCursor}`: the newest turns, oldest first; `nextCursor` names the page before |
 | `sessions.subscribe` | socket only | yes | `id`, `limit?`, `afterSeq?`. See Following a chat |
@@ -189,6 +189,14 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `keys.delete` | `DELETE /keys/:name` | | `{key, restartNeeded}` |
 | `keys.send` | `POST /keys/:name/send` | | `to` (member names). `{members: [{name, ok, error?}]}` |
 | `keys.hint` | `POST /keys/:name/hint` | | `{hint}` |
+| `projects.list` | `GET /projects` | | `cursor?`. Returns `{items: [Project], nextCursor}`, including archived projects |
+| `projects.create` | `POST /projects` | | `name` and optional settings (see Projects). Returns `{project}` |
+| `projects.update` | `PATCH /projects/:id` | | One or more settings. Returns `{project}` |
+| `projects.delete` | `DELETE /projects/:id` | | Removes the project and its items, leaving all chats with their bots. Returns `{deleted: true}` |
+| `projects.save` | `POST /projects/:id/items` | | `kind`, `title`, `body`, `pinned?`, `itemId?` (replace an item in this project). Returns `{project}` |
+| `projects.remove` | `DELETE /projects/:id/items/:itemId` | | Returns `{project}` |
+| `sessions.projectContext` | socket only | only | Requests context for one relayed owner chat (see Projects) |
+| `sessions.projectExcerpt` | socket only | only | Reads visible text from one relayed owner chat (see Projects) |
 | `memory.list` | `GET /memory` | | `owner` (a bot's id, or `shared:<space>`), `q?` (search), `limit?` (at most 500). `{items: [Memory], nextCursor}`. See Memory |
 | `memory.spaces` | `GET /memory/spaces` | | `{items: [{name, bots}], nextCursor}`: the shared spaces, each with the ids of this gateway's bots that use it |
 | `memory.create` | `POST /memory` | | `owner`, `body`, `title?`, `pinned?`. `{memory}` |
@@ -292,6 +300,7 @@ Provider sign-ins). `kind` is `key` for all of these:
   "running": false, "archived": false, "pinned": true, "model": {"provider": "faux", "id": "faux-2"},
   "thinking": "low", "mode": null, "effectiveMode": "smart", "approvalsWaiting": 0,
   "parentId": null, "jobId": null,
+  "projectId": null, "projectPrivate": false,
   "wakeUps": [{"id": "162", "at": 1761146400000, "note": "Read the logs again.", "setAt": 1761139260000}]
 }
 ```
@@ -650,12 +659,13 @@ Every owner socket also gets, without subscribing:
 
 | Event | Data |
 |---|---|
-| `session.updated` | `{session}`: a chat's row changed (title, a run starting or ending, pins, settings, its `wakeUps`) |
+| `session.updated` | `{session}`: a chat's row changed (title, a run starting or ending, pins, settings, project assignment or privacy, its `wakeUps`) |
 | `session.deleted` | `{id, botId}` |
 | `sessions.changed` | `{botId}`: several of a bot's chats may have changed; list them again |
 | `approval.requested` | `{approval}` |
 | `approval.resolved` | `{id, sessionId, choice, reason}`: `reason` is `answered` (on any device), `timeout` or `cancelled` (interrupt); a question's `choice` is `answer` or `dismiss` |
 | `jobs.changed` | `{}` |
+| `projects.changed` | `{}` for the owner when project settings, notes or files change or a project is created or deleted. Reload the catalogue |
 | `bots.changed` | `{}`: bots' settings changed, or a member machine's list of bots did; list them again |
 | `logins.changed` | `{provider}`: a provider on this gateway changed: signed in or out, a sign-in or renewal failed, it works again, a key it reads was set, replaced or removed, or its models appeared with a new key or could not be fetched; list sign-ins and bots again (their `signIn`). Not sent for a member's sign-ins or keys (feature `logins`) |
 | `room.updated` | `{room}`: a group chat was created or disbanded |
@@ -830,6 +840,42 @@ comes out: only whether it is set, where from, and its last characters.
   when it refuses the name or value, and `not_found` for a name that is not in the network. `node` together
   with `alsoOn` is `invalid_params`. Without `node`, or with this gateway's own name, it is this gateway, as
   above. A member's keys are not listed here.
+
+## Projects
+
+The owner manages one catalogue on the connected gateway. A `Project` has an `id`, these settings and
+an `items` array. Pages contain up to eight projects, pinned first, then by name ignoring case. Follow
+`nextCursor` until null. Items come pinned first, then newest first.
+
+- `name` is required (up to 120 characters). `instructions` defaults to empty (up to 16,000).
+  `icon` and `color` default to `folder` and `caramel` (each up to 64). `archived` and `pinned` default to false.
+- `defaultBotId` defaults to null. Clients can offer this bot first and pass the chosen `botId` to
+  `sessions.create`. A project may contain chats with several local or member bots.
+- `mode` defaults to `standard` (the bot can also consult its usual memories). Use `project` to exclude
+  those memories. Both modes restrict conversation recall to the project's shared chats and direct
+  new memories to the project brief.
+- Each item has `id`, `kind` (`file` or `note`), `title` (up to 200), `body` (text up to 200,000) and
+  `pinned` (false on creation unless supplied, preserved on replacement if omitted). A project holds
+  up to 256 items with at most 1,000,000 characters of body text in total. Lengths count UTF-16 units.
+
+One owner chat can have one `projectId`. The same session stays in ordinary bot and activity lists.
+Assigning it shares the earlier conversation too. A `projectPrivate` chat can draw on project context
+but other chats cannot retrieve it. Setting this to true requires a project. Detaching clears it.
+Archiving a project keeps its context available. Archiving a chat excludes it from recall. A change of
+membership or privacy, or deletion of a project with a running chat, returns `conflict` while an affected
+chat is running. Watch `session.updated` for changes to linked chats, including when the project is deleted.
+
+Project citations use `nhermes://chat/<session-id>`. Before navigating, check that the source and target
+still belong to the same project on this gateway and that the target is shared and unarchived.
+
+**Member sockets.** A member sets `projectRelay: true` on `sessions.create` with `relay: true`, or on
+`sessions.update` for its own relayed owner chat. Both ends need the `projects` feature. The member
+running the bot requests `sessions.projectContext` with `id` and `action` (`prompt`, `search`, `read` or
+`remember`), plus `query?`, `page?`, `ref?` (chat or item id), `title?`, `body?` and `pinned?` as needed.
+The initiating gateway verifies the member and derives the project from that chat. It returns
+`{mode, text}`, with a null mode after detachment. In the other direction, the initiating gateway can
+request `sessions.projectExcerpt` with `id`, `action` (`search` or `read`), `query?` and `page?` for a chat
+it relayed. This returns `{text}`. Pages start at one.
 
 ## Memory
 

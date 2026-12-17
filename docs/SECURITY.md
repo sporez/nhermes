@@ -110,6 +110,22 @@ You choose who can use each bot:
 - **My bots:** bots on this machine can hand it work.
 - **My network** (the default): bots on your other machines can too.
 
+## Projects
+
+Adding a chat to a project lets the other chats in the project read its earlier messages too, including
+chats with bots on other machines. A private project chat can consult shared chats and files. Other
+chats cannot look it up, and its bot cannot use `remember` to publish a shared note. You can still choose
+to save a reply yourself. Archiving a chat also takes it out of project recall.
+
+Both memory settings limit chat searches to the current project. **Standard** also lets bots with memory
+read their usual memories. **Project Only** excludes those memories. With either setting, a bot saving a
+memory from a shared project chat adds a project note. Project instructions and documents cannot grant
+permissions or change which tools need approval.
+
+Moving or removing a chat changes future lookups. Messages, replies and saved notes already containing
+information from that chat stay where they are. Removing it returns it to the bot's ordinary chat history.
+Start a fresh chat if earlier messages should stay separate.
+
 ## Scheduled tasks
 
 A scheduled task is treated as a chat that started itself. It uses its bot's mode unless you set a

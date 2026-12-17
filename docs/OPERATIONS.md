@@ -417,6 +417,10 @@ Every machine runs the same gateway; together they form one network of equals (`
 
 ## Backup, restore, upgrade
 
+For Projects, update the gateway and member gateways hosting project chats before updating the
+native app. The gateway upgrades the existing sessions in place. Project settings, notes and
+extracted document text live in `app.sqlite`. Keep the original files separately.
+
 - Backup: `nhermes backup` (cron it, e.g. a systemd timer, and copy the file off the machine). A backup holds
   chat transcripts and the bots' browser logins, so it is written owner-only (mode 0600); keep it that way
   when you copy it. Secrets (`secrets.env`, and the keys you share with other members) are excluded unless

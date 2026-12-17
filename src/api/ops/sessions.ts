@@ -1,7 +1,7 @@
 // Bots and chats as a catalogue (docs/API.md "Bots", "Sessions"): listing, opening, creating, renaming,
 // pinning, archiving, deleting, and a chat's own model, reasoning and Bypass switch.
 import { THINKING_LEVELS, type ThinkingLevel } from "../../config.ts";
-import type { SessionKind } from "../../core/sessions.ts";
+import type { ProjectAssignment, SessionKind, SessionRow } from "../../core/sessions.ts";
 import { memberSource } from "../../federation/members.ts";
 import { ApiError } from "../errors.ts";
 import { botOf, localSession, sessionOf, visibleBots } from "../lookup.ts";
@@ -52,25 +52,46 @@ async function list(p: Params, cx: OpContext) {
 	// A hidden session with an approval waiting is listed, so its card can be reached from the chat list.
 	const waiting = [...new Set(cx.core.approvals.allPending().map((a) => a.sessionId))];
 	const visible = new Set(visibleBots(cx).map((b) => b.name));
-	const { rows, total } = cx.core.sessions.list(bot?.name, { limit, offset, archived, order, search: q || undefined, ...(kinds ? { kinds } : { exceptKinds: UNLISTED, exceptUnless: waiting }) });
+	const { rows, total } = cx.core.sessions.list(bot?.name, { projectId: p.optStr("projectId"), limit, offset, archived, order, search: q || undefined, ...(kinds ? { kinds } : { exceptKinds: UNLISTED, exceptUnless: waiting }) });
 	const items = await Promise.all(rows.filter((r) => visible.has(r.bot)).map((r) => sessionJson(cx.core, r)));
 	return { items, total, nextCursor: offset + rows.length < total ? String(offset + rows.length) : null };
 }
 
+/** A project belongs to the gateway where the owner grouped the chats. A member can only
+ * ask us to consult that gateway for a chat it relays, never name a project here. */
+function assignment(p: Params, cx: OpContext, row?: SessionRow): ProjectAssignment | undefined {
+	if (p.raw.projectId === undefined && p.raw.projectPrivate === undefined && p.raw.projectRelay === undefined) return;
+	if (row && cx.core.sessions.isRunning(row.id)) throw new ApiError("conflict", "Wait for the current reply to finish before changing projects.");
+	if (cx.caller.kind === "member") {
+		const relay = row ? row.source === memberSource(cx.caller.member.node_id, true) : p.optBool("relay") === true;
+		if (relay && (row?.kind ?? p.optStr("kind") ?? "chat") === "chat" && p.raw.projectRelay === true && p.raw.projectId === undefined && p.raw.projectPrivate === undefined) return { projectRelay: true };
+		throw new ApiError("not_allowed", "Only the owner can assign a project.");
+	}
+	if (p.raw.projectRelay !== undefined || (row && row.kind !== "chat") || (row?.source ?? p.optStr("source"))?.startsWith("member:")) {
+		throw new ApiError("not_allowed", "Assign a regular chat on the gateway where you started it.");
+	}
+	const projectId = p.raw.projectId === null ? null : p.optStr("projectId");
+	if (projectId != null && !cx.core.projects.get(projectId)) throw new ApiError("not_found", "That project no longer exists.");
+	const projectPrivate = p.optBool("projectPrivate");
+	if (projectPrivate && !(projectId === undefined ? row?.project_id : projectId)) throw new ApiError("invalid_params", "Choose a project before making the chat private.");
+	return { projectId, projectPrivate };
+}
+
 async function create(p: Params, cx: OpContext) {
+	const project = assignment(p, cx);
 	const bot = botOf(cx, p.optStr("botId"));
 	const title = p.optStr("title")?.trim() || undefined;
 	const kind = p.optEnum("kind", ["chat", "room"] as const) ?? "chat";
 	if (kind === "room" && cx.caller.kind === "owner") throw new ApiError("invalid_params", "A group chat's sessions are made by the group chat itself.");
 	if (bot.remote) {
 		if (cx.caller.kind === "member") throw new ApiError("bot_not_found", `No bot with id ${bot.name}.`);
-		return { session: await sessionJson(cx.core, await cx.core.memberChats.create(bot, { title, source: p.optStr("source") ?? "app" })) };
+		return { session: await sessionJson(cx.core, await cx.core.memberChats.create(bot, { ...project, title, source: p.optStr("source") ?? "app" })) };
 	}
 	const source = cx.caller.kind === "member" ? memberSource(cx.caller.member.node_id, p.optBool("relay") === true) : (p.optStr("source") ?? "app");
 	// The chat's own mode. From a member, the mode the work ran in there: it runs here no looser than that, nor
 	// than this machine's bot (src/agent/extensions.ts workMode).
 	const mode = modeParam(p);
-	let row = await cx.core.sessions.create(bot.name, { kind, source, title });
+	let row = await cx.core.sessions.create(bot.name, { ...project, kind, source, title });
 	if (mode) row = cx.core.sessions.setMode(row.id, mode);
 	await cx.core.sessions.live(row.id);
 	return { session: await sessionJson(cx.core, row) };
@@ -79,6 +100,7 @@ async function create(p: Params, cx: OpContext) {
 async function update(p: Params, cx: OpContext) {
 	const id = p.str("id");
 	const row = sessionOf(cx, id);
+	const project = assignment(p, cx, row);
 	const title = p.optStr("title");
 	if (title !== undefined && !title.trim()) throw new ApiError("invalid_params", "A title cannot be empty.");
 	const pinned = p.optBool("pinned");
@@ -90,10 +112,13 @@ async function update(p: Params, cx: OpContext) {
 	if (row.remote_node) {
 		// Pins and archiving are this gateway's; the title is kept on both sides; the rest is the member's.
 		if (mode !== undefined) throw new ApiError("not_allowed", "Approvals for a chat with another machine's bot are that machine's; its mode cannot be changed from here.");
-		if (title !== undefined || model || thinking) await cx.core.memberChats.forward(row, "sessions.update", { ...(title !== undefined ? { title } : {}), ...(model ? { model: { provider: model.provider, id: model.modelId } } : {}), ...(thinking ? { thinking } : {}) });
+		const link = Boolean(project?.projectId && !row.project_id);
+		if (title !== undefined || model || thinking || link) await cx.core.memberChats.forward(row, "sessions.update", { ...(link ? { projectRelay: true } : {}), ...(title !== undefined ? { title } : {}), ...(model ? { model: { provider: model.provider, id: model.modelId } } : {}), ...(thinking ? { thinking } : {}) });
+		if (project) cx.core.sessions.assign(id, project);
 		if (title !== undefined || pinned !== undefined || archived !== undefined) cx.core.sessions.update(id, { title, pinned, archived });
 		return { session: await sessionJson(cx.core, cx.core.sessions.require(id)) };
 	}
+	if (project) cx.core.sessions.assign(id, project);
 	if (title !== undefined || pinned !== undefined || archived !== undefined) cx.core.sessions.update(id, { title, pinned, archived });
 	if (mode !== undefined) cx.core.sessions.setMode(id, mode);
 	if (model) {

@@ -21,6 +21,7 @@
 // `login-done.json`, `event-logins-changed.json`, `bot-signin.json` (a bot whose provider needs signing in),
 // `bot-needs-key.json` (one whose provider only takes a key) and `bot-provider-gone.json` (one on a provider the
 // gateway does not have).
+// Projects: `projects.json` (instructions and a shared note), `session-project.json` (assigned chat).
 // Memory: `memory-spaces.json`, `memory.json` (a bot's items, pinned first), `memory-search.json`,
 // `memory-item.json` (one added), `memory-shared.json` (a shared space's) and `memory-delete.json`.
 // Network, from alpha with beta: `network.json`, `network-update.json` (a switch turned on),
@@ -432,6 +433,11 @@ try {
 	save("memory-search.json", await a.api("GET /memory", { owner: "main", q: "printer network" }));
 	save("memory-shared.json", await a.api("GET /memory", { owner: "shared:house" }));
 	save("memory-delete.json", await a.api(`DELETE /memory/${bins.memory.id}`, { owner: "shared:house" }));
+
+	const { project } = await app.call<{ project: { id: string } }>("projects.create", { name: "Workshop", instructions: "Use metric units.", defaultBotId: "main", mode: "project" });
+	await app.call("projects.save", { id: project.id, kind: "note", title: "Shelving", body: "The shelf is two metres wide.", pinned: true });
+	save("projects.json", await app.call("projects.list", {}));
+	save("session-project.json", await app.call("sessions.create", { botId: "main", projectId: project.id, projectPrivate: true }));
 
 	// The network.
 	save("network.json", await a.api("POST /network/refresh"));

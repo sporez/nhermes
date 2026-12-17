@@ -347,6 +347,33 @@ const MIGRATIONS: readonly string[] = [
 		ON CONFLICT(key) DO NOTHING;
 	DELETE FROM settings WHERE key IN ('federation.acceptSecrets', 'federation.acceptBotEdits', 'federation.acceptLogins');
 	`,
+	// 22: projects group existing owner chats. The chat, its transcript and its bot outlive the project.
+	`
+	CREATE TABLE projects (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		instructions TEXT NOT NULL,
+		default_bot_id TEXT,
+		mode TEXT NOT NULL CHECK (mode IN ('standard','project')),
+		icon TEXT NOT NULL,
+		color TEXT NOT NULL,
+		pinned INTEGER NOT NULL,
+		archived INTEGER NOT NULL
+	);
+	CREATE TABLE project_items (
+		id TEXT PRIMARY KEY,
+		project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+		title TEXT NOT NULL,
+		body TEXT NOT NULL,
+		kind TEXT NOT NULL CHECK (kind IN ('file','note')),
+		pinned INTEGER NOT NULL
+	);
+	CREATE INDEX project_items_project ON project_items(project_id);
+	ALTER TABLE sessions ADD COLUMN project_id TEXT REFERENCES projects(id);
+	ALTER TABLE sessions ADD COLUMN project_private INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE sessions ADD COLUMN project_relay INTEGER NOT NULL DEFAULT 0;
+	CREATE INDEX sessions_project_recent ON sessions(project_id, deleted, last_active DESC);
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

@@ -71,7 +71,7 @@ test("the same operation answers over HTTP and the socket", async () => {
 
 test("errors: unknown operation, nothing at a path, wrong method, a malformed frame", async () => {
 	const c = await ApiSocketClient.connect(server.port);
-	assert.equal((await refused(c.call("projects.list"))).code, "unknown_op");
+	assert.equal((await refused(c.call("nothing.here"))).code, "unknown_op");
 	const missing = await refused(http(server.port)("GET /nothing-here"));
 	assert.equal(missing.status, 404);
 	assert.equal(missing.code, "not_found");

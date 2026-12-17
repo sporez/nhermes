@@ -58,6 +58,7 @@ for Mac, iPhone and iPad speaks.
 | **Run** | One answered input: a Durable submission and the turns it took | Durable (`pi.inbox`, tasks, entries). We only keep ids |
 | **Job** | A schedule with a prompt, target bot, optional model/skills, notification policy | `app.jobs`, `app.job_runs` |
 | **Memory item** | A fact or Markdown note owned by one bot, or by a named shared space | `app.memories` + FTS5 index |
+| **Project** | Owner instructions, notes and documents shared by selected chats across bots | `app.projects`, `app.project_items`, membership on `app.sessions` |
 | **Room** | A group chat of 2-6 bots (this gateway's or members'): its members and one ordered log of typed events | `app.rooms`, `app.room_events`, `app.room_sessions`, `app.room_turns` |
 
 A bot's identity is separate from all of its sessions. Resetting, compacting, archiving or deleting a
@@ -232,6 +233,25 @@ Standard `SKILL.md` directories, loaded with Pi's loader:
   `PUT /api/v1/bots/:id/skills/:name` enables or disables one; the panel's Skills section uses the same
   service (`Skills.setEnabled`, stored as bot overrides).
 
+## Projects
+
+`core/projects.ts` owns the catalogue on the gateway where the owner created the project.
+A session keeps its id, bot and history when assigned. The bot list and project list query the same
+sessions. Deleting a project detaches its chats and deletes the project items in one transaction.
+
+`core/project-context.ts` builds context on each model call from the current assignment, instructions,
+the ten most recent shared chat previews and a bounded index of files and notes, with pinned items first.
+The bot gets `project_search` and `project_read` even when general memory is off. They read visible
+conversation text from the existing Durable histories, with up to 20 chats and 20 items per search page
+and 12,000 characters per read page. Chat reads start at the newest end. File reads start at the beginning.
+The tools check sharing again after asynchronous reads. The model can cite a chat by session id.
+
+For a member bot the initiating gateway keeps the project id and privacy setting. The host records
+`project_relay` and requests context for the relayed chat over the authenticated member socket.
+The initiating gateway can fetch a transcript excerpt from a host only for a chat it relayed.
+Neither operation accepts a project id. An unavailable member cannot silently open general memory.
+On detachment the next prompt refresh clears the host's relay flag. See `docs/API.md` and `docs/SECURITY.md`.
+
 ## Memory
 
 `app.sqlite` table `memories(id, owner, kind, title, body, tags, source, pinned, created_at, updated_at)`
@@ -244,8 +264,8 @@ Conversation history stays in Pi Durable and is not copied into memory.
 **Recent chats.** A new chat of a bot with the memory tools gets a "Recent chats" section: its latest
 `recentChats` chats with the owner (default 5, `0` turns it off), each with its id, date, title, last
 question and the start of the last answer. Jobs, delegated tasks, archived chats, chats with a member's
-bot and work a member started are left out. The section is worked out at the chat's first prompt and kept
-in `sessions.recap`, so the prompt stays the same (and cacheable) for the life of the chat; chats from
+bot, project chats and work a member started are left out. The section is worked out at the chat's first prompt and kept
+in `sessions.recap`. Assigning a chat to a project invalidates cached lists containing it. Chats from
 before this feature keep `''`. `chat_search` (whole text of the latest 40 chats, titles and last answers
 of older ones) and `chat_read` (one chat in pages, latest first) reach the rest, limited to the same chats.
 In the panel: Recent chats in the bot editor, the section in its System prompt view, and each chat's

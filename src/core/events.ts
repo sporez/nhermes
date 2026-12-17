@@ -82,6 +82,7 @@ export type SessionEvent =
 /** `sessionId`: the one session that changed, when there is one (a client then fetches just that row). */
 export type GlobalEvent =
 	| { type: "sessions.changed"; bot: string; sessionId?: string }
+	| { type: "projects.changed" }
 	| { type: "cron.changed" }
 	/** Bots' settings changed, or a member's list of bots did. */
 	| { type: "bots.changed" }

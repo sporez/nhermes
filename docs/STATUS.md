@@ -119,6 +119,9 @@ chat's own Ask mode making a YOLO bot ask, the bot and task editors, and the one
 
 ## Security findings fixed during live testing
 
+- Found during local Projects review. A chat could become private or a file could be removed while
+  a search was waiting for a transcript. The search rechecks shared chats and reloads the project
+  items before returning results. Covered by the pending search test in `test/api/project-context.test.ts`.
 - Found in review before release: `schedule_update` passed every argument to the scheduler, and the tool's schema
   does not refuse extra ones, so a bot could add `approvals: "allow"` (now `mode: "yolo"`) and loosen its own
   scheduled task → it passes only the fields it names (`test/core/scheduler.test.ts`, "a bot cannot give its own
@@ -434,14 +437,20 @@ that entry (or the file, and `pi.modelsPath` with it) to switch a machine to the
 - Local panel check in light and dark with throwaway gateways. Saved a separate model and switched back
   to the chat model, reloading after each save. No live provider or Apple delivery was used.
 
+## Projects in the native app
+
+Automated with temporary gateways and faux models. `test/api/projects.test.ts` covers catalogue
+changes, limits, item ownership, redaction and member access. `test/api/project-context.test.ts`
+checks actual model context and tool results across bots and member gateways, pages through older
+messages, and verifies private chats, project-only memory, reassignment and revocation. A search
+in flight drops a newly private chat and a document removed during the read. The migration tests
+cover upgrading existing sessions. No live model or deployed gateway was used for these checks.
+
 ## Open items
 
 - Pick a second VM for `ops` (real remote host) and, if wanted, move the Mac peer to a VM.
 - Pushover keys for a live notification test.
 - Drive an approval card and the cron screens in the Vory UI by hand once.
-- Vory's settings and maintenance screens (Tools, Config, Env, Files, Analytics, update/restart/doctor, logs)
-  are implemented, also for members' bots (`docs/REMOTE-BOT-EDITS.md`), and so are MCP servers
-  (`docs/MCP.md`); Projects and bot rooms still answer 404 / -32601. See `docs/COMPATIBILITY.md`.
 - Federation F5: Vory's E2E suite and a UI pass with a remote profile selected are not run yet
   (`docs/FEDERATION.md`).
 - Hermes on the VM still runs on 9119. Stopping it is a later step (owner allowed it if needed).
