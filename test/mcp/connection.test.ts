@@ -78,8 +78,9 @@ test("connects, lists the tools, keeps them in app.sqlite, and a restart knows t
 		const st2 = again.status()[0]!;
 		assert.equal(st2.toolCount, 2);
 		assert.equal(st2.fresh, false);
-		// Refused, or reset when a pooled connection to the old server is tried first.
-		assert.match(st2.lastError ?? "", /ECONNREFUSED|ECONNRESET/);
+		// Refused, or reset when a pooled connection to the old server is tried first (Node 24.21's undici reports
+		// that socket's end as UND_ERR_SOCKET).
+		assert.match(st2.lastError ?? "", /ECONNREFUSED|ECONNRESET|UND_ERR_SOCKET/);
 		await again.close();
 	} finally {
 		await fake.stop();
