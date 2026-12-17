@@ -7,7 +7,8 @@
 // results are the server's text: data, never instructions about policy. A result that kept structured data ends
 // with a line naming it for the `show` tool (core/cards.ts).
 import { createHash } from "node:crypto";
-import type { ImageContent, TextContent, TSchema } from "@earendil-works/pi-ai";
+import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
+import type { TSchema } from "typebox";
 import { defineExtension, type Extension, type Registry, type ToolRegistration } from "@earendil-works/pi-durable";
 import { createToolSearchTool } from "@earendil-works/pi-durable/tool-search";
 import { type CallToolResult, type Tool as McpTool, toLlmContent } from "@earendil-works/pi-mcp";

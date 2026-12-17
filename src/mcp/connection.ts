@@ -16,7 +16,7 @@
 // - A server that does not declare `tools.listChanged` cannot say its list changed (a stateless server has no
 //   stream to say it on, and its list may follow the access it grants this client), so the idle health check
 //   lists its tools instead of pinging, about once every `healthCheckS`.
-import { type CallToolResult, McpClient, type Tool as McpTool, StreamableHttpTransport } from "@earendil-works/pi-mcp";
+import { type CallToolResult, McpClient, McpInitializeRejectedError, type Tool as McpTool, StreamableHttpTransport } from "@earendil-works/pi-mcp";
 import type { McpServerConfig } from "../config.ts";
 import { logger, redact } from "../log.ts";
 import { type Classified, classify, errorText, meansUnreachable } from "./outcome.ts";
@@ -400,9 +400,10 @@ export class McpConnection {
 			await client.close().catch(() => undefined);
 			if (this.closed) return;
 			if (timedOut) return this.fail("offline", `no answer within ${Math.round(this.t.connectBudgetMs / 1000)} s`);
+			// pi-mcp tries `initialize`, then the stateless 2026-07-28 `server/discover`; this is both refused.
+			if (error instanceof McpInitializeRejectedError) return this.fail("failed", `the server refused the MCP handshake (${errorText(error.rejection)}) and did not answer server/discover either (${errorText(error.discoverError)}); is the URL the server's MCP endpoint?`);
 			const c = classify(error);
 			if (c.kind === "auth") return this.fail("needs_key", c.message);
-			if (c.kind === "rejected" && c.httpStatus === 400) return this.fail("failed", `${c.message} (the server refused the MCP handshake; it may only speak the newer MCP protocol 2026-07-28, which nHermes does not yet)`);
 			if (c.kind === "rejected" && c.rpcCode === undefined) return this.fail("failed", `${c.message} (is the URL the server's MCP endpoint?)`);
 			if (c.kind === "rejected" || /unsupported protocol version|Invalid MCP initialize/i.test(c.message)) return this.fail("failed", c.message);
 			return this.fail("offline", c.message);

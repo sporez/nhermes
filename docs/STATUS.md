@@ -446,6 +446,17 @@ messages, and verifies private chats, project-only memory, reassignment and revo
 in flight drops a newly private chat and a document removed during the read. The migration tests
 cover upgrading existing sessions. No live model or deployed gateway was used for these checks.
 
+## Pi 1.10.0
+
+The six Pi packages moved from 1.2.0 to 1.10.0 together (2026-12-17). Automated: `npm run test:upstream`, with a new
+contract test that a running tool's output reaches the engine's events as appends, and the full suite. On the
+development VM three tests fail before and after the bump for local reasons: the two browser tests need Playwright's
+Chromium download, and one MCP test expects `ECONNREFUSED` where this Node reports `UND_ERR_SOCKET`. One-off check,
+faux model: a data directory written by the 1.2.0 gateway (a chat, and a wake-up stored mid-sleep) opened by this
+version keeps the chat's history, lists the wake-up again, fires it on time and takes a new message. With no credential,
+Pi's `openai` provider (Sign in with ChatGPT) lists `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and
+`gpt-6.3-astra`. Live: not yet deployed.
+
 ## Open items
 
 - Pick a second VM for `ops` (real remote host) and, if wanted, move the Mac peer to a VM.

@@ -1,7 +1,7 @@
 // The `skill` tool (load a skill's instructions) and the prompt part listing active skills by name and
 // description only. Skill files live on the gateway, so they are read here, not through the bot's
 // execution environment (which may be a remote host).
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
 import type { Skills } from "../skills/skills.ts";

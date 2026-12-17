@@ -5,7 +5,7 @@
 // host's own desktop. Every call that uses a space goes through `Spaces.use`, which keeps the space from being
 // deleted as idle while the call runs. Spaces belong to one bot; a missing or foreign id is a plain error.
 import { posix } from "node:path";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineTool, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
 import { type SpaceCard, SPACE_VIEW_TOOL } from "../core/cards.ts";

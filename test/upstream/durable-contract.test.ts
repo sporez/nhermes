@@ -1,13 +1,14 @@
-// Pins the parts of Pi Durable 1.2.0 this project relies on. Run first after any Pi upgrade.
+// Pins the parts of Pi Durable 1.10.0 this project relies on. Run first after any Pi upgrade.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, Type } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import {
-	type AgentEvent,
+	type ConversationId,
 	createRegistry,
 	defineExtension,
 	defineTool,
@@ -15,11 +16,34 @@ import {
 	hook,
 	section,
 	ToolTask,
-	watchEvents,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { type AgentEvent, translate } from "../../src/engine/events.ts";
 
 const ctx = BACKGROUND_CONTEXT;
+
+/** The engine's events of one conversation: `observeConversation()` advances once per commit, with its view ops. */
+async function observe(harness: Harness, id: ConversationId) {
+	const events: AgentEvent[] = [];
+	let seen = 0;
+	let current: Parameters<typeof translate>[0] | undefined;
+	const observation = await harness.observeConversation(
+		id,
+		{
+			advance: (call) => {
+				if (call.kind !== "value" || !current) return;
+				const out = translate(current, call.value, call.ops, seen);
+				events.push(...out.events);
+				current = call.value;
+				seen = out.seen;
+			},
+			end: () => {},
+		},
+		ctx,
+	);
+	current = observation.value;
+	return { events, stop: () => observation.detach() };
+}
 
 function setup() {
 	const faux = fauxProvider();
@@ -38,16 +62,13 @@ test("sqlite harness: submit, stream events, answer, reopen sees the transcript"
 		faux.setResponses([fauxAssistantMessage([fauxText("Hello there, Neil.")])]);
 		let harness = await Harness.open(await openNodeSqliteStorage(join(dir, "d.sqlite")), { models, registry }, ctx);
 		const conv = await harness.createConversation({ ownership: { kind: "ownerless" }, agent: { model: ref } }, ctx);
-		const stream = await watchEvents(harness, conv.id, ctx);
-		const events: AgentEvent[] = [];
-		stream.start(async (batch) => {
-			events.push(...batch);
-		});
+		const stream = await observe(harness, conv.id);
+		const { events } = stream;
 		const sub = await conv.submit({ type: "input", content: "hi", requestId: "r1" }, ctx);
 		const settled = await sub.wait(ctx);
 		assert.equal(settled.status, "done");
 		await harness.waitForIdle(ctx);
-		await stream.stop();
+		stream.stop();
 		const types = events.map((e) => e.type);
 		assert.ok(types.includes("run_start"), `run_start in ${types}`);
 		assert.ok(types.includes("run_end"), `run_end in ${types}`);
@@ -133,16 +154,13 @@ test("transcript records what the client API's turns are built from", async () =
 	const { MemoryStorage } = await import("@earendil-works/pi-durable");
 	const harness = await Harness.open(new MemoryStorage(), { models, registry }, ctx);
 	const conv = await harness.createConversation({ ownership: { kind: "ownerless" }, agent: { model: ref } }, ctx);
-	const stream = await watchEvents(harness, conv.id, ctx);
-	const events: AgentEvent[] = [];
-	stream.start(async (batch) => {
-		events.push(...batch);
-	});
+	const stream = await observe(harness, conv.id);
+	const { events } = stream;
 	await (await conv.submit({ type: "input", content: "find x" }, ctx)).wait(ctx);
 	await harness.waitForIdle(ctx);
 	// A write entry is appended after the run, with its data, and the model never sees it.
 	await (await conv.submit({ type: "write", entry: { kind: "nh.run", data: { turn: 1, status: "complete" } } }, ctx)).wait(ctx);
-	await stream.stop();
+	stream.stop();
 	const entries = (await conv.entries({ order: "ascending" }, 50, undefined, ctx)).items;
 	type M = { role: string; timestamp?: number; content: { type: string; id?: string; name?: string; arguments?: unknown }[]; toolCallId?: string; isError?: boolean; durationMs?: number; details?: unknown };
 	const msgs = entries.map((e) => e.model?.[0] as M | undefined);
@@ -165,5 +183,40 @@ test("transcript records what the client API's turns are built from", async () =
 	assert.equal(run.kind, "nh.run");
 	assert.deepEqual(run.data, { turn: 1, status: "complete" });
 	assert.equal(run.model, undefined);
+	await harness.close(ctx);
+});
+
+test("a running tool's output reaches the engine's events as appends, before the call ends", async () => {
+	const { faux, models, ref } = setup();
+	const build = defineTool({
+		name: "build",
+		description: "builds something, printing as it goes",
+		parameters: Type.Object({}),
+		execute: async (_args, api, context) => {
+			api.output("one\n");
+			// details() resolves once the progress (output included) is committed.
+			await api.details({ step: 1 }, context);
+			api.output("two\n");
+			await api.details({ step: 2 }, context);
+			return { output: [{ type: "text", text: "built" }] };
+		},
+	});
+	const registry = createRegistry();
+	registry.install(defineExtension({ name: "tools", tools: [build] }));
+	faux.setResponses([fauxAssistantMessage([fauxToolCall("build", {})], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Built.")])]);
+	const { MemoryStorage } = await import("@earendil-works/pi-durable");
+	const harness = await Harness.open(new MemoryStorage(), { models, registry }, ctx);
+	const conv = await harness.createConversation({ ownership: { kind: "ownerless" }, agent: { model: ref } }, ctx);
+	const stream = await observe(harness, conv.id);
+	await (await conv.submit({ type: "input", content: "build it" }, ctx)).wait(ctx);
+	await harness.waitForIdle(ctx);
+	stream.stop();
+	const updates = stream.events.filter((e) => e.type === "tool_execution_update");
+	assert.equal(updates.map((e) => (e.type === "tool_execution_update" ? e.append : "")).join(""), "one\ntwo\n");
+	const types = stream.events.map((e) => e.type);
+	assert.ok(types.indexOf("tool_execution_start") < types.indexOf("tool_execution_update"), `${types}`);
+	assert.ok(types.lastIndexOf("tool_execution_update") < types.indexOf("tool_execution_end"), `${types}`);
+	const end = stream.events.find((e) => e.type === "tool_execution_end");
+	assert.equal(end?.type === "tool_execution_end" ? (end.entry?.model?.[0] as { role?: string } | undefined)?.role : undefined, "toolResult");
 	await harness.close(ctx);
 });

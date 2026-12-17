@@ -1,7 +1,8 @@
 // The wake-ups bots set in their chats (tools/wake.ts): which are pending, for clients, and cancelling one.
 // Each wake-up is a durable background task owned by its chat's conversation, and the task is the only record
-// of it: it registers here while it sleeps and leaves when it fires or is aborted, so after a restart this list
-// fills again as Durable resumes the tasks. Stop on the chat aborts them with its other background work.
+// of it: it registers here when it goes to sleep and leaves when it fires or is aborted. A sleeping task runs nothing
+// until its time, so after a restart the gateway lists them again from Durable (tools/wake.ts restoreWakeUps). Stop
+// on the chat aborts them with its other background work.
 
 /** `id` is the task's id; `at` and `setAt` are epoch milliseconds. */
 export type WakeUp = { id: string; sessionId: string; at: number; note: string; setAt: number };

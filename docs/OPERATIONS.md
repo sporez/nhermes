@@ -361,7 +361,7 @@ bots:
 - **Keys.** Put the token in Keys (`nhermes secret set CALENDAR_MCP_TOKEN`); setting it reconnects the
   server. A refused key shows as "needs a key" and is retried every 30 minutes or when the key changes.
 - **Protocol.** The client is Pi's and speaks MCP 2025-11-25 (with an `initialize` handshake). A server that
-  speaks only the newer stateless 2026-07-28 is shown as set up wrong; most SDKs serve both.
+  refuses the handshake is tried with the newer stateless 2026-07-28; one that refuses both is shown as set up wrong.
 - Plain `http://` to another machine works, with a warning: the headers travel unencrypted unless the
   network encrypts them (Tailscale, WireGuard). Changes to `mcp.servers` apply at once, no restart.
 - **Panel, MCP tab:** each server's state (online, offline since…, needs a key, set up wrong, turned off),
@@ -431,8 +431,9 @@ extracted document text live in `app.sqlite`. Keep the original files separately
   reinstalls packages when the lockfile changed, and restarts through systemd/launchd; it refuses local
   changes or a version that needs a newer Node (then rerun the install script). By hand:
   `git pull && npm ci --omit=dev && systemctl --user restart nhermes`. `app.sqlite` migrations run
-  forward automatically at start (`schema_version`); Pi Durable migrates its own store. Take a backup
-  first; the six Pi packages are pinned together (see `UPSTREAM.md`) and `npm run test:upstream` checks
+  forward automatically at start (`schema_version`); Pi Durable migrates its own store, and an older
+  version cannot open it after that (the update to Pi 1.10.0 is such a step): `nhermes update rollback` past
+  one needs the backup taken before it. Take a backup first; the six Pi packages are pinned together (see `UPSTREAM.md`) and `npm run test:upstream` checks
   the API we rely on after a bump.
 - Interrupted work: runs and scheduled jobs in progress continue after a restart. A tool call that was
   executing is not repeated unless it is read-only; the model is told it was interrupted.

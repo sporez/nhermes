@@ -3,7 +3,7 @@
 // caps, because over-long text is cut, not refused, and a schema check can only refuse. Every failure is a
 // plain sentence the model can act on. The data kept in the card is the checked, trimmed copy, never the raw
 // argument.
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { drawsAnything, MAX_HTML_BYTES, sanitizeHtml } from "./html-card.ts";
 
 export const MAX_TITLE = 200;

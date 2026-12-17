@@ -328,7 +328,7 @@ test("calls: an expired session is resent once on a new session; a dropped, fail
 	}
 });
 
-test("a server that refuses the handshake with 400 is reported as set up wrong (maybe a newer protocol), not offline", async () => {
+test("a server that refuses both handshakes (initialize, then 2026-07-28 server/discover) with 400 is reported as set up wrong, not offline", async () => {
 	const http = await import("node:http");
 	const server = http.createServer((_req, res) => {
 		res.writeHead(400);
@@ -339,7 +339,7 @@ test("a server that refuses the handshake with 400 is reported as set up wrong (
 	try {
 		s.servers.start();
 		await reach(s.servers, "new", "failed");
-		assert.match(s.servers.status()[0]!.lastError ?? "", /2026-07-28/);
+		assert.match(s.servers.status()[0]!.lastError ?? "", /refused the MCP handshake.*server\/discover/);
 		const r = await s.servers.call("new", "t", {}, { readOnly: true });
 		assert.ok(!r.ok && r.outcome.kind === "misconfigured");
 	} finally {

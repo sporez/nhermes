@@ -1,7 +1,7 @@
 // Web and HTTP tools. Credentials never pass through the model: a request names `{{secret:NAME}}` and
 // the gateway substitutes the value of environment variable NAME if the bot's config lists it under
 // `secrets:`. Known secret values are scrubbed from what the tool returns.
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
 import { cardableResult } from "../core/cards.ts";

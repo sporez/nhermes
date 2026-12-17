@@ -1,15 +1,15 @@
 // The engine boundary: the only module that talks to Pi Durable. Everything above it uses these
-// methods and the AgentEvent stream, so a Pi Durable API change is contained here and in
+// methods and the AgentEvent stream (engine/events.ts), so a Pi Durable API change is contained here and in
 // test/upstream/. Conversation ids are Durable's numeric ids; the session layer maps them to the
 // string ids clients see.
-import { copyJson } from "@earendil-works/chord";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
+import { copyJson } from "@earendil-works/chord/json";
 import type { Models } from "@earendil-works/pi-ai";
 import {
 	type AgentChange,
-	type AgentEvent,
 	type ConversationId,
 	type ConversationOwnership,
+	type ConversationView,
 	createRegistry,
 	type EntryRecord,
 	type EnvTarget,
@@ -27,13 +27,13 @@ import {
 	UsageDoc,
 	type UsageState,
 	type UserInput,
-	watchEvents,
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { withCardNotes } from "../core/cards.ts";
 import { type MessageFrom, REQUESTED_USER, userContent, userEntry } from "../core/turns.ts";
 import { logger } from "../log.ts";
+import { type AgentEvent, EventQueue, snapshotOf, translate } from "./events.ts";
 import { imageTokens } from "./image-tokens.ts";
 
 const log = logger("engine");
@@ -100,12 +100,12 @@ export class Engine {
 				registry,
 				settings: options.settings,
 				env: envFn ? (target: EnvTarget) => envFn(target.conversationId as number, target.cwd) : undefined,
-				onReport: (error) => log.warn("durable report", { error: error instanceof Error ? error.message : String(error) }),
+				onReport: (report) => log.warn("durable report", { kind: report.kind, error: report.error instanceof Error ? report.error.message : String(report.error) }),
 			},
 			ctx,
 		);
 		harness.closed.then((end) => {
-			if (end.reason === "failed") log.error("durable session failed", { error: String(end.error) });
+			if (end.kind === "failed") log.error("durable session failed", { error: String(end.error) });
 		});
 		return new Engine(harness, registry, options.models);
 	}
@@ -338,24 +338,68 @@ export class Engine {
 		return ((await this.harness.snapshot(UsageDoc, cid(id), ctx)) ?? { models: {}, tools: {} }) as UsageState;
 	}
 
+	/** Live tasks of one kind (a registered task definition's name), with their inputs. */
+	async liveTasks(kind: string): Promise<{ id: number; input: unknown }[]> {
+		const inspection = await this.harness.inspect(ctx);
+		return inspection.tasks.filter((t) => t.record.kind === kind).map((t) => ({ id: t.record.id as number, input: t.record.input }));
+	}
+
 	/** Conversations with unfinished submissions, to re-attach event watches after a restart. */
 	async busyConversations(): Promise<ConvId[]> {
 		const inspection = await this.harness.inspect(ctx);
 		return [...new Set(inspection.submissions.map((s) => s.conversationId as number))];
 	}
 
+	/**
+	 * Follows the conversation: the listener gets a snapshot first, then each commit's events, one batch at a time. The
+	 * snapshot reaches back to the newest user message, so the turn open now is whole.
+	 */
 	async watch(id: ConvId, listener: (events: readonly AgentEvent[]) => void | Promise<void>): Promise<EngineWatch> {
-		const stream = await watchEvents(this.harness, cid(id), ctx);
-		// The state at attachment first, then every commit's batch on top of it.
-		await listener([stream.snapshot]);
-		stream.start(async (events) => {
-			try {
-				await listener(events);
-			} catch (error) {
-				log.warn("event listener failed", { conversation: id, error: String(error) });
-			}
-		});
-		return { stop: async () => void (await stream.stop()) };
+		const queue = new EventQueue(listener, (error) => log.warn("event listener failed", { conversation: id, error: String(error) }));
+		let current: ConversationView | undefined;
+		let seen = 0;
+		const observation = await this.harness.observeConversation(
+			cid(id),
+			{
+				advance: (call) => {
+					if (call.kind !== "value" || current === undefined) return;
+					const out = translate(current, call.value, call.ops, seen);
+					current = call.value;
+					seen = out.seen;
+					queue.push(out.events);
+				},
+				end: (end) => {
+					if (end.kind === "failed" || end.kind === "listener_error") log.debug("conversation watch ended", { conversation: id, end: end.kind });
+				},
+			},
+			ctx,
+			{ min: 200 },
+		);
+		current = observation.value;
+		seen = current.entries.reduce((n, e) => Math.max(n, e.id as number), 0);
+		queue.push([snapshotOf(current, await this.backToUser(id, current))]);
+		return {
+			stop: async () => {
+				observation.detach();
+				await queue.stop();
+			},
+		};
+	}
+
+	/** The view's entries, with older ones in front when the window starts after the newest user message. */
+	private async backToUser(id: ConvId, view: ConversationView): Promise<readonly EntryRecord[]> {
+		const isUser = (e: EntryRecord) => e.kind !== "pi.compaction" && (e.model?.[0] as { role?: string } | undefined)?.role === "user";
+		if (view.before === undefined || view.entries.some(isUser)) return view.entries;
+		const conv = await this.conv(id);
+		const older: EntryRecord[] = [];
+		let cursor: Parameters<typeof conv.entries>[2];
+		while (older.length < 5000) {
+			const page = await conv.entries({ order: "descending", maxEntryId: view.before }, 200, cursor, ctx);
+			older.push(...page.items);
+			if (page.items.some(isUser) || page.next === undefined) break;
+			cursor = page.next;
+		}
+		return [...older.reverse(), ...view.entries];
 	}
 }
 

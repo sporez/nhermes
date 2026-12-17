@@ -1,5 +1,5 @@
 // Tools for scheduled tasks and notifications: the same Scheduler the client API's jobs use.
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
 import { cardableResult } from "../core/cards.ts";

@@ -1,5 +1,5 @@
 // Available only in a project chat. A bot doesn't need access to its general memory to use a project.
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { LateServices } from "../app.ts";
 import type { ProjectContext, ProjectRequest } from "../core/project-context.ts";

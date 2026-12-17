@@ -2,7 +2,8 @@
 // chat mid-answer, approvals heard and answered on any device, chat settings, commands and redaction.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, Type } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { Core } from "../../src/app.ts";
 import type { MemberRow } from "../../src/federation/members.ts";

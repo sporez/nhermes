@@ -4,7 +4,7 @@
 // the call's result and the bot carries on in the same turn. Replay-safe: after a restart the question is asked
 // again. Its own timeout is the gateway's question timeout, and in a scheduled run at most until the task's
 // next occurrence (the scheduler skips an occurrence while a run is still going).
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
 import type { Approvals } from "../core/approvals.ts";

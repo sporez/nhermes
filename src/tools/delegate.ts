@@ -6,7 +6,8 @@
 //  - wait: false → the child is owned by a background anchor task; a durable reporter task waits for the
 //                  answer and posts it back into the caller's conversation as a follow-up message.
 //                  For a bot on another machine the reporter talks to that machine (remoteReporter).
-import { type AssistantMessage, Type } from "@earendil-works/pi-ai";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import {
 	type AgentChange,
 	AssistantEntry,

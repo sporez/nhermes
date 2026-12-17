@@ -53,7 +53,7 @@ import { askFeature } from "./tools/ask.ts";
 import { cardsFeature } from "./tools/cards.ts";
 import { scheduleFeature } from "./tools/schedule.ts";
 import { webFeature } from "./tools/web.ts";
-import { wakeFeature } from "./tools/wake.ts";
+import { restoreWakeUps, wakeFeature } from "./tools/wake.ts";
 import { Browsers } from "./computer/browser.ts";
 import { browserFeature } from "./tools/browser.ts";
 import { desktopFeature } from "./tools/desktop.ts";
@@ -413,6 +413,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		extensions,
 	);
 	engineRef = engine;
+	await restoreWakeUps(engine, wakeUps);
 	mcpTools.attach(engine.registry);
 	const titles = new ChatTitles(config, engine);
 	sessions = new Sessions(engine, db, bots, hub, approvals, agentFor, titles, (m) => logins.modelOutcome(m));

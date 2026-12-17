@@ -4,7 +4,7 @@
 // resolved against the chat's transcript, so it works after a restart. The checked card is kept in the call's own
 // result details (the card item is projected from there, with no second lookup), and the call ends the run when it
 // was made together with the reply (Pi's `terminate`: no extra model call to say "done").
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
 import { buildCard, CARD_SCHEMA } from "../core/card-kinds.ts";

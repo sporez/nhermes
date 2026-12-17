@@ -79,8 +79,8 @@ Status per phase: see `docs/STATUS.md`.
   Plan: `docs/LOGINS.md`.
 
 - **MCP servers, later steps** (`docs/MCP.md`): OAuth sign-in for servers that need it (pi-mcp's OAuth module,
-  a panel flow like Logins), stdio servers the gateway starts, the stateless MCP 2026-07-28 once Pi's client
-  speaks it, and MCP resources.
+  a panel flow like Logins), stdio servers the gateway starts, and MCP resources. (The stateless MCP 2026-07-28
+  came with pi-mcp 1.10.0; it is not yet tried against a live server that speaks only it.)
 
 - **For the app's ideas list** (nHermes app `docs/IDEAS.md`, 2026-11-08; not planned yet):
   - `web_search` tool against a SearXNG URL in the gateway settings, with a

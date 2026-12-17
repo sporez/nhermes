@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { fauxAssistantMessage, fauxText, fauxToolCall, Type } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-durable";
 import { cardableLine, cardableResult, cardFor, cardHandle, cardNotesOf, genericCardFor, findCardSource, narrowCardData, withCardNotes } from "../../src/core/cards.ts";
 import type { SessionEvent } from "../../src/core/events.ts";

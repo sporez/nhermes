@@ -76,7 +76,7 @@ Durable's extension API, `defineTool`/`hook`/`section`, since that is how tools 
 - `createConversation(botId, agentConfig)`, `configure(id, change)`, `submit(id, content, requestId, mode)`
   (text, or text and image blocks; pictures are shrunk by Pi Durable's Photon processor, `engine/images.ts`),
   `updateWaiting(id, requestId, change)` (edits the Durable inbox in a single commit, preserving submission identity),
-  `abort(id)`, `entries(id)`, `watch(id, listener)` (wraps `watchEvents`), `usage(id)`.
+  `abort(id)`, `entries(id)`, `watch(id, listener)` (events derived per commit from Durable's conversation view, `engine/events.ts`), `usage(id)`.
 - Extensions installed in the registry: core tools (`read/write/edit/bash`), our tool groups, the
   `persona` section (bot instructions + pinned memory + recent chats + skill index), and the `guard` extension whose
   `beforeTool` hook is the approval gate.
@@ -99,7 +99,7 @@ The usual title event updates clients and the member relaying the chat, even aft
 
 ## Events
 
-`engine.watch()` turns Durable `AgentEvent` batches into canonical events:
+`engine.watch()` turns each Durable commit into `AgentEvent` batches (`engine/events.ts`), and `core/live.ts` turns those into canonical events:
 `run.started`, `text.delta`, `reasoning.delta`, `tool.output`, `tool.finished`,
 `run.finished {text, answer, status, usage, error}`, `approval.requested/resolved`, `session.updated`, and the turn
 events the client API streams (`turn.started`, `item.started/updated/finished`, `turn.finished`). A chat's
@@ -192,8 +192,8 @@ call's context, declare timeouts, and are `replay: "unsafe"` unless they are rea
 An MCP server is an optional capability whose availability can change at any moment; the gateway stays fully
 usable whatever the servers do. Config: `mcp.servers.<name>` in config.yaml (Streamable HTTP, headers whose
 values may name `{{secret:NAME}}` from secrets.env). The client is Pi's `pi-mcp` (protocol 2025-11-25 and
-earlier, so a server must answer `initialize`; one that speaks only the stateless 2026-07-28 is reported as
-set up wrong).
+earlier with an `initialize` handshake; a server that refuses it is tried with the stateless 2026-07-28, and one
+that refuses both is reported as set up wrong).
 
 - **One connection per server** (`McpConnection`): states `connecting`, `online`, `offline`, `needs_key`,
   `failed`, `disabled`. Only `online` is available. pi-mcp keeps a client "connected" after any failed

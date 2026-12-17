@@ -2,7 +2,7 @@
 // compaction). Everything else is reached through `recall`. Also the bot's recent chats: a new chat is
 // told about the latest few (fixed when it starts, so its prompt stays cacheable), and chat_search and
 // chat_read reach the rest.
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { NOT_THE_OWNER } from "../agent/extensions.ts";
 import type { Feature, LateServices } from "../app.ts";

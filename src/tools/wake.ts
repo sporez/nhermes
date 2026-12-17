@@ -4,12 +4,13 @@
 // task survives a restart, and Stop on the chat aborts it with the chat's other background work.
 // Limits keep an unattended bot from polling forever: a wake-up is between MIN_S and MAX_S away, a chat holds
 // at most MAX_PENDING, and a bot woken MAX_CHAIN times in a row without a word from the owner cannot set another.
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineExtension, defineTask, defineTool, type EntryRecord, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
 import { parseDuration, parseLocal } from "../core/schedule.ts";
 import { type MessageFrom, REQUESTED_USER, type UserEntryData, userEntry } from "../core/turns.ts";
 import type { WakeUps } from "../core/wakeups.ts";
+import type { Engine } from "../engine/engine.ts";
 import { localTime } from "./schedule.ts";
 
 export const WAKE_LIMITS = { MIN_S: 10, MAX_S: 24 * 3600, MAX_PENDING: 5, MAX_CHAIN: 20 };
@@ -43,23 +44,34 @@ export function wokenInARow(entries: readonly EntryRecord[]): number {
 	return n;
 }
 
+const WAKE_TASK = "nh.wake";
+
+/** Lists the wake-ups still sleeping from before a restart: a sleeping task runs nothing until its time comes. */
+export async function restoreWakeUps(engine: Engine, wakeUps: WakeUps): Promise<void> {
+	for (const task of await engine.liveTasks(WAKE_TASK)) {
+		const { sessionId, at, note, setAt } = task.input as WakeInput;
+		wakeUps.add({ id: String(task.id), sessionId, at, note, setAt });
+	}
+}
+
 export function wakeFeature(late: LateServices, deps: WakeDeps): Feature {
 	const now = deps.now ?? Date.now;
-	const Wake = defineTask<WakeInput, { phase: "sleep" }, null>({
-		name: "nh.wake",
+	// A wake-up sleeps in `sleep` until its time, then `fire` posts the note. A task stored mid-sleep by an older
+	// version, which slept inside the phase, reruns `sleep` and goes to sleep again.
+	const Wake = defineTask<WakeInput, { phase: "sleep" } | { phase: "fire" }, null>({
+		name: WAKE_TASK,
 		version: 1,
 		initial: () => ({ phase: "sleep" }),
 		phases: {
 			sleep: async (task, runtime, ctx) => {
-				const id = String(task.id);
 				const { sessionId, at, note, setAt } = task.input;
-				deps.wakeUps().add({ id, sessionId, at, note, setAt });
-				try {
-					await runtime.sleep(at, ctx);
-				} finally {
-					deps.wakeUps().remove(id);
-				}
-				const row = late.sessions().get(sessionId);
+				deps.wakeUps().add({ id: String(task.id), sessionId, at, note, setAt });
+				await runtime.sleepUntil(at, { phase: "fire" }, ctx);
+			},
+			fire: async (task, runtime, ctx) => {
+				const id = String(task.id);
+				deps.wakeUps().remove(id);
+				const row = late.sessions().get(task.input.sessionId);
 				// A chat deleted meanwhile is not woken: nobody could see the run.
 				if (row && !row.deleted) {
 					await late.sessions().live(row.id);

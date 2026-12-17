@@ -14,7 +14,7 @@ Vory screen) were replaced by the client API (`docs/CLIENT-API.md`): the nHermes
 - [x] M3. Management: MCP tab in the panel, `nhermes mcp`, admin API, keys, doctor (56525ee)
 - [x] M4. Vory: `/api/mcp/servers` (list, per-bot toggle, test, remove) (f8f4633); replaced by the client API's `mcp.*` operations (2026-10-23)
 - [x] M5. Network: manage a member's MCP servers from any panel and from the app
-- [ ] Later: OAuth sign-in, stdio servers, the stateless 2026-07-28 protocol, resources
+- [ ] Later: OAuth sign-in, stdio servers, resources. (The stateless 2026-07-28 protocol came with pi-mcp 1.10.0.)
 
 ## Goal
 
@@ -93,6 +93,10 @@ successful when it was not.
   2026-07-28 rejects pi-mcp. v1 therefore supports **2025-11-25 and earlier, and dual-era servers.**
 - **Requirement on the motivating server:** it speaks 2025-11-25 or is dual-era.
 - **Modern-only servers** are reported in the panel as "needs a newer MCP protocol" (see Risks).
+- **Since pi-mcp 1.10.0** (2026-12-17) the client tries `initialize` first and, when a server refuses it,
+  `server/discover` and the stateless 2026-07-28 (health checks then use `server/discover`, as the revision
+  has no `ping`). Only a server that refuses both is set up wrong. Requests are still never re-sent after a
+  broken stream. Not yet tried against a live 2026-07-28-only server.
 
 Requirements the spec imposes (2025-11-25) and that this plan follows:
 

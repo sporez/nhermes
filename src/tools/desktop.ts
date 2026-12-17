@@ -5,7 +5,7 @@
 // Established tools only: ImageMagick `import` for screenshots, `xdotool` for mouse and keyboard, `wmctrl` for
 // windows, AT-SPI (python3-pyatspi) for the accessibility tree. Prerequisites and limits: docs/COMPUTER_USE.md.
 import type { Context } from "@earendil-works/chord/context";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { defineTool, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
 import { pictureLine } from "../core/cards.ts";

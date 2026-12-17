@@ -1,4 +1,4 @@
-// Live state of one session, derived from Pi Durable's agent events: whether a run is going, the
+// Live state of one session, derived from the engine's agent events (engine/events.ts): whether a run is going, the
 // prompt in flight, the partial answer, and the run's text so far. It republishes everything as
 // canonical events on the hub, including the turn events whose ids match core/turns.ts, so a snapshot
 // and the events after it name the same turns and items. Durable remains the source of truth; this is a
@@ -125,7 +125,7 @@ export class LiveSession {
 				}
 				case "message_update":
 					if (!this.streaming) this.beginMessage();
-					for (const c of e.changes) this.applyChange(c as never);
+					this.applyWholeMessage(e.message as Msg);
 					break;
 				case "message_end":
 					this.endMessage(e.entry);
@@ -139,10 +139,9 @@ export class LiveSession {
 					this.emit({ type: "run.started", at: this.turnStartedAt, prompt: this.prompt });
 					break;
 				case "run_end":
-					await this.finishRun(e.inputs as unknown as number[]);
+					await this.finishRun([...e.inputs]);
 					break;
 				case "tool_execution_start": {
-					if (e.parentToolCallId !== undefined) break;
 					const now = Date.now();
 					this.toolStarts.set(e.toolCallId, now);
 					const item = this.tools.get(e.toolCallId);
@@ -153,13 +152,10 @@ export class LiveSession {
 					break;
 				}
 				case "tool_execution_update":
-					if (e.parentToolCallId === undefined && e.output && "append" in e.output && e.output.append) {
-						this.toolOutput.set(e.toolCallId, (this.toolOutput.get(e.toolCallId) ?? "") + e.output.append);
-						this.emit({ type: "tool.output", callId: e.toolCallId, name: e.toolName, text: e.output.append, turnId: this.turn ?? "" });
-					}
+					this.toolOutput.set(e.toolCallId, (this.toolOutput.get(e.toolCallId) ?? "") + e.append);
+					this.emit({ type: "tool.output", callId: e.toolCallId, name: e.toolName, text: e.append, turnId: this.turn ?? "" });
 					break;
 				case "tool_execution_end": {
-					if (e.parentToolCallId !== undefined) break;
 					const started = this.toolStarts.get(e.toolCallId);
 					this.toolStarts.delete(e.toolCallId);
 					this.toolOutput.delete(e.toolCallId);
@@ -177,21 +173,12 @@ export class LiveSession {
 					this.emit({ type: "notice", message: "Compressing context…", compaction: "started" });
 					break;
 				case "compaction_end":
-					this.emit({ type: "notice", message: this.compactionOutcome(e, events), compaction: "ended" });
+					this.emit({ type: "notice", message: compactionOutcome(e), compaction: "ended" });
 					break;
 				default:
 					break;
 			}
 		}
-	}
-
-	/** Why a compaction the owner asked for left no summary; "" when it made one, or when the gateway started it itself. */
-	private compactionOutcome(e: Extract<AgentEvent, { type: "compaction_end" }>, batch: readonly AgentEvent[]): string {
-		if (e.reason !== "manual") return "";
-		if (e.error !== undefined) return `The context could not be compressed. ${e.error}`;
-		// Durable hands a summary in as a submission of its own, in the same commit.
-		const placed = batch.some((x) => x.type === "submission" && x.record.requestId === `compaction:${e.taskId}`);
-		return placed ? "" : "There is nothing to compress yet.";
 	}
 
 	private fromSnapshot(entries: readonly EntryRecord[], running: boolean, partial: Msg | undefined): void {
@@ -289,33 +276,6 @@ export class LiveSession {
 			this.emit({ type: "item.started", turnId: turn, item: { type: "reasoning", id: itemId, text: "", at: this.messageAt ?? Date.now() } });
 		}
 		this.emit({ type: "reasoning.delta", text: next.slice(prev.length), turnId: turn, itemId });
-	}
-
-	private applyChange(c: { type: string; contentIndex?: number; delta?: string; block?: Block; message?: Msg }): void {
-		const i = c.contentIndex ?? 0;
-		switch (c.type) {
-			case "text_start":
-				this.setText(i, c.block?.text ?? "");
-				break;
-			case "thinking_start":
-				this.setThinking(i, c.block?.thinking ?? "");
-				break;
-			case "text_delta":
-				this.setText(i, (this.blocks[i] ?? "") + (c.delta ?? ""));
-				break;
-			case "thinking_delta":
-				this.setThinking(i, (this.thinking[i] ?? "") + (c.delta ?? ""));
-				break;
-			case "block":
-				if (c.block?.type === "text") this.setText(i, c.block.text ?? "");
-				else if (c.block?.type === "thinking") this.setThinking(i, c.block.thinking ?? "");
-				break;
-			case "message":
-				if (c.message) this.applyWholeMessage(c.message);
-				break;
-			default:
-				break;
-		}
 	}
 
 	private endMessage(entry: EntryRecord): void {
@@ -483,4 +443,11 @@ export class LiveSession {
 		this.emit({ type: "run.finished", text, answer, reasoning: this.runReasoning.join("\n"), status, error, usage });
 		this.hooks.onRunFinished(this.sessionId, text, status);
 	}
+}
+
+/** Why a compaction the owner asked for left no summary; "" when it made one, or when the gateway started it itself. */
+function compactionOutcome(e: Extract<AgentEvent, { type: "compaction_end" }>): string {
+	if (e.trigger !== "manual") return "";
+	if (e.error !== undefined) return `The context could not be compressed. ${e.error}`;
+	return e.placed ? "" : "There is nothing to compress yet.";
 }

@@ -9,4 +9,4 @@ pin() { # dir url commit
   git -C "reference/$1" checkout --quiet "$3"
   echo "$1 $(git -C "reference/$1" rev-parse HEAD)"
 }
-pin pi https://github.com/earendil-works/pi 06a466935536f8c9bcacb2d5efc0fc021be1bdff
+pin pi https://github.com/earendil-works/pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350
