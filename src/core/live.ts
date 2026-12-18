@@ -169,6 +169,9 @@ export class LiveSession {
 					this.finishTool(e.toolCallId, m, started, durationS);
 					break;
 				}
+				case "generation_retry":
+					log.info("model call will be retried", { session: this.sessionId, attempt: e.attempt, inMs: Math.max(0, e.at - Date.now()) });
+					break;
 				case "usage_changed":
 					this.emit({ type: "usage", usage: await this.hooks.usage(this.sessionId) });
 					break;
@@ -313,6 +316,10 @@ export class LiveSession {
 		if (thought) this.runReasoning.push(thought);
 		this.finishReply(m, text, thought);
 		this.answered = isAnswer(m);
+		if (m.stopReason === "error") {
+			const ms = m.timestamp === undefined ? undefined : Date.now() - m.timestamp;
+			log.warn("model call failed", { session: this.sessionId, model: `${m.provider ?? "?"}/${m.model ?? "?"}`, ms, error: m.errorMessage ?? "" });
+		}
 		this.hooks.onModelOutcome?.({ provider: m.provider, stopReason: m.stopReason, errorMessage: m.errorMessage });
 		this.blocks = [];
 		this.thinking = [];
@@ -445,7 +452,8 @@ export class LiveSession {
 		this.blocks = [];
 		this.endTurn(status, error);
 		const usage = await this.hooks.usage(this.sessionId);
-		log.debug("run finished", { session: this.sessionId, status });
+		if (status === "complete") log.debug("run finished", { session: this.sessionId, status });
+		else log.info("run did not complete", { session: this.sessionId, status, ...(error ? { error } : {}) });
 		this.emit({ type: "run.finished", text, answer, reasoning: this.runReasoning.join("\n"), status, error, usage });
 		this.hooks.onRunFinished(this.sessionId, text, status, this.ownerEntryId);
 	}

@@ -37,6 +37,14 @@ import { type AgentEvent, EventQueue, snapshotOf, translate } from "./events.ts"
 import { imageTokens } from "./image-tokens.ts";
 
 const log = logger("engine");
+
+/**
+ * How long a model provider may take to start answering. The OpenAI and Anthropic SDKs wait 10 minutes by default,
+ * and retry that wait twice, before a call fails and Durable's own retry can start. The limit covers only the wait for
+ * the response to begin (on the Codex WebSocket, also a silence between its events), not a long answer.
+ */
+export const MODEL_START_TIMEOUT_MS = 120_000;
+
 const ctx = BACKGROUND_CONTEXT;
 
 export type ConvId = number;
@@ -98,7 +106,7 @@ export class Engine {
 			{
 				models: options.models,
 				registry,
-				settings: options.settings,
+				settings: { ...options.settings, stream: { timeoutMs: MODEL_START_TIMEOUT_MS, ...options.settings?.stream } },
 				env: envFn ? (target: EnvTarget) => envFn(target.conversationId as number, target.cwd) : undefined,
 				onReport: (report) => log.warn("durable report", { kind: report.kind, error: report.error instanceof Error ? report.error.message : String(report.error) }),
 			},

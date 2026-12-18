@@ -31,6 +31,8 @@ export type AgentEvent =
 	/** `entry` is the result; absent when the call faulted or its run ended first. */
 	| { type: "tool_execution_end"; toolCallId: string; toolName: string; entry?: EntryRecord }
 	| { type: "usage_changed" }
+	/** A model call failed and Durable will try it again at `at` (epoch ms); `attempt` is the one that failed. */
+	| { type: "generation_retry"; attempt: number; at: number; error: string }
 	| { type: "compaction_start"; taskId: number; trigger: CompactionReason }
 	/** `placed`: the compaction made a summary (appended, or queued to be placed at the next boundary). */
 	| { type: "compaction_end"; taskId: number; trigger: CompactionReason; error?: string; placed: boolean };
@@ -102,6 +104,11 @@ export function translate(before: ConversationView, after: ConversationView, ops
 	const partial = now.generation?.message as Message | undefined;
 	if (partial !== undefined && (partialBefore === undefined || assistantAppended)) events.push({ type: "message_start", message: partial });
 	else if (partial !== undefined && partial !== partialBefore) events.push({ type: "message_update", message: partial });
+
+	const retry = now.generation?.retry;
+	if (retry !== undefined && (retry.at !== was.generation?.retry?.at || now.generation!.attempt !== was.generation?.attempt)) {
+		events.push({ type: "generation_retry", attempt: now.generation!.attempt, at: retry.at, error: retry.error });
+	}
 
 	const compactionsBefore = was.compactions ?? [];
 	const compactions = now.compactions ?? [];

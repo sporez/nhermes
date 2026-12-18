@@ -427,6 +427,17 @@ chat picked its own in Vory. Neuralwatt is now a catalog provider (`src/models/n
 alone brings its live list. Those `models.json` files still win while they define `neuralwatt`; remove
 that entry (or the file, and `pi.modelsPath` with it) to switch a machine to the automatic list.
 
+### Model calls that stall or fail
+
+A provider now has 2 minutes to start answering a model call (`MODEL_START_TIMEOUT_MS` in `src/engine/engine.ts`);
+before, the OpenAI and Anthropic SDKs waited 10 minutes and retried that wait twice before Durable's own retry
+could start. The limit does not cover an answer that stalls after it began: Pi's OpenAI Responses path has no
+limit there (also true of Pi 1.2.0), so such a stall still waits until the provider ends it. The gateway log now
+records each failed model call (`model call failed`, with model, how long it ran and the error), each retry Durable
+schedules (`model call will be retried`) and a run that ends without completing (`run did not complete`).
+Automated with faux models in `test/core/model-failures.test.ts`: a stream that ends before its terminal event is
+retried about 2 s later on Pi 1.10.0 and every call carries the timeout. Live: not yet deployed.
+
 ## Panel
 
 - A tab that finishes loading after you moved to another one (a member slow to answer) no longer draws over

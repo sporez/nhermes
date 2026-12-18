@@ -65,6 +65,10 @@ systemctl --user daemon-reload && systemctl --user enable --now nhermes
 journalctl --user -u nhermes -f                  # JSON-lines logs, secrets redacted
 ```
 
+A chat that stopped or hung shows in the log as `model call failed` (the model, how long the call ran, the
+provider's error), `model call will be retried` and `run did not complete`, each with the chat's id. A provider
+has 2 minutes to start answering before the call fails and is retried.
+
 Rootless Podman works the same way: run `node src/cli.ts serve` in a `node:24-bookworm` image with
 `~/.config/nhermes` and the data directory mounted as volumes, behind a Quadlet `.container` unit.
 The service is a single process; do not run two against one data directory.
