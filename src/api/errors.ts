@@ -8,7 +8,7 @@ import { ProjectError } from "../core/projects.ts";
 import { RoomError } from "../core/rooms.ts";
 import { JobError } from "../core/scheduler.ts";
 import { SecretError } from "../core/secrets.ts";
-import { UnknownSession } from "../core/sessions.ts";
+import { SessionError, UnknownSession } from "../core/sessions.ts";
 import { UpdateError } from "../core/updates.ts";
 import { ConfigError } from "../config.ts";
 import { FederationError } from "../federation/members.ts";
@@ -80,7 +80,7 @@ export function apiError(error: unknown): ApiError | undefined {
 	if (error instanceof UnknownSession) return new ApiError("session_not_found", `No chat with id ${error.sessionId}.`);
 	if (error instanceof UnknownBot) return new ApiError("bot_not_found", error.message);
 	if (error instanceof ConfigError) return new ApiError("invalid_params", error.message);
-	if (error instanceof HttpError || error instanceof JobError || error instanceof SecretError || error instanceof UpdateError || error instanceof LoginError || error instanceof ProjectError) return new ApiError(codeOfStatus(error.status), error.message);
+	if (error instanceof HttpError || error instanceof JobError || error instanceof SecretError || error instanceof UpdateError || error instanceof LoginError || error instanceof ProjectError || error instanceof SessionError) return new ApiError(codeOfStatus(error.status), error.message);
 	if (error instanceof FederationError) return new ApiError(error.status === 401 ? "member_offline" : codeOfStatus(error.status), error.message);
 	if (error instanceof UnknownSkill) return new ApiError("not_found", error.message);
 	if (error instanceof UnknownMcpServer) return new ApiError("not_found", error.message);

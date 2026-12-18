@@ -11,7 +11,7 @@ import type { Approvals } from "./approvals.ts";
 import type { Bot, Bots } from "./bots.ts";
 import type { Hub, UsageSummary } from "./events.ts";
 import { type LiveHooks, LiveSession, type OwnerPrompt } from "./live.ts";
-import { projectTranscript, recentToolCalls, type ToolCallRecord, type TranscriptRow, userPlain } from "./transcript.ts";
+import { projectTranscript, recentToolCalls, textOf, type ToolCallRecord, type TranscriptRow, userPlain } from "./transcript.ts";
 import { projectTurns, type Turn } from "./turns.ts";
 
 const log = logger("sessions");
@@ -53,21 +53,39 @@ export type SessionRow = {
 	project_private: number;
 	/** The member that relayed this owner chat holds its project and controls access. */
 	project_relay: number;
+	/** A chat that is not kept: never listed or recalled, deleted when idle (`EPHEMERAL_IDLE_S`). 1 until kept. */
+	ephemeral: number;
+	/** 0: the owner's memory and past chats never reach this chat (set when it is created). */
+	context: number;
 };
+
+/** What a chat's bot is given beyond its own settings: project tools, and the memory a quick chat leaves out. */
+export type ChatScope = { project: boolean; ephemeral: boolean; context: boolean };
+
+export const chatScope = (row: Pick<SessionRow, "project_id" | "project_relay" | "ephemeral" | "context">): ChatScope => ({
+	project: Boolean(row.project_id || row.project_relay),
+	ephemeral: row.ephemeral === 1,
+	context: row.context !== 0,
+});
+
+/** An ephemeral chat idle this long is deleted (the app that had it open quit or crashed). */
+export const EPHEMERAL_IDLE_S = 24 * 3600;
 
 /** How chats with a member's bot are run (src/federation/proxy.ts). */
 export type RemoteSessionHooks = { running: (id: string) => boolean; deleted: (row: SessionRow) => Promise<void> };
 
 /** A bot's chats with the owner (`Sessions.ownerChats`); its one parameter is the bot. */
 const OWNER_CHAT =
-	"bot = ? AND deleted = 0 AND archived = 0 AND kind = 'chat' AND remote_node IS NULL AND project_id IS NULL AND project_relay = 0 AND message_count > 0 AND (source NOT LIKE 'member:%' OR source LIKE 'member:%:owner')";
+	"bot = ? AND deleted = 0 AND archived = 0 AND ephemeral = 0 AND kind = 'chat' AND remote_node IS NULL AND project_id IS NULL AND project_relay = 0 AND message_count > 0 AND (source NOT LIKE 'member:%' OR source LIKE 'member:%:owner')";
 
-const SHARED_CHAT = "project_id = ? AND id != ? AND deleted = 0 AND archived = 0 AND kind = 'chat' AND project_private = 0";
+const SHARED_CHAT = "project_id = ? AND id != ? AND deleted = 0 AND archived = 0 AND ephemeral = 0 AND kind = 'chat' AND project_private = 0";
 
 export type ProjectAssignment = { projectId?: string | null; projectPrivate?: boolean; projectRelay?: boolean };
-type CreateOptions = ProjectAssignment & { kind?: SessionKind; source?: string; title?: string; parentId?: string; jobId?: string; skills?: string[] };
+/** `ephemeral` and `context` (default true): a quick chat's options (docs/API.md "Quick chats"). */
+type CreateOptions = ProjectAssignment & { kind?: SessionKind; source?: string; title?: string; parentId?: string; jobId?: string; skills?: string[]; ephemeral?: boolean; context?: boolean };
 
-export type ListOptions = { projectId?: string; limit: number; offset: number; archived: "exclude" | "only" | "include"; order: "recent" | "created"; kinds?: SessionKind[]; exceptKinds?: SessionKind[]; exceptUnless?: string[]; search?: string };
+/** Ephemeral chats are never listed: to every list (clients, the panel, usage, a task's chat) they are like deleted ones. */
+export type ListOptions = { projectId?: string; source?: string; limit: number; offset: number; archived: "exclude" | "only" | "include"; order: "recent" | "created"; kinds?: SessionKind[]; exceptKinds?: SessionKind[]; exceptUnless?: string[]; search?: string };
 
 
 type Block = { type: string };
@@ -104,12 +122,13 @@ export class Sessions {
 	private readonly bots: Bots;
 	private readonly hub: Hub;
 	private readonly approvals: Approvals;
-	private readonly agentFor: (bot: Bot, project?: boolean) => AgentChange;
+	private readonly agentFor: (bot: Bot, scope?: ChatScope) => AgentChange;
 	private remote: RemoteSessionHooks | undefined;
 	private readonly modelOutcome: LiveHooks["onModelOutcome"];
 	private readonly titles: ChatTitles;
+	private sweep: NodeJS.Timeout | undefined;
 
-	constructor(engine: Engine, db: AppDb, bots: Bots, hub: Hub, approvals: Approvals, agentFor: (bot: Bot, project?: boolean) => AgentChange, titles: ChatTitles, modelOutcome?: LiveHooks["onModelOutcome"]) {
+	constructor(engine: Engine, db: AppDb, bots: Bots, hub: Hub, approvals: Approvals, agentFor: (bot: Bot, scope?: ChatScope) => AgentChange, titles: ChatTitles, modelOutcome?: LiveHooks["onModelOutcome"]) {
 		this.agentFor = agentFor;
 		this.modelOutcome = modelOutcome;
 		this.titles = titles;
@@ -145,7 +164,8 @@ export class Sessions {
 	async create(botName: string, opts: CreateOptions = {}): Promise<SessionRow> {
 		const bot = this.bots.require(botName);
 		if (bot.isPeer) throw new Error(`${bot.name} is an agent on another machine; delegate to it instead`);
-		const convId = await this.engine.create(this.agentFor(bot, Boolean(opts.projectId || opts.projectRelay)));
+		quickAllowed(opts);
+		const convId = await this.engine.create(this.agentFor(bot, { project: Boolean(opts.projectId || opts.projectRelay), ephemeral: opts.ephemeral === true, context: opts.context !== false }));
 		return this.register(convId, bot.name, opts);
 	}
 
@@ -157,11 +177,12 @@ export class Sessions {
 	registerRemote(id: string, botName: string, nodeId: string, opts: CreateOptions = {}): SessionRow {
 		const existing = this.get(id);
 		if (existing) return existing;
+		quickAllowed(opts);
 		const now = Date.now() / 1000;
 		const placeholder = Math.min(0, this.db.get<{ m: number | null }>("SELECT MIN(conversation_id) AS m FROM sessions")?.m ?? 0) - 1;
 		this.db.run(
-			`INSERT INTO sessions (id, conversation_id, bot, kind, title, title_source, source, created_at, last_active, remote_node, project_id, project_private)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO sessions (id, conversation_id, bot, kind, title, title_source, source, created_at, last_active, remote_node, project_id, project_private, ephemeral, context)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id,
 			placeholder,
 			botName,
@@ -174,6 +195,8 @@ export class Sessions {
 			nodeId,
 			opts.projectId ?? null,
 			opts.projectPrivate ? 1 : 0,
+			opts.ephemeral ? 1 : 0,
+			opts.context === false ? 0 : 1,
 		);
 		this.hub.publishGlobal({ type: "sessions.changed", bot: botName, sessionId: id });
 		return this.require(id);
@@ -200,8 +223,8 @@ export class Sessions {
 		const id = sessionIdNow();
 		const now = Date.now() / 1000;
 		this.db.run(
-			`INSERT INTO sessions (id, conversation_id, bot, kind, title, title_source, source, created_at, last_active, parent_id, job_id, skills, project_id, project_private, project_relay)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO sessions (id, conversation_id, bot, kind, title, title_source, source, created_at, last_active, parent_id, job_id, skills, project_id, project_private, project_relay, ephemeral, context)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id,
 			convId,
 			botName,
@@ -217,6 +240,8 @@ export class Sessions {
 			opts.projectId ?? null,
 			opts.projectPrivate ? 1 : 0,
 			opts.projectRelay ? 1 : 0,
+			opts.ephemeral ? 1 : 0,
+			opts.context === false ? 0 : 1,
 		);
 		this.byConvCache.set(convId, id);
 		this.hub.publishGlobal({ type: "sessions.changed", bot: botName, sessionId: id });
@@ -225,8 +250,12 @@ export class Sessions {
 
 	/** One bot's sessions, or (no bot) every bot's. */
 	list(botName: string | undefined, o: ListOptions): { rows: SessionRow[]; total: number } {
-		const where = ["deleted = 0"];
+		const where = ["deleted = 0", "ephemeral = 0"];
 		const params: (string | number)[] = [];
+		if (o.source !== undefined) {
+			where.push("source = ?");
+			params.push(o.source);
+		}
 		if (botName !== undefined) {
 			where.push("bot = ?");
 			params.push(botName);
@@ -291,6 +320,10 @@ export class Sessions {
 	/** An existing chat may already be in another chat's cached recap. Remove that reference when it moves. */
 	assign(id: string, assignment: ProjectAssignment): SessionRow {
 		const row = this.require(id);
+		if (assignment.projectId || assignment.projectRelay) {
+			if (row.ephemeral) throw new SessionError(403, "Keep this chat before putting it in a project.");
+			if (!row.context) throw new SessionError(403, "A chat with memory off cannot be in a project.");
+		}
 		const project = assignment.projectId === undefined ? row.project_id : assignment.projectId;
 		const hidden = project && (assignment.projectPrivate ?? row.project_private) ? 1 : 0;
 		const relay = assignment.projectRelay ?? Boolean(row.project_relay);
@@ -321,6 +354,65 @@ export class Sessions {
 		if (patch.title !== undefined) this.hub.publish(id, { type: "title", title: patch.title.trim() });
 		this.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
 		return this.require(id);
+	}
+
+	/**
+	 * Keeps an ephemeral chat: from now on an ordinary one (listed, in later chats' recaps, named if untitled), with
+	 * the work it delegated. Its bot gets the memory tools from its next turn; nothing is remembered retroactively.
+	 * A chat with a member's bot is kept on the member first (the API forwards it).
+	 */
+	async keep(id: string): Promise<SessionRow> {
+		const row = this.require(id);
+		if (!row.ephemeral) return row;
+		const ids = [id];
+		for (let i = 0; i < ids.length; i++) ids.push(...this.db.all<{ id: string }>("SELECT id FROM sessions WHERE parent_id = ? AND ephemeral = 1", ids[i]!).map((r) => r.id));
+		this.db.run(`UPDATE sessions SET ephemeral = 0 WHERE id IN (${ids.map(() => "?").join(",")})`, ...ids);
+		if (!row.remote_node) {
+			if (!row.title && row.title_source === "auto") await this.nameKept(row);
+			if (!this.isRunning(id)) await this.followBot(id);
+		}
+		this.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+		return this.require(id);
+	}
+
+	/** A kept chat is named from its first owner message, as it would have been then. */
+	private async nameKept(row: SessionRow): Promise<void> {
+		const first = projectTurns(await this.engine.entries(row.conversation_id)).find((t) => t.user && !t.user.from);
+		const words = first?.user ? userPlain(textOf(first.user.content)) : "";
+		if (!first || !words.trim()) return;
+		const title = autoTitle(redact(words));
+		if (!this.db.run("UPDATE sessions SET title = ? WHERE id = ? AND title = '' AND title_source = 'auto'", title, row.id).changes) return;
+		this.hub.publish(row.id, { type: "title", title });
+		this.titles.prompt({ ...row, ephemeral: 0 }, { entryId: Number(first.id.slice(1)), words });
+	}
+
+	/**
+	 * Deletes ephemeral chats idle since before `now - EPHEMERAL_IDLE_S` (seconds), the ordinary way. Not one
+	 * that is running. Returns the ids deleted.
+	 */
+	async expireEphemeral(now = Date.now() / 1000): Promise<string[]> {
+		const idle = this.db.all<{ id: string }>("SELECT id FROM sessions WHERE ephemeral = 1 AND deleted = 0 AND last_active < ?", now - EPHEMERAL_IDLE_S);
+		const gone: string[] = [];
+		for (const { id } of idle) {
+			if (this.isRunning(id)) continue;
+			if (await this.delete(id).catch((e: unknown) => (log.warn("could not delete an idle ephemeral chat", { session: id, error: String(e) }), false))) gone.push(id);
+		}
+		if (gone.length) log.info("deleted idle ephemeral chats", { count: gone.length });
+		return gone;
+	}
+
+	/** Runs `expireEphemeral` now and every hour until `stopSweep`. */
+	startSweep(everyMs = 3600_000): void {
+		this.stopSweep();
+		const run = () => void this.expireEphemeral().catch((e: unknown) => log.warn("ephemeral chat sweep failed", { error: String(e) }));
+		this.sweep = setInterval(run, everyMs);
+		this.sweep.unref();
+		run();
+	}
+
+	stopSweep(): void {
+		if (this.sweep) clearInterval(this.sweep);
+		this.sweep = undefined;
 	}
 
 	/**
@@ -402,7 +494,7 @@ export class Sessions {
 		const bot = this.bots.get(row.bot);
 		if (!bot) return;
 		const current = await this.engine.agentModel(row.conversation_id);
-		const wanted = this.agentFor(bot, Boolean(row.project_id || row.project_relay)).tools;
+		const wanted = this.agentFor(bot, chatScope(row)).tools;
 		const change: { model?: { provider: string; modelId: string }; thinkingLevel?: AgentChange["thinkingLevel"]; tools?: AgentChange["tools"] } = {};
 		if (!row.model_override && (current.model?.provider !== bot.model.provider || current.model?.modelId !== bot.model.modelId)) change.model = bot.model;
 		if (!row.thinking_override && current.thinking !== bot.thinking) change.thinkingLevel = bot.thinking as AgentChange["thinkingLevel"];
@@ -558,12 +650,13 @@ export class Sessions {
 		const text = userPlain(shown);
 		const now = Date.now() / 1000;
 		this.db.run("UPDATE sessions SET last_active = ? WHERE id = ?", now, id);
-		if (!row.title && row.title_source === "auto" && text.trim()) {
+		// An ephemeral chat is named only if it is kept (`keep`).
+		if (!row.ephemeral && !row.title && row.title_source === "auto" && text.trim()) {
 			const title = autoTitle(redact(text));
 			this.db.run("UPDATE sessions SET title = ? WHERE id = ?", title, id);
 			if (!row.remote_node) this.hub.publish(id, { type: "title", title });
 		}
-		if (owner) this.titles.prompt(row, owner);
+		if (owner && !row.ephemeral) this.titles.prompt(row, owner);
 		if (!row.preview) this.db.run("UPDATE sessions SET preview = ? WHERE id = ?", text.replace(/\s+/g, " ").slice(0, 200), id);
 	}
 
@@ -576,6 +669,22 @@ export class Sessions {
 		if (completedOwnerEntry !== undefined) this.titles.answered(row, completedOwnerEntry);
 		this.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
 		log.debug("run finished", { session: id });
+	}
+}
+
+/** A chat's quick options that cannot go together with how it is created. */
+export function quickAllowed(opts: CreateOptions): void {
+	if ((opts.ephemeral || opts.context === false) && (opts.projectId || opts.projectRelay)) throw new SessionError(403, opts.ephemeral ? "A chat that is not kept cannot be in a project." : "A chat with memory off cannot be in a project.");
+	if (opts.ephemeral && opts.kind && opts.kind !== "chat" && opts.kind !== "delegate") throw new SessionError(400, "Only a chat can be left unkept.");
+}
+
+/** A chat change that is refused; `status` is the HTTP status it answers with (src/api/errors.ts). */
+export class SessionError extends Error {
+	override name = "SessionError";
+	readonly status: number;
+	constructor(status: number, message: string) {
+		super(message);
+		this.status = status;
 	}
 }
 

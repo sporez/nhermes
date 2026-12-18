@@ -52,7 +52,7 @@ async function list(p: Params, cx: OpContext) {
 	// A hidden session with an approval waiting is listed, so its card can be reached from the chat list.
 	const waiting = [...new Set(cx.core.approvals.allPending().map((a) => a.sessionId))];
 	const visible = new Set(visibleBots(cx).map((b) => b.name));
-	const { rows, total } = cx.core.sessions.list(bot?.name, { projectId: p.optStr("projectId"), limit, offset, archived, order, search: q || undefined, ...(kinds ? { kinds } : { exceptKinds: UNLISTED, exceptUnless: waiting }) });
+	const { rows, total } = cx.core.sessions.list(bot?.name, { projectId: p.optStr("projectId"), source: p.optStr("source"), limit, offset, archived, order, search: q || undefined, ...(kinds ? { kinds } : { exceptKinds: UNLISTED, exceptUnless: waiting }) });
 	const items = await Promise.all(rows.filter((r) => visible.has(r.bot)).map((r) => sessionJson(cx.core, r)));
 	return { items, total, nextCursor: offset + rows.length < total ? String(offset + rows.length) : null };
 }
@@ -81,17 +81,19 @@ async function create(p: Params, cx: OpContext) {
 	const project = assignment(p, cx);
 	const bot = botOf(cx, p.optStr("botId"));
 	const title = p.optStr("title")?.trim() || undefined;
+	// A quick chat's options (docs/API.md "Quick chats").
+	const quick = { ephemeral: p.optBool("ephemeral") === true, context: p.optBool("context") !== false };
 	const kind = p.optEnum("kind", ["chat", "room"] as const) ?? "chat";
 	if (kind === "room" && cx.caller.kind === "owner") throw new ApiError("invalid_params", "A group chat's sessions are made by the group chat itself.");
 	if (bot.remote) {
 		if (cx.caller.kind === "member") throw new ApiError("bot_not_found", `No bot with id ${bot.name}.`);
-		return { session: await sessionJson(cx.core, await cx.core.memberChats.create(bot, { ...project, title, source: p.optStr("source") ?? "app" })) };
+		return { session: await sessionJson(cx.core, await cx.core.memberChats.create(bot, { ...project, ...quick, title, source: p.optStr("source") ?? "app" })) };
 	}
 	const source = cx.caller.kind === "member" ? memberSource(cx.caller.member.node_id, p.optBool("relay") === true) : (p.optStr("source") ?? "app");
 	// The chat's own mode. From a member, the mode the work ran in there: it runs here no looser than that, nor
 	// than this machine's bot (src/agent/extensions.ts workMode).
 	const mode = modeParam(p);
-	let row = await cx.core.sessions.create(bot.name, { ...project, kind, source, title });
+	let row = await cx.core.sessions.create(bot.name, { ...project, ...quick, kind, source, title });
 	if (mode) row = cx.core.sessions.setMode(row.id, mode);
 	await cx.core.sessions.live(row.id);
 	return { session: await sessionJson(cx.core, row) };
@@ -108,16 +110,20 @@ async function update(p: Params, cx: OpContext) {
 	const mode = modeParam(p);
 	const model = modelParam(cx, p, !row.remote_node);
 	const thinking = p.optEnum("thinking", THINKING_LEVELS as readonly ThinkingLevel[]);
-	if (cx.caller.kind === "member" && (mode !== undefined || pinned !== undefined || archived !== undefined)) throw new ApiError("not_allowed", "A network member can change only a chat's title, model and reasoning.");
+	const keep = quickChange(p, row);
+	if (cx.caller.kind === "member" && (mode !== undefined || pinned !== undefined || archived !== undefined)) throw new ApiError("not_allowed", "A network member can change only a chat's title, model and reasoning, and keep it.");
 	if (row.remote_node) {
 		// Pins and archiving are this gateway's; the title is kept on both sides; the rest is the member's.
 		if (mode !== undefined) throw new ApiError("not_allowed", "Approvals for a chat with another machine's bot are that machine's; its mode cannot be changed from here.");
 		const link = Boolean(project?.projectId && !row.project_id);
+		if (keep) await cx.core.memberChats.forward(row, "sessions.update", { ephemeral: false });
+		if (keep) await cx.core.sessions.keep(id);
 		if (title !== undefined || model || thinking || link) await cx.core.memberChats.forward(row, "sessions.update", { ...(link ? { projectRelay: true } : {}), ...(title !== undefined ? { title } : {}), ...(model ? { model: { provider: model.provider, id: model.modelId } } : {}), ...(thinking ? { thinking } : {}) });
 		if (project) cx.core.sessions.assign(id, project);
 		if (title !== undefined || pinned !== undefined || archived !== undefined) cx.core.sessions.update(id, { title, pinned, archived });
 		return { session: await sessionJson(cx.core, cx.core.sessions.require(id)) };
 	}
+	if (keep) await cx.core.sessions.keep(id);
 	if (project) cx.core.sessions.assign(id, project);
 	if (title !== undefined || pinned !== undefined || archived !== undefined) cx.core.sessions.update(id, { title, pinned, archived });
 	if (mode !== undefined) cx.core.sessions.setMode(id, mode);
@@ -131,6 +137,18 @@ async function update(p: Params, cx: OpContext) {
 	}
 	if (model || thinking) cx.core.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
 	return { session: await sessionJson(cx.core, cx.core.sessions.require(id)) };
+}
+
+/**
+ * `ephemeral: false` keeps an ephemeral chat (true): a kept chat is never made ephemeral again. `context` is set
+ * when the chat is created and stays: memory a chat has seen cannot be taken back, and the prompt stays cacheable.
+ */
+function quickChange(p: Params, row: SessionRow): boolean {
+	const ephemeral = p.optBool("ephemeral");
+	const context = p.optBool("context");
+	if (context !== undefined && context !== (row.context !== 0)) throw new ApiError("invalid_params", "Memory can only be turned on or off when the chat is started. Start a new chat instead.");
+	if (ephemeral && !row.ephemeral) throw new ApiError("not_allowed", "A kept chat cannot be made temporary.");
+	return ephemeral === false && row.ephemeral === 1;
 }
 
 export const sessionOps: Op[] = [

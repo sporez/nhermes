@@ -23,7 +23,7 @@ import type { ApprovalMode } from "../config.ts";
 import { type Approvals, fromMachine } from "../core/approvals.ts";
 import type { Bot, Bots } from "../core/bots.ts";
 import { withCardNotes } from "../core/cards.ts";
-import type { Sessions } from "../core/sessions.ts";
+import { type ChatScope, chatScope, type Sessions, type SessionRow } from "../core/sessions.ts";
 import { type MessageFrom, userEntry } from "../core/turns.ts";
 import type { Members } from "../federation/members.ts";
 import { ApiClient } from "../remote/api-client.ts";
@@ -32,7 +32,7 @@ import { createPeerSession, type PeerTarget, runOnPeer } from "../remote/peer.ts
 export type DelegateDeps = {
 	sessions: () => Sessions;
 	bots: () => Bots;
-	agentFor: (bot: Bot) => AgentChange;
+	agentFor: (bot: Bot, scope?: ChatScope) => AgentChange;
 	maxDepth: number;
 	approvals: () => Approvals;
 	/** The root chat a session's approvals are asked in. */
@@ -44,12 +44,19 @@ export type DelegateDeps = {
 	stopped: (conversationId: number, text: string, call: string) => Promise<void>;
 };
 
+/** A quick chat's options, which work it delegates keeps (on this machine and on others). */
+type Quick = { ephemeral?: boolean; context?: boolean };
+
+function quickOf(row: SessionRow): Quick {
+	return { ...(row.ephemeral ? { ephemeral: true } : {}), ...(row.context ? {} : { context: false }) };
+}
+
 /** Where a network member's bot is reached: its machine, over the pair secret's encrypted link. */
-function peerTarget(deps: DelegateDeps, target: Bot, mode?: ApprovalMode): PeerTarget {
+function peerTarget(deps: DelegateDeps, target: Bot, mode?: ApprovalMode, quick: Quick = {}): PeerTarget {
 	if (!target.remote) throw new Error(`${target.name} is not on another machine`);
 	const t = deps.members().target(target.remote.nodeId);
 	if (!t) throw new Error(`${target.remote.node} is no longer a member of the network`);
-	return { ...t, profile: target.remote.bot, ...(mode ? { mode } : {}) };
+	return { ...t, profile: target.remote.bot, ...(mode ? { mode } : {}), ...quick };
 }
 
 function textOf(message: AssistantMessage | undefined): string {
@@ -140,7 +147,7 @@ const reporter = (deps: DelegateDeps) => defineTask<ReporterInput, ReporterState
 });
 
 /** `mode`: the mode the work ran in here when it was handed over, which travels with it. */
-type RemoteInput = { bot: string; task: string; key: string; attention: string; call?: string; mode?: ApprovalMode };
+type RemoteInput = { bot: string; task: string; key: string; attention: string; call?: string; mode?: ApprovalMode } & Quick;
 type RemoteState = { phase: "start" } | { phase: "wait"; sessionId: string } | { phase: "report"; report: Report | string };
 
 /**
@@ -160,7 +167,7 @@ function remoteReporter(deps: DelegateDeps) {
 				try {
 					const target = deps.bots().get(task.input.bot);
 					if (!target?.isPeer) throw new Error(`${task.input.bot} is no longer in the network`);
-					next = { phase: "wait", sessionId: await createPeerSession(peerTarget(deps, target, task.input.mode)) };
+					next = { phase: "wait", sessionId: await createPeerSession(peerTarget(deps, target, task.input.mode, { ephemeral: task.input.ephemeral, context: task.input.context })) };
 				} catch (error) {
 					next = { phase: "report", report: failure(error) };
 				}
@@ -174,7 +181,7 @@ function remoteReporter(deps: DelegateDeps) {
 					const target = deps.bots().get(bot);
 					if (!target?.isPeer) throw new Error(`${bot} is no longer in the network`);
 					const machine = target.remote?.node ?? "another machine";
-					const r = await runOnPeer(peerTarget(deps, target, task.input.mode), task.input.task, {
+					const r = await runOnPeer(peerTarget(deps, target, task.input.mode, { ephemeral: task.input.ephemeral, context: task.input.context }), task.input.task, {
 						key: task.input.key,
 						sessionId: checkpoint.sessionId,
 						onApproval: (p) =>
@@ -256,13 +263,13 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 			if (target.isPeer && args.wait === false) {
 				const attention = deps.attentionSession(caller.id);
 				await api.commit(async (tx) => {
-					await tx.createTask(RemoteReporter, { bot: target.name, task: args.task, key: `delegate:${api.taskId}`, attention, call: api.callId, mode: deps.workMode(caller.id) }, { ownership: { kind: "conversation" }, background: true });
+					await tx.createTask(RemoteReporter, { bot: target.name, task: args.task, key: `delegate:${api.taskId}`, attention, call: api.callId, mode: deps.workMode(caller.id), ...quickOf(caller) }, { ownership: { kind: "conversation" }, background: true });
 				}, ctx);
 				await api.details({ peer: target.name, background: true }, ctx);
 				return { output: [{ type: "text", text: `Delegated to ${target.name} on another machine. Its answer will arrive as a new message.` }] };
 			}
 			if (target.isPeer) {
-				const where = peerTarget(deps, target, deps.workMode(caller.id));
+				const where = peerTarget(deps, target, deps.workMode(caller.id), quickOf(caller));
 				const machine = target.remote?.node ?? "another machine";
 				// The remote session survives a rerun of this call (memo), and the submission key deduplicates it there.
 				const remembered = await api.memo<string>("peer-session", ctx);
@@ -287,7 +294,10 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 				await api.details({ peer: target.name, remoteSession: r.sessionId }, ctx);
 				return { output: [{ type: "text", text: `${target.name} answered (on ${machine}, session ${r.sessionId}):\n\n${r.text}` }] };
 			}
-			const change = deps.agentFor(target);
+			// Work a quick chat hands over is not kept either, and gets no more of the owner's memory than the chat.
+			const scope = chatScope(caller);
+			const change = deps.agentFor(target, { ...scope, project: false });
+			const childRow = { kind: "delegate", parentId: caller.id, source: "delegate", ephemeral: scope.ephemeral, context: scope.context } as const;
 			const title = `From ${caller.bot}: ${args.task.replace(/\s+/g, " ").slice(0, 60)}`;
 
 			if (args.wait === false) {
@@ -299,7 +309,7 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 					await tx.createTask(Reporter, { bot: target.name, childId: child.id as number, task: args.task, call: api.callId }, background);
 					return child.id as number;
 				}, ctx);
-				const row = sessions.register(childId, target.name, { kind: "delegate", parentId: caller.id, title, source: "delegate" });
+				const row = sessions.register(childId, target.name, { ...childRow, title });
 				await sessions.live(row.id);
 				await api.details({ sessionId: row.id, bot: target.name }, ctx);
 				return { output: [{ type: "text", text: `Delegated to ${target.name} (session ${row.id}). Its answer will arrive as a new message.` }] };
@@ -312,7 +322,7 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 				await configure(tx, created.id, change);
 				return created.id as number;
 			}, ctx);
-			const row = sessions.register(childId, target.name, { kind: "delegate", parentId: caller.id, title, source: "delegate" });
+			const row = sessions.register(childId, target.name, { ...childRow, title });
 			await sessions.live(row.id);
 			await api.details({ sessionId: row.id, bot: target.name }, ctx);
 			const child = (await api.conversation(childId as ConversationId, ctx))!;

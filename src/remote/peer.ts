@@ -15,9 +15,15 @@ const log = logger("peer");
 
 /**
  * Where work goes on another machine: its address, the bot there, and the mode the work runs in here, which
- * travels with it (that machine runs it no looser than its own bot's mode either; docs/SECURITY.md).
+ * travels with it (that machine runs it no looser than its own bot's mode either; docs/SECURITY.md). Work from a
+ * quick chat also takes its options: not kept (`ephemeral`), and without the owner's memory (`context` false).
  */
-export type PeerTarget = GatewayTarget & { profile?: string; mode?: ApprovalMode };
+export type PeerTarget = GatewayTarget & { profile?: string; mode?: ApprovalMode; ephemeral?: boolean; context?: boolean };
+
+/** What `sessions.create` on the other machine is given for a target. */
+function createParams(t: PeerTarget): Record<string, unknown> {
+	return { ...(t.profile ? { botId: t.profile } : {}), source: "peer", ...(t.mode ? { mode: t.mode } : {}), ...(t.ephemeral ? { ephemeral: true } : {}), ...(t.context === false ? { context: false } : {}) };
+}
 
 /** A request from the other machine (an approval or its bot's question), asked of this gateway's owner; the answer goes back. */
 export type PeerApproval = (request: ForwardedRequest) => Promise<ForwardedAnswer>;
@@ -42,7 +48,7 @@ function answerOf(turn: RemoteTurn | undefined): string | undefined {
 export async function createPeerSession(t: PeerTarget, extra: { kind?: "room"; title?: string } = {}): Promise<string> {
 	const c = await ApiClient.open(t, machineOf(t));
 	try {
-		const r = await c.call<{ session: { id: string } }>("sessions.create", { ...(t.profile ? { botId: t.profile } : {}), source: "peer", ...(t.mode ? { mode: t.mode } : {}), ...extra });
+		const r = await c.call<{ session: { id: string } }>("sessions.create", { ...createParams(t), ...extra });
 		return r.session.id;
 	} finally {
 		c.close();
@@ -112,7 +118,7 @@ export async function runOnPeer(
 		try {
 			c = await ApiClient.open(t, machineOf(t));
 			if (!sessionId) {
-				const created = await c.call<{ session: { id: string } }>("sessions.create", { ...(t.profile ? { botId: t.profile } : {}), source: "peer", ...(t.mode ? { mode: t.mode } : {}) });
+				const created = await c.call<{ session: { id: string } }>("sessions.create", createParams(t));
 				sessionId = created.session.id;
 				await opts.onSession?.(sessionId);
 			}

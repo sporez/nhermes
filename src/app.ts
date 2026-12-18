@@ -15,7 +15,7 @@ import { ProjectContext } from "./core/project-context.ts";
 import { Projects } from "./core/projects.ts";
 import { Rooms } from "./core/rooms.ts";
 import { Scheduler } from "./core/scheduler.ts";
-import { Sessions } from "./core/sessions.ts";
+import { type ChatScope, Sessions } from "./core/sessions.ts";
 import { ChatTitles } from "./core/chat-titles.ts";
 import { gatewayFilesPattern } from "./core/policy.ts";
 import { JevReviewer, ReviewLog } from "./core/review.ts";
@@ -48,7 +48,7 @@ import { Devices } from "./notify/devices.ts";
 import { Push } from "./notify/push.ts";
 import { Skills } from "./skills/skills.ts";
 import { delegateExtension } from "./tools/delegate.ts";
-import { memoryFeature } from "./tools/memory.ts";
+import { memoryFeature, memoryToolsLeftOut } from "./tools/memory.ts";
 import { projectTools } from "./tools/projects.ts";
 import { askFeature } from "./tools/ask.ts";
 import { cardsFeature } from "./tools/cards.ts";
@@ -120,7 +120,7 @@ export type Core = {
 	mcp: McpServers;
 	/** Their tools as Durable tools, by tool group `mcp:<server>`. */
 	mcpTools: McpTools;
-	agentFor(bot: Bot): AgentChange;
+	agentFor(bot: Bot, scope?: ChatScope): AgentChange;
 	close(): Promise<void>;
 };
 
@@ -174,7 +174,7 @@ export type CoreOptions = {
 };
 
 /** Services features may reach at call time (they are created after the engine opens). */
-export type LateServices = { sessions: () => Sessions; bots: () => Bots; attachments: () => Attachments; agentFor: (bot: Bot) => AgentChange; config: Config; db: AppDb; hub: Hub; spaces: () => Spaces; /** Ports this gateway's web server answers on (its panel is on them). */ ownPorts: () => number[] };
+export type LateServices = { sessions: () => Sessions; bots: () => Bots; attachments: () => Attachments; agentFor: (bot: Bot, scope?: ChatScope) => AgentChange; config: Config; db: AppDb; hub: Hub; spaces: () => Spaces; /** Ports this gateway's web server answers on (its panel is on them). */ ownPorts: () => number[] };
 
 export async function loadModels(config: Config): Promise<Models> {
 	const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
@@ -252,9 +252,10 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	let sessions: Sessions | undefined;
 	const toolGroups = coreToolGroups();
 	let mcpTools: McpTools | undefined;
-	const agentFor = (bot: Bot, project = false): AgentChange => {
-		const tools = [...toolsFor(toolGroups, bot.toolGroups), ...alwaysTools];
-		if (project) tools.push(...contextTools);
+	const agentFor = (bot: Bot, scope?: ChatScope): AgentChange => {
+		const leftOut = scope ? memoryToolsLeftOut(scope) : [];
+		const tools = [...toolsFor(toolGroups, bot.toolGroups), ...alwaysTools].filter((t) => !leftOut.includes(t.name));
+		if (scope?.project) tools.push(...contextTools);
 		// Deferred MCP tools are found with tool_search.
 		if (mcpTools && tools.some((t) => t.deferred)) tools.push(mcpTools.searchTool);
 		return { model: bot.model, thinkingLevel: bot.thinking as AgentChange["thinkingLevel"], cwd: HostEnvs.isRemote(bot) ? undefined : bot.workspace, tools };
@@ -475,6 +476,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	engine.resume();
 	const reattached = await sessions.attachBusy();
 	if (reattached > 0) log.info("re-attached interrupted runs", { count: reattached });
+	// Ephemeral chats left idle (their app quit or crashed with them open) are deleted.
+	sessions.startSweep();
 	rooms = new Rooms({ db, engine, sessions, bots, hub, notifier, approvals, members, memberChats });
 	rooms.start();
 	// In the background: a server that is down or slow never holds up the gateway.
@@ -525,6 +528,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		mcpTools,
 		agentFor,
 		close: async () => {
+			sessions!.stopSweep();
 			members.stop();
 			logins.close();
 			updates.stop();

@@ -1,6 +1,7 @@
 // Canonical events → client API events (docs/API.md "Events"). A followed chat's events carry its `seq`
 // (the hub's count for that chat, so a client can tell it missed some) and are kept a while for a client that
-// reconnects; gateway-wide events go to every owner socket, and to a member only for the chats it started.
+// reconnects; gateway-wide events go to every owner socket, and to a member only for the chats it started. An
+// ephemeral chat's `session.updated` goes only to owner sockets that follow it, so no other client lists it.
 import type { Core } from "../app.ts";
 import type { ApprovalRequest, SessionEvent } from "../core/events.ts";
 import { logger, redact } from "../log.ts";
@@ -115,12 +116,13 @@ export class ChatFeeds {
 }
 
 export function globalFeed(core: Core) {
-	return (send: (e: ApiEvent) => void, caller: Caller): (() => void) => {
+	return (send: (e: ApiEvent) => void, caller: Caller, follows: (sessionId: string) => boolean): (() => void) => {
 		const emit = (event: string, data: Record<string, unknown>) => send({ event, at: Date.now(), data });
 		const sessionChanged = (id: string, bot: string) => {
 			const row = core.sessions.get(id);
 			if (!row) return emit("session.deleted", { id, botId: bot });
-			if (!memberOwns(row, caller)) return;
+			// A member gets its chats' changes either way: the gateway that relays an ephemeral chat lists it nowhere.
+			if (!memberOwns(row, caller) || (row.ephemeral && caller.kind === "owner" && !follows(id))) return;
 			sessionJson(core, row).then(
 				(session) => emit("session.updated", { session }),
 				(error: unknown) => log.debug("session for an event not read", { session: id, error: String(error) }),

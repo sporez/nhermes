@@ -77,6 +77,8 @@ export async function sessionJson(core: Core, row: SessionRow) {
 		parentId: row.parent_id,
 		projectId: row.project_id,
 		projectPrivate: Boolean(row.project_private),
+		ephemeral: row.ephemeral === 1,
+		context: row.context !== 0,
 		jobId: row.job_id,
 		wakeUps: row.remote_node ? core.memberChats.wakeUps(row.id) : core.wakeUps.list(row.id).map(wakeUpJson),
 	};

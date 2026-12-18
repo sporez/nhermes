@@ -280,6 +280,13 @@ of older ones) and `chat_read` (one chat in pages, latest first) reach the rest,
 In the panel: Recent chats in the bot editor, the section in its System prompt view, and each chat's
 saved list under Sessions.
 
+**Quick chats.** Two per-chat options on `app.sessions`, set when the chat is created. An ephemeral chat
+(`ephemeral`) is left out of every list and every other chat's recap and search, its bot gets no
+memory-writing tools, and an hourly sweep deletes one idle for a day; Keep clears the flag for good. A chat
+with memory off (`context` 0) gets no pinned memories, no recap and no memory tools, for its whole life.
+Both are applied where a chat's tools are worked out (`agentFor`, from `chatScope`), travel to work it
+delegates and to a member that runs it, and are described in `docs/API.md` "Quick chats".
+
 ## Scheduling
 
 `core/scheduler.ts` with `croner` for cron expressions in a time zone (DST-correct), plus one-shot

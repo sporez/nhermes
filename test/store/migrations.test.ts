@@ -9,6 +9,10 @@ import { tempDir } from "../helpers.ts";
 function upgradeFrom(path: string, version: number, prepare: (db: AppDb) => void): AppDb {
 	const db = new AppDb(path);
 	// Recreate the older schema before replaying migrations that add columns.
+	if (version < 23) db.db.exec(`
+		ALTER TABLE sessions DROP COLUMN ephemeral;
+		ALTER TABLE sessions DROP COLUMN context;
+	`);
 	if (version < 22) db.db.exec(`
 		DROP INDEX sessions_project_recent;
 		ALTER TABLE sessions DROP COLUMN project_id;
@@ -31,6 +35,19 @@ test("existing chats have no project and keep their history on upgrade", async (
 		});
 		const chat = db.get<object>("SELECT conversation_id, title, project_id, project_private, project_relay FROM sessions WHERE id = 'chat'");
 		assert.deepEqual({ ...chat }, { conversation_id: 7, title: "Workshop", project_id: null, project_private: 0, project_relay: 0 });
+		db.close();
+	} finally {
+		await cleanup();
+	}
+});
+
+test("existing chats are kept and see the owner's memory on upgrade", async () => {
+	const { dir, cleanup } = await tempDir();
+	try {
+		const db = upgradeFrom(join(dir, "quick.sqlite"), 22, (prior) => {
+			prior.run("INSERT INTO sessions (id, conversation_id, bot, title, created_at, last_active) VALUES ('chat', 7, 'main', 'Workshop', 1, 2)");
+		});
+		assert.deepEqual({ ...db.get<object>("SELECT title, ephemeral, context FROM sessions WHERE id = 'chat'") }, { title: "Workshop", ephemeral: 0, context: 1 });
 		db.close();
 	} finally {
 		await cleanup();

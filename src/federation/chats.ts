@@ -9,7 +9,7 @@ import type { Bot, Bots } from "../core/bots.ts";
 import type { ProjectAnswer, ProjectRequest } from "../core/project-context.ts";
 import { cardNote } from "../core/cards.ts";
 import type { Hub } from "../core/events.ts";
-import type { ProjectAssignment, SessionRow, Sessions } from "../core/sessions.ts";
+import { type ProjectAssignment, quickAllowed, type SessionRow, type Sessions } from "../core/sessions.ts";
 import { logger } from "../log.ts";
 import { thinkingLevel } from "./roster.ts";
 import type { WakeUpJson } from "../api/shapes/chat.ts";
@@ -54,6 +54,10 @@ class Link {
 		const c = await this.connect();
 		if (params.projectRelay && (!Array.isArray(c.hello.features) || !c.hello.features.includes("projects"))) {
 			throw new RemoteError("not_available", `Update ${this.name} before using its bots in a project.`);
+		}
+		// A member that does not know a quick chat's options would keep the chat, or give it the owner's memory.
+		if ((params.ephemeral === true || params.context === false) && (!Array.isArray(c.hello.features) || !c.hello.features.includes("sessions.quick"))) {
+			throw new RemoteError("not_available", `Update ${this.name} before starting a quick chat with its bots.`);
 		}
 		return c.call<T>(op, params, timeoutMs);
 	}
@@ -152,9 +156,17 @@ export class MemberChats {
 	}
 
 	/** Starts a chat with a member's bot; it is the owner's own chat there (`relay`), not delegated work. */
-	async create(bot: Bot, opts: ProjectAssignment & { title?: string; source?: string }): Promise<SessionRow> {
+	async create(bot: Bot, opts: ProjectAssignment & { title?: string; source?: string; ephemeral?: boolean; context?: boolean }): Promise<SessionRow> {
 		const remote = this.remoteOf(bot);
-		const r = await this.link(remote.nodeId).call<{ session: { id: string } }>("sessions.create", { botId: remote.bot, relay: true, ...(opts.projectId ? { projectRelay: true } : {}), ...(opts.title ? { title: opts.title } : {}) });
+		quickAllowed(opts);
+		const r = await this.link(remote.nodeId).call<{ session: { id: string } }>("sessions.create", {
+			botId: remote.bot,
+			relay: true,
+			...(opts.projectId ? { projectRelay: true } : {}),
+			...(opts.title ? { title: opts.title } : {}),
+			...(opts.ephemeral ? { ephemeral: true } : {}),
+			...(opts.context === false ? { context: false } : {}),
+		});
 		const id = r.session.id;
 		if (!id) throw new RemoteError("internal", `${remote.node} did not start a chat`);
 		return this.d.sessions().registerRemote(id, bot.name, remote.nodeId, { ...opts, source: opts.source ?? "app" });

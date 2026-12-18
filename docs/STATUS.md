@@ -472,6 +472,20 @@ messages, and verifies private chats, project-only memory, reassignment and revo
 in flight drops a newly private chat and a document removed during the read. The migration tests
 cover upgrading existing sessions. No live model or deployed gateway was used for these checks.
 
+## Quick chats
+
+Automated with temporary gateways and faux models (2026-12-18). `test/api/quick-chats.test.ts`: an ephemeral chat
+is reachable by id and missing from `sessions.list` (search, kinds, `source`), the panel's and usage's listing,
+other chats' recap, `chat_search` and `chat_read`; another owner socket never gets its `session.updated`; its bot
+is offered no memory-writing tools; projects and turning a kept chat ephemeral are refused and `context` cannot
+change; Keep lists it, names it from its first message, adds the memory tools and puts it in later recaps. The
+`source` filter spans bots. The idle sweep deletes an ephemeral chat idle for 24 hours and nothing else
+(`expireEphemeral` with a given time). A quick chat with a member's bot keeps both options on the member, which
+gives its bot no memory tools or pinned memory; Keep and the sweep's delete reach it. `test/core/quick-chats.test.ts`:
+memory off leaves out pinned memories, recap and all seven memory tools (Durable refuses one called anyway), and
+work a quick chat delegates is not kept, has memory off too, and is kept with it. The migration test covers
+existing chats. No live model or deployed gateway was used.
+
 ## Pi 1.10.0
 
 The six Pi packages moved from 1.2.0 to 1.10.0 together (2026-12-17). Automated: `npm run test:upstream`, with a new

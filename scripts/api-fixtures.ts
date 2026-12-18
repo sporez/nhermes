@@ -22,6 +22,8 @@
 // `bot-needs-key.json` (one whose provider only takes a key) and `bot-provider-gone.json` (one on a provider the
 // gateway does not have).
 // Projects: `projects.json` (instructions and a shared note), `session-project.json` (assigned chat).
+// Quick chats: `session-quick.json` (not kept, memory off), `session-kept.json` (that chat kept) and
+// `sessions-quick.json` (the list filtered by `source: "quick"`).
 // Memory: `memory-spaces.json`, `memory.json` (a bot's items, pinned first), `memory-search.json`,
 // `memory-item.json` (one added), `memory-shared.json` (a shared space's) and `memory-delete.json`.
 // Network, from alpha with beta: `network.json`, `network-update.json` (a switch turned on),
@@ -444,6 +446,11 @@ try {
 	await app.call("projects.save", { id: project.id, kind: "note", title: "Shelving", body: "The shelf is two metres wide.", pinned: true });
 	save("projects.json", await app.call("projects.list", {}));
 	save("session-project.json", await app.call("sessions.create", { botId: "main", projectId: project.id, projectPrivate: true }));
+	// Quick chats: one not kept with memory off, then kept, and the list of kept quick chats.
+	const quick = await app.call<{ session: { id: string } }>("sessions.create", { botId: "main", source: "quick", ephemeral: true, context: false });
+	save("session-quick.json", quick);
+	save("session-kept.json", await app.call("sessions.update", { id: quick.session.id, ephemeral: false }));
+	save("sessions-quick.json", await a.api("GET /sessions", { source: "quick" }));
 
 	// The network.
 	save("network.json", await a.api("POST /network/refresh"));

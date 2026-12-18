@@ -94,6 +94,10 @@ Status per phase: see `docs/STATUS.md`.
   row, the banner at the top of Settings with the update button and its progress lines, and dismissing a release
   (`pi.dismiss`).
 
+- **Quick chats** (`docs/API.md` "Quick chats"): the gateway side is done (2026-12-18): chats that are not kept
+  (`ephemeral`), chats with memory off (`context: false`), Keep, the `source` list filter and the 24-hour sweep,
+  also for chats with a member's bot. The app's panel, windows and shortcut are its own.
+
 ## Deferred
 
 - **Uploaded binary files for bots on an SSH host.** Files sent from Vory are saved on the gateway

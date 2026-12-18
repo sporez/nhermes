@@ -374,6 +374,11 @@ const MIGRATIONS: readonly string[] = [
 	ALTER TABLE sessions ADD COLUMN project_relay INTEGER NOT NULL DEFAULT 0;
 	CREATE INDEX sessions_project_recent ON sessions(project_id, deleted, last_active DESC);
 	`,
+	// 23: quick chats: one that is not kept (ephemeral) and one without the owner's memory and past chats (context)
+	`
+	ALTER TABLE sessions ADD COLUMN ephemeral INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE sessions ADD COLUMN context INTEGER NOT NULL DEFAULT 1;
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

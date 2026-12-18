@@ -16,8 +16,8 @@ export type ApiEvent = { event: string; sessionId?: string; seq?: number; at: nu
 
 /** Feeds a socket the events of one chat (src/api/events.ts ChatFeeds). */
 export type SessionFeed = { follow(sessionId: string, send: (e: ApiEvent) => void): () => void; since(sessionId: string, afterSeq: number): ApiEvent[] | undefined };
-/** Feeds a socket the gateway-wide events its caller may see; returns how to stop. */
-export type GlobalFeed = (send: (e: ApiEvent) => void, caller: Caller) => () => void;
+/** Feeds a socket the gateway-wide events its caller may see (`follows`: whether it follows a chat); returns how to stop. */
+export type GlobalFeed = (send: (e: ApiEvent) => void, caller: Caller, follows: (sessionId: string) => boolean) => () => void;
 
 export class ApiSocket implements SocketHandle {
 	private readonly ws: WebSocket;
@@ -51,7 +51,7 @@ export class ApiSocket implements SocketHandle {
 		}, o.heartbeatMs);
 		this.beat.unref();
 		this.send({ event: "hello", at: Date.now(), data: hello(this.core, this.caller) });
-		this.offGlobal = o.globalFeed((e) => this.send(e), this.caller);
+		this.offGlobal = o.globalFeed((e) => this.send(e), this.caller, (id) => this.following.has(id));
 	}
 
 	subscribe(sessionId: string): void {

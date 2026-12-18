@@ -83,7 +83,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -96,7 +96,8 @@ person can read; `details` is optional. Codes, with their HTTP status:
   Cards), `questions` (see Questions), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
   Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
   Every bot's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
-  Sessions), `sessions.updateWaiting` (see Chat operations), `projects` (see Projects), `pi.updates` (see Pi updates), `push.apns` (see Push notifications).
+  Sessions), `sessions.updateWaiting` (see Chat operations), `projects` (see Projects), `pi.updates` (see Pi updates), `push.apns` (see Push notifications),
+  `sessions.quick` (see Quick chats).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -125,10 +126,10 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `ping` | `GET /ping` | yes | |
 | `bots.list` | `GET /bots` | yes | `{items: [Bot]}`. A member gets this machine's shareable bots |
 | `bots.get` | `GET /bots/:id` | yes | `{bot}` |
-| `sessions.list` | `GET /sessions` | | `botId?`, `projectId?` (intersects the other filters), `archived?` (`exclude` default, `only`, `include`; `include` when `q` is given), `order?` (`recent` default: pinned first, then last active; `created`), `kinds?`, `q?` (title and preview), `limit?` (50, at most 200), `cursor?`. `{items: [Session], total, nextCursor}`. Without `kinds`, group-chat and delegated sessions are left out, except one with an approval waiting |
+| `sessions.list` | `GET /sessions` | | `botId?`, `projectId?` (intersects the other filters), `source?` (only chats started with that `source`, across all bots unless `botId` is given; feature `sessions.quick`), `archived?` (`exclude` default, `only`, `include`; `include` when `q` is given), `order?` (`recent` default: pinned first, then last active; `created`), `kinds?`, `q?` (title and preview), `limit?` (50, at most 200), `cursor?`. `{items: [Session], total, nextCursor}`. Without `kinds`, group-chat and delegated sessions are left out, except one with an approval waiting. An ephemeral chat is never listed (see Quick chats) |
 | `sessions.get` | `GET /sessions/:id` | yes | `{session}` |
-| `sessions.create` | `POST /sessions` | yes | `botId?` (the default bot), `title?`, `source?`, `projectId?`, `projectPrivate?`, `mode?` (`ask`, `smart` or `yolo`: the chat's own mode, as in `sessions.update`). `{session}`. A member may pass `kind: "room"` and `relay`, and passes `mode` as the mode the work ran in on its side; the work runs in the stricter of that and this machine's bot's mode |
-| `sessions.update` | `PATCH /sessions/:id` | yes | Any of `title`, `pinned`, `archived`, `projectId` (null to detach), `projectPrivate`, `model` (`"provider/id"` or `{provider, id}`), `thinking`, `mode` (`ask`, `smart`, `yolo`, or `null` for the bot's). `{session}`. A member may change title, model and thinking or enable project relay on its own relayed owner chat (see Projects) |
+| `sessions.create` | `POST /sessions` | yes | `botId?` (the default bot), `title?`, `source?`, `projectId?`, `projectPrivate?`, `mode?` (`ask`, `smart` or `yolo`: the chat's own mode, as in `sessions.update`), `ephemeral?` (default `false`), `context?` (default `true`; both under Quick chats). `{session}`. A member may pass `kind: "room"` and `relay`, and passes `mode` as the mode the work ran in on its side; the work runs in the stricter of that and this machine's bot's mode |
+| `sessions.update` | `PATCH /sessions/:id` | yes | Any of `title`, `pinned`, `archived`, `projectId` (null to detach), `projectPrivate`, `model` (`"provider/id"` or `{provider, id}`), `thinking`, `mode` (`ask`, `smart`, `yolo`, or `null` for the bot's), `ephemeral: false` (Keep, see Quick chats). `{session}`. A member may change title, model and thinking, keep the chat, or enable project relay on its own relayed owner chat (see Projects) |
 | `sessions.delete` | `DELETE /sessions/:id` | yes | `{deleted: true}`. The bot, its memory and its jobs are untouched |
 | `sessions.turns` | `GET /sessions/:id/turns` | yes | `limit?` (50, at most 500), `cursor?`. `{items: [Turn], nextCursor}`: the newest turns, oldest first; `nextCursor` names the page before |
 | `sessions.subscribe` | socket only | yes | `id`, `limit?`, `afterSeq?`. See Following a chat |
@@ -303,7 +304,7 @@ Provider sign-ins). `kind` is `key` for all of these:
   "running": false, "archived": false, "pinned": true, "model": {"provider": "faux", "id": "faux-2"},
   "thinking": "low", "mode": null, "effectiveMode": "smart", "approvalsWaiting": 0,
   "parentId": null, "jobId": null,
-  "projectId": null, "projectPrivate": false,
+  "projectId": null, "projectPrivate": false, "ephemeral": false, "context": true,
   "wakeUps": [{"id": "162", "at": 1761146400000, "note": "Read the logs again.", "setAt": 1761139260000}]
 }
 ```
@@ -321,6 +322,48 @@ sets one with its `wake_me` tool to be woken later in the same chat instead of w
 from there. `setAt` is when it was set; both are Unix milliseconds. A wake-up is at most a day away. The list
 changes with `session.updated`: when one is set, fires or is cancelled (`sessions.cancelWakeUp`, Stop, or the
 bot itself). One set before the gateway restarts is pending again once the gateway is back.
+
+`ephemeral` and `context` are the chat's quick-chat options (feature `sessions.quick`, below).
+
+### Quick chats
+
+The app marks a quick chat with `source: "quick"` and may give it two independent options on `sessions.create`;
+all four combinations are valid.
+
+**`ephemeral: true`: the chat is not kept.** It is for tidiness, not privacy: the transcript and uploads stay
+on the gateway like a deleted chat's.
+
+- It is reachable by id (`sessions.get`, `subscribe`, `submit`, `delete` and the rest) and listed nowhere:
+  not in `sessions.list` (whatever the filters, even with an approval waiting; the approval itself is in
+  `approvals.list`), not in the panel, usage analytics, a scheduled task's "latest chat", or a project.
+- No other chat or bot sees it: it is not in later chats' recent-chats recap, `chat_search` or `chat_read`.
+- Its bot is not given `remember`, `memory_update` or `forget`, so nothing is remembered from it. Reading
+  memory follows `context`.
+- It gets no title (neither the first line nor a generated one) and cannot be put in a project
+  (`not_allowed`).
+- Its `session.updated` events go only to sockets that follow it (`sessions.subscribe`), so another client
+  never adds it to its list. Its per-chat events and the finished-turn push work as usual; `session.deleted`
+  goes to every socket, like any chat's.
+- Work its bot delegates to another bot is not kept either and has the same `context` (on another machine, one
+  that has `sessions.quick`; an older one ignores both).
+- **Keep:** `sessions.update {ephemeral: false}` makes it an ordinary chat from then on: listed, named from its
+  first message if it has no title, and in later chats' recaps. Its bot gets the memory tools from its next
+  turn; nothing is remembered from what came before. A kept chat cannot be made ephemeral again
+  (`ephemeral: true` on it is `not_allowed`).
+- An ephemeral chat idle for 24 hours (the app quit or crashed with it open) is deleted by the gateway, the
+  ordinary way (`session.deleted`). A running one waits for its turn to end.
+
+**`context: false`: memory off.** The bot starts fresh: none of the owner's memories (pinned or recalled,
+shared spaces included) and none of their past chats reach it. Its prompt has no pinned memories and no recap,
+and it is not given `recall`, `memory_list`, `chat_search`, `chat_read`, `remember`, `memory_update` or
+`forget`. Its instructions, skills and other tools stay. `context` is set when the chat is created and does
+not change: what a chat has seen cannot be taken back, and its prompt stays the same for the provider's prompt
+cache. `sessions.update` with a different `context` is `invalid_params`. Such a chat cannot be in a project
+(`not_allowed`).
+
+With a member's bot both options travel with the chat and the member enforces them; Keep and delete reach it.
+Creating such a chat with the bot of a member that does not list `sessions.quick` is refused with
+`not_available` ("Update … first").
 
 ## Turns
 
@@ -662,7 +705,7 @@ Every owner socket also gets, without subscribing:
 
 | Event | Data |
 |---|---|
-| `session.updated` | `{session}`: a chat's row changed (title, a run starting or ending, pins, settings, project assignment or privacy, its `wakeUps`) |
+| `session.updated` | `{session}`: a chat's row changed (title, a run starting or ending, pins, settings, project assignment or privacy, its `wakeUps`). For an ephemeral chat, only to sockets that follow it (see Quick chats) |
 | `session.deleted` | `{id, botId}` |
 | `sessions.changed` | `{botId}`: several of a bot's chats may have changed; list them again |
 | `approval.requested` | `{approval}` |

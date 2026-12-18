@@ -1,14 +1,15 @@
 // Memory tools and the prompt part that keeps pinned memories in front of the bot (so they survive
 // compaction). Everything else is reached through `recall`. Also the bot's recent chats: a new chat is
 // told about the latest few (fixed when it starts, so its prompt stays cacheable), and chat_search and
-// chat_read reach the rest.
+// chat_read reach the rest. A quick chat may leave some of it out (`memoryToolsLeftOut`): one that is not kept
+// writes no memory, and one without context gets none of the owner's memory or past chats.
 import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { NOT_THE_OWNER } from "../agent/extensions.ts";
 import type { Feature, LateServices } from "../app.ts";
 import type { ProjectContext } from "../core/project-context.ts";
 import type { Bot } from "../core/bots.ts";
-import { autoTitle, type SessionRow } from "../core/sessions.ts";
+import { autoTitle, type ChatScope, type SessionRow } from "../core/sessions.ts";
 import type { TranscriptRow } from "../core/transcript.ts";
 import { formatItem, type MemoryStore } from "../memory/memory.ts";
 
@@ -31,6 +32,17 @@ const ownerWords = (rows: TranscriptRow[]) => rows.filter((r) => r.role === "use
 
 function text(t: string) {
 	return { output: [{ type: "text" as const, text: t }] };
+}
+
+const WRITES = ["remember", "memory_update", "forget"];
+const ALL = [...WRITES, "recall", "memory_list", "chat_search", "chat_read"];
+
+/**
+ * The memory tools a chat's bot is not given (src/app.ts agentFor): writing in a chat that is not kept, all of them
+ * without context. Durable refuses a tool the chat was not given.
+ */
+export function memoryToolsLeftOut(scope: ChatScope): readonly string[] {
+	return !scope.context ? ALL : scope.ephemeral ? WRITES : [];
 }
 
 export function memoryFeature(late: LateServices, store: MemoryStore, projects: ProjectContext): Feature {
@@ -231,6 +243,7 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 		promptParts: [
 			async (bot, id) => {
 				const row = id ? late.sessions().get(id) : undefined;
+				if (row && !row.context) return bot.toolGroups.includes("memory") ? "Memory is off in this chat: you have none of your memories or earlier chats here, and nothing from it is saved." : undefined;
 				const project = row && (row.project_id || row.project_relay) ? await projects.ask(row, { action: "prompt" }) : undefined;
 				if (project?.mode === "project" || !bot.toolGroups.includes("memory")) return project?.text || undefined;
 				const pinned = store.list(bot, { pinnedOnly: true, limit: 40 });
@@ -243,7 +256,11 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 					used += line.length;
 				}
 				const spaces = bot.sharedMemory.length ? ` Shared spaces you can use: ${bot.sharedMemory.join(", ")}.` : "";
-				const head = project?.mode ? `${project.text}\nGeneral memory is available through recall. Keep new memories in this project.` : `Memory: you keep durable memories across conversations. Use recall to look things up before saying you don't know, and remember to save durable facts the owner tells you.${spaces}`;
+				const head = project?.mode
+					? `${project.text}\nGeneral memory is available through recall. Keep new memories in this project.`
+					: row?.ephemeral
+						? `Memory: this chat is not kept, so nothing from it is saved. Use recall to look things up before saying you don't know.${spaces}`
+						: `Memory: you keep durable memories across conversations. Use recall to look things up before saying you don't know, and remember to save durable facts the owner tells you.${spaces}`;
 				return lines.length ? `${head}\nPinned:\n${lines.join("\n")}` : head;
 			},
 			async (bot, sessionId) => {
@@ -252,7 +269,7 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 				if (sessionId === "") return (await recap(bot, "")) || undefined;
 				const sessions = late.sessions();
 				const row = sessions.get(sessionId);
-				if (!row || row.kind !== "chat" || row.project_id || row.project_relay) return undefined;
+				if (!row || row.kind !== "chat" || row.project_id || row.project_relay || !row.context) return undefined;
 				if (row.source.startsWith("member:") && !row.source.endsWith(":owner")) return undefined;
 				if (row.recap !== null) return row.recap || undefined;
 				const section = await recap(bot, row.id);

@@ -51,7 +51,7 @@ export class ChatTitles {
 	}
 
 	private eligible(row: SessionRow): boolean {
-		return !this.closed && this.config.chatTitles.enabled && row.kind === "chat" && !row.remote_node && !row.archived
+		return !this.closed && this.config.chatTitles.enabled && row.kind === "chat" && !row.remote_node && !row.archived && !row.ephemeral
 			&& (!row.source.startsWith("member:") || row.source.endsWith(":owner"));
 	}
 
