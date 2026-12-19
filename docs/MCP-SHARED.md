@@ -1,12 +1,12 @@
 # One MCP server, used by several machines (plan)
 
-Status: planned. Follows `docs/MCP.md` (decision 8, "Network: per machine") and `docs/MCP-OAUTH.md`, whose last
+Status: in progress. Follows `docs/MCP.md` (decision 8, "Network: per machine") and `docs/MCP-OAUTH.md`, whose last
 section proposed it.
 
 ## Steps
 
-- [ ] S0. Sharing on the home machine: `share` on a server, and what a member is told about the servers shared with it
-- [ ] S1. The shared list on each member: fetched with the roster, kept while the home machine is away, nudged on change
+- [x] S0. Sharing on the home machine: `share` on a server, and what a member is told about the servers shared with it (600cff2)
+- [x] S1. The shared list on each member: fetched with the roster, kept while the home machine is away, nudged on change (b04b4b9)
 - [ ] S2. Calls over the member link: `/federation/mcp/call`, outcomes, cancellation, timeouts, logs on both sides
 - [ ] S3. Shared servers' tools on a member: tool groups, names, the prompt, approvals, read-only
 - [ ] S4. Client API, panel and CLI: share with machines, shared servers in a member's list, bots on or off
