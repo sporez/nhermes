@@ -387,6 +387,11 @@ bots:
 - **CLI:** `nhermes mcp` lists the servers; `nhermes mcp show <name>` shows one with its tools and changes;
   `nhermes mcp add <name> --url … [--header 'Authorization=Bearer {{secret:NAME}}'] [--read-only 'list_*']
   [--description …] [--exposure deferred]`, `edit`, `test`, `refresh`, `enable`, `disable` and `rm` do the rest.
+  A server that signs in with OAuth: `nhermes mcp add <name> --url … --oauth [--client-id ID] [--client-secret
+  '{{secret:NAME}}'] [--scope S] [--callback-port N]` (`edit` takes the same and keeps what it is not given;
+  `--no-oauth` turns it off). `nhermes mcp sign-in <name>` prints the link and waits: a browser on the gateway's
+  machine finishes it by itself, or paste the address of the page a browser elsewhere ended on and press Enter;
+  Ctrl-C cancels. It exits 0 once signed in, otherwise non-zero. `nhermes mcp sign-out <name>` removes the tokens.
   The doctor (the client API's `actions.start` with kind `doctor`) lists each server; one that is away is a warning, never a failure.
 
 ## Network of gateways
