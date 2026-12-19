@@ -1,6 +1,6 @@
 # MCP servers that sign in with OAuth (plan)
 
-Status: built and tested against fake servers (O0–O5); O6, the live check, needs the owner and a push. Follows `docs/MCP.md` (M0–M5), whose "Later" list this takes the first item from.
+Status: done (O0–O6); a renewal against a real server is still to be seen (`docs/STATUS.md`). Follows `docs/MCP.md` (M0–M5), whose "Later" list this takes the first item from.
 
 ## Steps
 
@@ -10,7 +10,7 @@ Status: built and tested against fake servers (O0–O5); O6, the live check, nee
 - [x] O3. Client API, federation and CLI: `mcp.signIn*`, `mcp.signOut`, event `mcp.changed`, feature `mcp.oauth` (88f85c0, b0d2348)
 - [x] O4. Panel: the MCP tab's sign-in state, Sign In / Sign Out, the OAuth settings in the server editor (1a3f0f7)
 - [x] O5. nHermes app (Mac, iPhone, iPad): the same, reusing the provider sign-in sheet (app: 8689c26, 2d75588, 779bfdd)
-- [ ] O6. Live check against a real OAuth MCP server on a deployed gateway
+- [x] O6. Live check against a real OAuth MCP server on a deployed gateway (2026-12-19; a live renewal is still to come)
 
 ## Goal
 

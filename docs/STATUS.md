@@ -429,7 +429,7 @@ MCP servers as tool groups (`src/mcp/`, `docs/MCP.md`):
 
 ## MCP servers that sign in with OAuth
 
-Plan `docs/MCP-OAUTH.md` (O0 to O3 done; the panel, the app and a live server are not):
+Plan `docs/MCP-OAUTH.md` (O0 to O6 done; a renewal against a real server is still to be seen):
 
 - Automated, against a fake OAuth MCP server (`test/mcp/oauth-server.ts`: discovery, registration, PKCE,
   rotating refresh tokens, revocation, a 401 or a silent refusal):
@@ -452,7 +452,15 @@ Plan `docs/MCP-OAUTH.md` (O0 to O3 done; the panel, the app and a live server ar
     (`test/cli/mcp.test.ts`).
 - Contract fixtures for the app: `scripts/api-fixtures.ts` records an OAuth server signed in and one that needs a
   sign-in, a sign-in session (start, link and prompt, done, conflict), `mcp.changed` and sign out.
-- Not yet verified: the panel and the app's screens, a real OAuth MCP server, a renewal after a real expiry.
+- The panel's MCP tab (2026-12-19, in a browser against the fake): the callback and pasted-address paths, a wrong
+  paste, Sign Out and Sign In Again, the editor's OAuth fields. The app's screens on Mac and iPhone are in its own record.
+- Live (2026-12-19): a real pay-per-call OAuth MCP server, added from the iPhone app to a deployed gateway with no client
+  id or scope configured. It registered itself (dynamic registration), the sign-in finished by a pasted address, and the
+  server went online with its tools. The resource advertises no scopes, so the gateway asked for `offline_access`: the
+  server granted it and issued a refresh token, and the token file is mode 0600. This server answers unsigned calls
+  with a "payment required" result and never a 401, as planned for.
+- Not yet verified: a renewal after a real server's token expires (about 30 days for that server; renewals are tested
+  against the fake), the panel's member-machine sign-in, and Safari for the panel.
 
 ## Models
 
