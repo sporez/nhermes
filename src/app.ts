@@ -38,6 +38,7 @@ import { MemoryStore } from "./memory/memory.ts";
 import type { Tuning } from "./mcp/connection.ts";
 import { McpAuthStore } from "./mcp/auth-store.ts";
 import { McpServers } from "./mcp/servers.ts";
+import { SharedMcp } from "./mcp/shared.ts";
 import { McpSignIns } from "./mcp/sign-in.ts";
 import { pickableModels } from "./models/pickable.ts";
 import { VERSION } from "./version.ts";
@@ -124,6 +125,8 @@ export type Core = {
 	mcpSignIns: McpSignIns;
 	/** Their tools as Durable tools, by tool group `mcp:<server>`. */
 	mcpTools: McpTools;
+	/** What this machine shares of its MCP servers with its members, and the nudge when that changes. */
+	sharedMcp: SharedMcp;
 	agentFor(bot: Bot, scope?: ChatScope): AgentChange;
 	close(): Promise<void>;
 };
@@ -214,7 +217,11 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		changed: () => hub.publishGlobal({ type: "pi.changed" }),
 	});
 	bots.setRemote(() => roster.list());
-	members.onChange(() => void roster.sync().then(() => hub.publishGlobal({ type: "bots.changed" })));
+	let sharedMcp: SharedMcp | undefined;
+	members.onChange(() => {
+		void roster.sync().then(() => hub.publishGlobal({ type: "bots.changed" }));
+		sharedMcp?.changed();
+	});
 	const approvals = new Approvals(hub, db, config.defaults.approvalTimeoutS * 1000, () => config.defaults.questionTimeoutS * 1000);
 	const models = options.models ?? (await loadModels(config));
 	// Before any chat resumes, so one on a catalog model finds it.
@@ -296,6 +303,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		onChange: (name) => hub.publishGlobal({ type: "mcp.changed", name }),
 	});
 	mcp.onStateChanged((name) => hub.publishGlobal({ type: "mcp.changed", name }));
+	sharedMcp = new SharedMcp({ servers: mcp, configs: () => config.mcp.servers, members });
 	mcpTools = new McpTools({ servers: mcp, toolGroups, configs: () => config.mcp.servers });
 	mcp.onToolsChanged(() => mcpTools?.republish());
 	const late: LateServices = { sessions: () => sessions!, bots: () => bots, attachments: () => attachments, agentFor, config, db, hub, spaces: () => spaces, ownPorts };
@@ -481,6 +489,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		mcpChanged: () => {
 			mcp.apply();
 			mcpTools?.republish();
+			sharedMcp?.changed();
 		},
 	});
 	// Before folding: an edit is refused while config.yaml still names a tool group this version lacks.
@@ -544,10 +553,12 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		mcp,
 		mcpSignIns,
 		mcpTools,
+		sharedMcp,
 		agentFor,
 		close: async () => {
 			sessions!.stopSweep();
 			members.stop();
+			sharedMcp!.close();
 			logins.close();
 			mcpSignIns.close();
 			updates.stop();

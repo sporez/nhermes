@@ -145,7 +145,7 @@ export function mcpDetail(core: Core, name: string) {
 	};
 }
 
-const KEYS = new Set(["url", "description", "enabled", "headers", "exposure", "timeoutS", "maxTimeoutS", "healthCheckS", "maxResultKB", "tools", "trustReadOnlyHint", "auth"]);
+const KEYS = new Set(["url", "description", "enabled", "headers", "exposure", "timeoutS", "maxTimeoutS", "healthCheckS", "maxResultKB", "tools", "trustReadOnlyHint", "auth", "share"]);
 const TOOL_KEYS = new Set(["include", "exclude", "readOnly"]);
 
 function list(v: unknown, where: string): string[] | null {
@@ -186,6 +186,10 @@ export function mcpPatch(body: Record<string, unknown>): McpServerPatch {
 			// The settings themselves are checked when the configuration loads (config.ts).
 			if (typeof v !== "object" || Array.isArray(v)) throw new ConfigError('auth must be an object such as { "type": "oauth" }, or null to turn sign-in off');
 			out.auth = v;
+		} else if (k === "share" && v !== null) {
+			// The names themselves are checked where members are known (src/mcp/shared.ts); an empty list stops sharing.
+			if (v !== "all" && (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !x.trim()))) throw new ConfigError('share must be "all", a list of machine names, or null to stop sharing');
+			out.share = Array.isArray(v) && v.length === 0 ? null : v;
 		} else if (k === "description" && typeof v === "string" && !v.trim()) out.description = null;
 		else out[k] = v;
 	}

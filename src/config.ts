@@ -99,6 +99,8 @@ export type McpServerConfig = {
 	trustReadOnlyHint: boolean;
 	/** Sign in with OAuth: the gateway holds and renews the token, so no Authorization header is allowed. */
 	auth?: McpAuthConfig;
+	/** Other machines that may use this server (docs/MCP-SHARED.md): `all`, or the names of members. Without it the server is local. */
+	share?: "all" | string[];
 };
 
 export const MCP_SERVER_NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;
@@ -396,6 +398,16 @@ function parseMcpAuth(raw: unknown, where: string): McpAuthConfig | undefined {
 	};
 }
 
+/** `share`: `all`, or a list of member names. Whether a name is a member is checked where members are known (src/mcp/shared.ts). */
+function parseShare(raw: unknown, where: string): McpServerConfig["share"] {
+	if (raw === undefined || raw === null) return undefined;
+	if (raw === "all") return "all";
+	if (!Array.isArray(raw) || raw.some((x) => typeof x !== "string" || !x.trim())) throw new ConfigError(`${where}.share must be "all" or a list of machine names`);
+	const names = [...new Set((raw as string[]).map((x) => x.trim()))];
+	if (names.includes("all")) throw new ConfigError(`${where}.share: write share: all to share with every machine, not a list that holds "all"`);
+	return names.length > 0 ? names : undefined;
+}
+
 function parseMcpServer(name: string, raw: unknown): McpServerConfig {
 	const where = `mcp server "${name}"`;
 	if (!MCP_SERVER_NAME.test(name)) throw new ConfigError(`${where}: the name must match ${MCP_SERVER_NAME}`);
@@ -419,6 +431,7 @@ function parseMcpServer(name: string, raw: unknown): McpServerConfig {
 	}
 	const auth = parseMcpAuth(r.auth, where);
 	if (auth && Object.keys(headers).some((k) => k.toLowerCase() === "authorization")) throw new ConfigError(`${where}: remove the Authorization header, because with auth the gateway sends the sign-in token itself`);
+	const share = parseShare(r.share, where);
 	const exposure = str(r.exposure, `${where}.exposure`) ?? "direct";
 	if (exposure !== "direct" && exposure !== "deferred") throw new ConfigError(`${where}.exposure must be direct or deferred`);
 	const tools = asRecord(r.tools, `${where}.tools`);
@@ -443,6 +456,7 @@ function parseMcpServer(name: string, raw: unknown): McpServerConfig {
 		},
 		trustReadOnlyHint: r.trustReadOnlyHint === true,
 		...(auth ? { auth } : {}),
+		...(share ? { share } : {}),
 	};
 }
 

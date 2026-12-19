@@ -132,6 +132,9 @@ Prerequisite for the panel and for a roster that changes while the gateway runs.
 - Each member polls every other member's roster at start and every few minutes, and immediately after a
   join or leave notice. Last-known rosters are kept in `app.sqlite`, so a down member's bots stay listed
   as unreachable rather than vanishing.
+- Alongside the roster, `GET /federation/mcp/shared` answers the MCP servers this machine shares with the caller,
+  and `POST /federation/mcp/changed` tells a member to fetch that list again (`docs/MCP-SHARED.md`). Both only read
+  or refresh, so a connection on a replaced pair key may use them.
 - Remote bots enter `Bots` as runtime entries named `<bot>-<node>` (for example `macbot-mac`), with a
   display name of `<Display> (<node>)`. Local names stay bare; a remote name that collides with a local
   one is skipped and reported in the panel. Why `-` (checked in Vory `d99369b`, `reference/vory/`):

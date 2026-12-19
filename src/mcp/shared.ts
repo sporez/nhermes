@@ -1,0 +1,148 @@
+// The home machine's side of sharing an MCP server (docs/MCP-SHARED.md): which servers each member may use
+// (`share` on a server), what a member is told about them, and the nudge that tells a member to fetch again
+// when that changes. The published view never carries a URL, header, key, token or sign-in setting.
+import type { McpServerConfig } from "../config.ts";
+import type { Members } from "../federation/members.ts";
+import { logger } from "../log.ts";
+import { exposed, isReadOnly } from "../tools/mcp.ts";
+import type { McpServers } from "./servers.ts";
+
+const log = logger("mcp");
+
+/** The longest a tool's description is published, as a server's own tools get it (src/tools/mcp.ts). */
+const MAX_DESCRIPTION = 2000;
+/** Default gap between nudges to one member; changes in between are folded into one. */
+const NUDGE_GAP_MS = 1000;
+const NUDGE_TIMEOUT_MS = 3000;
+
+export type SharedTool = { name: string; title?: string; description: string; inputSchema: Record<string, unknown>; readOnly: boolean };
+
+/** What a member is told about one server shared with it. */
+export type SharedServer = {
+	name: string;
+	/** The owner's own words about it. */
+	description: string;
+	state: string;
+	/** Its tools are found with tool_search instead of being declared up front. */
+	deferred: boolean;
+	maxResultKB: number;
+	timeoutS: number;
+	maxTimeoutS: number;
+	/** The server has given a tool list at least once; without one, `tools` is empty because none are known. */
+	toolsKnown: boolean;
+	tools: SharedTool[];
+};
+
+export type SharedMcpDeps = {
+	servers: McpServers;
+	configs: () => McpServerConfig[];
+	members: Members;
+};
+
+/** Whether `share` covers the member. */
+function covers(share: McpServerConfig["share"], member: string): boolean {
+	return share === "all" || (Array.isArray(share) && share.includes(member));
+}
+
+export class SharedMcp {
+	private readonly d: SharedMcpDeps;
+	/** Nudges to one member are at least this far apart (a test makes it short). */
+	gapMs = NUDGE_GAP_MS;
+	/** What each member was last told, to see whether a change matters to it. */
+	private readonly told = new Map<string, string>();
+	private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+	private readonly lastNudge = new Map<string, number>();
+	private readonly warned = new Set<string>();
+
+	constructor(deps: SharedMcpDeps) {
+		this.d = deps;
+		for (const m of deps.members.list()) this.told.set(m.node_id, this.fingerprint(m.name));
+		deps.servers.onToolsChanged(() => this.changed());
+		deps.servers.onStateChanged(() => this.changed());
+	}
+
+	/** The enabled servers shared with a member, by its name; `all` covers every member, later ones too. */
+	sharedWith(member: string): McpServerConfig[] {
+		return this.d.configs().filter((c) => c.enabled && covers(c.share, member));
+	}
+
+	/** The published list for a member. */
+	view(member: string): { servers: SharedServer[] } {
+		return { servers: this.sharedWith(member).map((c) => this.publish(c)) };
+	}
+
+	private publish(c: McpServerConfig): SharedServer {
+		const snap = this.d.servers.snapshot(c.name);
+		return {
+			name: c.name,
+			description: c.description ?? "",
+			state: this.d.servers.statusOf(c).state,
+			deferred: c.exposure === "deferred",
+			maxResultKB: c.maxResultKB,
+			timeoutS: c.timeoutS,
+			maxTimeoutS: c.maxTimeoutS,
+			toolsKnown: snap !== undefined,
+			tools: (snap?.tools ?? [])
+				.filter((t) => exposed(c, t.name))
+				.map((t) => {
+					const text = (t.description ?? "").trim();
+					return {
+						name: t.name,
+						...(t.title ? { title: t.title } : {}),
+						description: text.length > MAX_DESCRIPTION ? `${text.slice(0, MAX_DESCRIPTION)}…` : text,
+						inputSchema: t.inputSchema as Record<string, unknown>,
+						readOnly: isReadOnly(c, t),
+					};
+				}),
+		};
+	}
+
+	private fingerprint(member: string): string {
+		return JSON.stringify(this.view(member));
+	}
+
+	/** Names in a `share` list that are not members of this network (they may be offline now, or join later). */
+	unknownMembers(): { server: string; member: string }[] {
+		const names = new Set(this.d.members.list().map((m) => m.name));
+		return this.d.configs().flatMap((c) => (Array.isArray(c.share) ? c.share.filter((n) => !names.has(n)).map((member) => ({ server: c.name, member })) : []));
+	}
+
+	/** Call after a signal that may change what a member sees: a server's tools or state, the configuration, or the members. */
+	changed(): void {
+		const members = this.d.members.list();
+		const ids = new Set(members.map((m) => m.node_id));
+		for (const id of this.told.keys()) if (!ids.has(id)) this.told.delete(id);
+		for (const u of this.unknownMembers()) {
+			const key = `${u.server}\0${u.member}`;
+			if (this.warned.has(key)) continue;
+			this.warned.add(key);
+			log.warn(`MCP server ${u.server} is shared with ${u.member}, which is not a member of this network (yet)`, u);
+		}
+		for (const m of members) {
+			const now = this.fingerprint(m.name);
+			const before = this.told.get(m.node_id);
+			this.told.set(m.node_id, now);
+			// A member seen for the first time fetches on joining; the rest are told when what they see differs.
+			if (before !== undefined && before !== now) this.nudge(m.node_id);
+		}
+	}
+
+	private nudge(nodeId: string): void {
+		if (this.timers.has(nodeId)) return;
+		const wait = Math.max(0, (this.lastNudge.get(nodeId) ?? 0) + this.gapMs - Date.now());
+		const timer = setTimeout(() => {
+			this.timers.delete(nodeId);
+			this.lastNudge.set(nodeId, Date.now());
+			const m = this.d.members.get(nodeId);
+			if (!m) return;
+			this.d.members.call(m, "/federation/mcp/changed", undefined, "POST", NUDGE_TIMEOUT_MS).catch(() => {});
+		}, wait);
+		timer.unref();
+		this.timers.set(nodeId, timer);
+	}
+
+	close(): void {
+		for (const t of this.timers.values()) clearTimeout(t);
+		this.timers.clear();
+	}
+}

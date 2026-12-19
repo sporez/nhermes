@@ -41,6 +41,10 @@ export function federationRoutes(core: Core): Router {
 	r.on("POST", "/federation/join", (q) => federationCall(() => m.acceptJoin(obj(q.body), q.psk ?? "")));
 	r.on("GET", "/federation/ping", (q) => ({ name: m.self().name, from: member(q).name }));
 	r.on("GET", "/federation/roster", (q) => (member(q), publish(core.bots.list())));
+	// What this machine shares with the caller, and the caller's nudge that the list it holds of ours is stale.
+	// They read and refresh; neither changes a setting, so a connection on a replaced key may use them.
+	r.on("GET", "/federation/mcp/shared", (q) => core.sharedMcp.view(member(q).name));
+	r.on("POST", "/federation/mcp/changed", (q) => (member(q), { ok: true }));
 	r.on("POST", "/federation/introduce", (q) => federationCall(() => (m.introduce(member(q), obj(q.body)), { ok: true })));
 	r.on("POST", "/federation/forget", (q) => federationCall(() => (m.forget(member(q), obj(q.body)), { ok: true })));
 	r.on("POST", "/federation/removed", (q) => (m.removed(member(q)), { ok: true }));

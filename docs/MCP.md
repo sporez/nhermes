@@ -141,7 +141,8 @@ Everything else below is an nHermes design choice.
 8. **Network: per machine, plus remote management.**
    - A server belongs to the gateway that configures it. Only that gateway connects to it, and only
      its bots call it.
-   - Other machines reach it by delegating to such a bot, the path that exists today.
+   - Other machines reach it by delegating to such a bot, the path that exists today, or, when the owner shares the
+     server (`share` on it), by calling it through the home machine (`docs/MCP-SHARED.md`).
    - Any panel (and the app, with `botId` set to a member's bot) can manage a member's servers under that member's
      "Let other machines manage this machine" switch. Listing, reading and testing a member's servers
      needs no switch (`/federation/read/mcp`). Key values never travel that way.
