@@ -54,7 +54,7 @@ laptop's `127.0.0.1`, such as MacBridge) is usable from every machine it is shar
    remote name that collides with a local one is skipped and reported, as for bots.
 3. **The home publishes, members fetch.** `GET /federation/mcp/shared` answers the servers shared with the calling
    member: name, the owner's description, state (online, offline, needs a sign-in, …), the last tool list (names,
-   descriptions, schemas, read-only, deferred), `maxResultKB`, `timeoutS`. Never URLs, headers, keys or tokens.
+   descriptions, schemas, read-only, deferred), `maxResultKB`, `timeoutS`, `maxTimeoutS`. Never URLs, headers, keys or tokens.
    Members fetch it with the roster (same timer, same rounds) and keep the last answer in `app.sqlite`
    (`remote_mcp`), so a server whose home is offline keeps its tools declared, as a local server that went offline
    does (`docs/MCP.md`, "Down servers"). The home nudges the members it shares with (`POST /federation/mcp/changed`,
@@ -70,8 +70,10 @@ laptop's `127.0.0.1`, such as MacBridge) is usable from every machine it is shar
      (offline server, needs a sign-in, timeout, tool error) pass through unchanged.
    - **Cancellation:** `Members.call` gains an abort signal. Closing the request makes the home cancel the MCP call
      (`notifications/cancelled`), which still means "may have run".
-   - **Timeouts:** the member waits the published `timeoutS` plus a margin. Progress messages are not forwarded in
-     the first version (they would need a streamed answer); a long call shows as running until it ends.
+   - **Timeouts:** the home's call timeout (`timeoutS`) is renewed by the server's progress messages up to
+     `maxTimeoutS`, so the member waits the published `maxTimeoutS` plus a margin, never only `timeoutS`: it must
+     not give up on a call the home is still running. Progress messages are not forwarded in the first version
+     (they would need a streamed answer); on the member a long call shows as running until it ends.
    - **Logs:** the home logs every shared call with the member's name (`mcp call … for media`), never arguments;
      the member logs its side as for a local call.
 5. **Approvals are decided where the call starts, and only there.** The calling machine's bot and chat decide,
