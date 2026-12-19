@@ -1,11 +1,11 @@
 # MCP servers that sign in with OAuth (plan)
 
-Status: planned. Follows `docs/MCP.md` (M0–M5), whose "Later" list this takes the first item from.
+Status: in progress (O0–O5 being built; O6 needs the owner). Follows `docs/MCP.md` (M0–M5), whose "Later" list this takes the first item from.
 
 ## Steps
 
-- [ ] O0. Fake OAuth MCP server for tests (gateway tests, and the app's TestServer)
-- [ ] O1. Gateway: `auth: oauth` on a server, the token store, connections that send and renew tokens, state `needs_sign_in`
+- [x] O0. Fake OAuth MCP server for tests (gateway tests, and the app's TestServer) (964957b)
+- [x] O1. Gateway: `auth: oauth` on a server, the token store, connections that send and renew tokens, state `needs_sign_in` (d024809)
 - [ ] O2. Gateway: sign-in sessions (loopback callback or a pasted address), sign out, a renewal that fails for good is told once
 - [ ] O3. Client API, federation and CLI: `mcp.signIn*`, `mcp.signOut`, event `mcp.changed`, feature `mcp.oauth`
 - [ ] O4. Panel: the MCP tab's sign-in state, Sign In / Sign Out, the OAuth settings in the server editor
@@ -127,6 +127,9 @@ leave that machine (the rule `docs/LOGINS.md` set for model providers).
 
 ### O0. Fake OAuth MCP server
 
+Test budget: 0 net (a helper; the phases after it exercise it).
+
+
 A test helper beside the existing fake MCP servers: protected resource metadata, authorization server metadata,
 dynamic registration, an authorize endpoint that redirects with a code (a test drives it like a browser), the
 token endpoint with PKCE, refresh tokens that rotate (an old one used twice fails), short expiry, revocation, and
@@ -134,6 +137,9 @@ two modes for an unsigned request: a 401 with `WWW-Authenticate`, or a normal re
 The app repo's TestServer runs the same server so the app can be driven end to end.
 
 ### O1. Connections with tokens
+
+Test budget: +6 (tokens sent, renewal, rotation and one shared renewal, refused renewal, URL change, redaction).
+
 
 `config.ts` (the `auth` block and its checks), `src/mcp/auth-store.ts` (the file, the lock, redaction, moves and
 drops), `connection.ts` (the auth provider on the transport, `needs_sign_in`, no connect without tokens),
@@ -143,6 +149,9 @@ drops tokens; tokens never in logs, events or the view.
 
 ### O2. Sign-in sessions
 
+Test budget: +7 (callback, pasted address, wrong state, cancel/timeout, renew instead, scope default, sign out and notification).
+
+
 The session machinery extracted from `src/core/logins.ts`; `src/mcp/sign-in.ts` on top of it. Tests: the
 callback path; the pasted-address path, including one without `http://`; a wrong `state`; cancel and timeout
 close the callback server; start renews instead of signing in when it can; `offline_access` asked for when
@@ -150,17 +159,26 @@ nothing else is advertised; sign out revokes and keeps the client; the once-per-
 
 ### O3. API, federation, CLI
 
+Test budget: +4 (API operations, member sign-in with the switch on, refused with it off, the CLI's options).
+
+
 Operations, the event, the feature, the federation routes behind the manage switch, the CLI. Contract fixtures
 for the app (`scripts/api-fixtures.ts`). Tests: a member's sign-in end to end over the PSK link with the switch
 on, refused with it off, and no token in any response or log on either machine.
 
 ### O4. Panel
 
+Test budget: +1 (the panel's routes for the sheet), otherwise checked in a browser.
+
+
 `src/panel/static/mcp.js`: state "needs a sign-in", **Sign In** / **Sign In Again** / **Sign Out** (asked in the
 page), the session sheet reused from `logins.js`, the editor's OAuth fields (client id, client secret as a key
 reference, scope, callback port).
 
 ### O5. The app (separate repository)
+
+Test budget: +5 in NHermesKit (decoding auth and the state, the operations, the generic sign-in flow, `mcp.changed`).
+
 
 NHermesKit: `MCPServer.auth`, `needs_sign_in`, the operations, `mcp.changed`; `SignInFlow` made generic over
 what it signs in to (provider or MCP server) instead of a second flow. Shared views: the server row and detail
