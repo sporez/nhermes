@@ -14,12 +14,13 @@ import { setThrottleClock } from "../../src/panel/auth.ts";
 import { localHost } from "../../src/panel/panel.ts";
 import { pickableModels } from "../../src/models/pickable.ts";
 import { collect, fauxModels, TOKEN, tempDir } from "../helpers.ts";
+import { FakeOAuthServer } from "../mcp/oauth-server.ts";
 
-async function setup() {
+async function setup(extraYaml = "") {
 	const t = await tempDir();
 	process.env.NHERMES_TOKEN = TOKEN;
 	const path = join(t.dir, "config.yaml");
-	writeFileSync(path, `server:\n  host: 127.0.0.1\n  port: 0\ndefaults:\n  model: faux/faux-1\nbots:\n  - name: main\n    default: true\n    sharedMemory: [household]\n  - name: ops\n    description: Infrastructure\n`);
+	writeFileSync(path, `server:\n  host: 127.0.0.1\n  port: 0\ndefaults:\n  model: faux/faux-1\nbots:\n  - name: main\n    default: true\n    sharedMemory: [household]\n  - name: ops\n    description: Infrastructure\n${extraYaml}`);
 	const { models, faux } = fauxModels();
 	const core = await createCore(loadConfig(path), { models });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0, extraRouters: [adminRoutes(core)] });
@@ -369,6 +370,43 @@ test("panel: providers can be left out of model pickers; OpenRouter is by defaul
 	} finally {
 		await server.close();
 		await core.close();
+		await cleanup();
+	}
+});
+
+test("panel: sign in to an OAuth MCP server with a pasted address, then sign out", async () => {
+	const fake = await FakeOAuthServer.start([{ name: "echo" }]);
+	const { core, server, panel, cleanup } = await setup(`mcp:\n  servers:\n    pay:\n      url: ${fake.url}\n      auth:\n        type: oauth\n`);
+	try {
+		const seen = async () => ((await panel("GET", "/mcp/pay")).json as { auth: { signedIn: boolean; open?: string } }).auth;
+		const started = await panel("POST", "/mcp/pay/sign-in");
+		assert.equal(started.status, 200);
+		const id = started.json.id as string;
+		assert.equal((await seen()).open, id, "the server shows the session to join");
+		assert.equal((await panel("POST", "/mcp/pay/sign-in")).status, 409, "one at a time");
+		let link: { url: string } | undefined;
+		for (let i = 0; i < 100 && !link; i++) {
+			const events = ((await panel("GET", `/mcp/pay/sign-in/${id}`)).json.events ?? []) as { type: string; url?: string }[];
+			link = events.find((e) => e.type === "auth_url") as { url: string } | undefined;
+			if (!link) await new Promise((r) => setTimeout(r, 20));
+		}
+		assert.ok(link, "the link arrives");
+		const back = await fake.authorize(link.url);
+		const wrong = await panel("POST", `/mcp/pay/sign-in/${id}/answer`, { value: "http://127.0.0.1:1/callback?code=x&state=y" });
+		assert.equal(wrong.status, 400);
+		assert.equal((await panel("GET", `/mcp/pay/sign-in/${id}`)).json.state, "prompt", "a wrong address leaves the prompt open");
+		assert.equal((await panel("POST", `/mcp/pay/sign-in/${id}/answer`, {})).status, 400);
+		assert.equal((await panel("POST", `/mcp/pay/sign-in/${id}/answer`, { value: back })).status, 200);
+		for (let i = 0; i < 100 && (await panel("GET", `/mcp/pay/sign-in/${id}`)).json.state !== "done"; i++) await new Promise((r) => setTimeout(r, 20));
+		assert.equal((await panel("GET", `/mcp/pay/sign-in/${id}`)).json.state, "done");
+		assert.equal((await seen()).signedIn, true);
+		assert.equal((await panel("DELETE", "/mcp/pay/sign-in")).status, 200);
+		assert.equal((await seen()).signedIn, false);
+		assert.equal((await panel("POST", "/mcp/echo/sign-in")).status, 404);
+	} finally {
+		await server.close();
+		await core.close();
+		await fake.stop();
 		await cleanup();
 	}
 });

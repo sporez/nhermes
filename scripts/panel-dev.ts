@@ -14,6 +14,7 @@ import { startServer } from "../src/server.ts";
 import { setLogLevel } from "../src/log.ts";
 import { installedPi, PI_PACKAGES } from "../src/core/pi-boot.ts";
 import type { FetchJson, Run } from "../src/core/pi-updates.ts";
+import { FakeOAuthServer } from "../test/mcp/oauth-server.ts";
 import { closedPort, FakeMcpServer } from "../test/mcp/server.ts";
 
 setLogLevel("warn");
@@ -81,6 +82,8 @@ const fakeMcp = await FakeMcpServer.start([
 	{ name: "list_reminders", description: "Lists open reminders.", annotations: { readOnlyHint: true } },
 	{ name: "complete_reminder", description: "Marks a reminder done." },
 ]);
+// A server that wants an OAuth sign-in: its authorize page approves at once and sends the browser back to the gateway.
+const fakeOAuth = await FakeOAuthServer.start([{ name: "list_notes", description: "Lists notes.", annotations: { readOnlyHint: true } }, { name: "add_note", description: "Adds a note." }]);
 const MCP = `mcp:
   servers:
     calendar:
@@ -91,6 +94,11 @@ const MCP = `mcp:
     laptop:
       url: http://127.0.0.1:${await closedPort()}/mcp
       description: A server that is asleep
+    notes:
+      url: ${fakeOAuth.url}
+      description: Notes behind an OAuth sign-in (fake)
+      auth:
+        type: oauth
     contacts:
       url: https://contacts.example.com/mcp
       headers:

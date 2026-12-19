@@ -1,9 +1,11 @@
 // The MCP tab: this machine's MCP servers (docs/MCP.md), their state and tools, and their settings, then the
 // servers of members that allow edits from other machines (managed on their own machine through
 // /panel/api/remote/<node>/mcp). A bot gets a server through its tool group mcp:<name> in the bot editor
-// (Bots). Key values are never shown or typed here: headers reference keys from the Keys tab as
+// (Bots). A server that signs in with OAuth (docs/MCP-OAUTH.md) shows its sign-in state and Sign In / Sign Out; the
+// session itself is the shared view in signin.js. Key values are never shown or typed here: headers reference keys from the Keys tab as
 // {{secret:NAME}}. Only this machine's servers refresh while the tab is open. Registers itself in core.js.
 import { ago, api, ask, badge, field, fill, h, pollWhile, registerTab, restartNote, run, select, toast, ui, when } from "./core.js";
+import { signInView } from "./signin.js";
 
 const show = registerTab("mcp", mcpScreen, "MCP");
 
@@ -12,11 +14,12 @@ const STATE = {
 	connecting: ["connecting", ""],
 	offline: ["offline", "warn"],
 	needs_key: ["needs a key", "bad"],
-	needs_sign_in: ["needs a sign-in", "bad"],
+	needs_sign_in: ["needs a sign-in", "warn"],
 	failed: ["set up wrong", "bad"],
 	disabled: ["turned off", ""],
 	closed: ["closed", ""],
 };
+ui.mcpSignIn ??= null; // { base, name, id } while a sign-in is shown
 const NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;
 
 const listText = (v) => (v ?? []).join(", ");
@@ -31,6 +34,15 @@ function stateLine(s) {
 	if (st.state === "offline" && st.nextAttemptAt) parts.push(`next try ${ago(st.nextAttemptAt)}`);
 	if (st.state !== "online" && st.lastConnectedAt) parts.push(`last connected ${ago(st.lastConnectedAt)}`);
 	return h("div", { class: "row" }, badge(label, cls), parts.length > 0 && h("span", { class: "muted small" }, parts.join(" · ")));
+}
+
+/** A server that signs in with OAuth: whether it has a sign-in (its tokens renew by themselves), or one is going on. */
+function authLine(s) {
+	const a = s.auth;
+	if (!a) return null;
+	if (a.open) return h("div", { class: "row" }, badge("Sign-in in progress", "warn"));
+	if (a.signedIn) return h("div", { class: "row" }, badge("Signed in", "ok"), a.scope && h("span", { class: "muted small" }, a.scope));
+	return s.status.state === "needs_sign_in" ? null : h("div", { class: "row" }, badge("Not signed in", "warn"));
 }
 
 function toolsLine(s) {
@@ -66,6 +78,19 @@ function form(s, done, base = "") {
 		rows.append(row);
 	};
 	for (const x of s?.headers ?? []) addRow(x.name, x.value, x.value === null);
+	// Sign in with OAuth (docs/MCP-OAUTH.md): the gateway keeps the tokens; the client secret is a key reference.
+	const o = s?.auth?.settings ?? {};
+	const oauth = h("input", { type: "checkbox", checked: Boolean(s?.auth) });
+	const clientId = h("input", { type: "text", value: o.clientId ?? "", placeholder: "Only if the server needs one registered for you", autocapitalize: "off", autocomplete: "off" });
+	const clientSecret = h("input", { type: "text", value: o.clientSecret ?? "", placeholder: "{{secret:NAME}} from the Keys tab", autocapitalize: "off", autocomplete: "off" });
+	const scope = h("input", { type: "text", value: o.scope ?? "", placeholder: "Leave empty for what the server asks for", autocapitalize: "off", autocomplete: "off" });
+	const callbackPort = h("input", { type: "number", value: o.callbackPort ?? "", min: 1, max: 65535, placeholder: "Any free port" });
+	const oauthFields = h("div", {},
+		h("p", { class: "muted small" }, "The gateway adds the Authorization header itself, so don't set one under Headers."),
+		h("div", { class: "grid2" }, field("Client ID", clientId), field("Client secret", clientSecret, "Only for a server that gave you one.")),
+		h("div", { class: "grid2" }, field("Scope", scope), field("Callback port", callbackPort, "The sign-in returns to 127.0.0.1 on this port.")));
+	oauthFields.hidden = !oauth.checked;
+	oauth.addEventListener("change", () => { oauthFields.hidden = !oauth.checked; });
 	const err = h("div", { class: "err" });
 
 	const save = () => run(async () => {
@@ -83,6 +108,12 @@ function form(s, done, base = "") {
 		};
 		// A member on an older version has no such setting: send it only when it is known or changed.
 		if (s?.maxResultKB !== undefined || Number(resultKB.value) !== 64) body.maxResultKB = Number(resultKB.value);
+		if (oauth.checked) {
+			// The whole object replaces the old one: keep what this form has no field for.
+			const auth = { ...o, type: "oauth", clientId: clientId.value.trim(), clientSecret: clientSecret.value.trim(), scope: scope.value.trim(), callbackPort: callbackPort.value ? Number(callbackPort.value) : "" };
+			for (const k of Object.keys(auth)) if (auth[k] === "") delete auth[k];
+			body.auth = auth;
+		} else if (s?.auth) body.auth = null;
 		if (!s || headersChanged) {
 			const headers = {};
 			for (const row of rows.children) {
@@ -110,6 +141,7 @@ function form(s, done, base = "") {
 		h("div", { class: "field" }, h("div", { class: "small muted" }, "Headers"), rows,
 			h("button", { class: "link", on: { click: () => { addRow(); headersChanged = true; } } }, "+ Add a header"),
 			h("div", { class: "hint" }, "Put the token in the ", h("a", { href: "#keys" }, "Keys"), " tab", base ? " of that machine (or send it there from this one)" : "", " and write {{secret:NAME}} here. A header that carries a credential is refused otherwise.")),
+		h("div", { class: "field checks" }, h("label", {}, oauth, "Sign in with OAuth (the server asks you to sign in in a browser)")), oauthFields,
 		field("Read-only tools", readOnly, "Names or patterns (* = anything). These change nothing, so they never ask for approval. Every other tool asks first."),
 		h("div", { class: "field checks" }, h("label", {}, hint, "Also trust the server's own read-only hints (the spec treats them as untrusted)")),
 		h("div", { class: "grid2" }, field("Expose tools", include, "Patterns; * for all."), field("Leave out", exclude)),
@@ -158,6 +190,17 @@ function card(s, redo, base = "") {
 		restartNote(await api("DELETE", path));
 		await redo();
 	});
+	const signIn = (id) => run(async () => {
+		const r = id ? { id } : await api("POST", `${path}/sign-in`);
+		ui.mcpSignIn = { base, name: s.name, id: r.id };
+		await mcpScreen();
+	});
+	const signOut = () => run(async () => {
+		if (!await ask(`Sign out of ${s.name}? Its tokens are deleted on ${base ? "that machine" : "this machine"}, and bots that use it stop getting its tools until it is signed in again.`, "Sign out")) return;
+		await api("DELETE", `${path}/sign-in`);
+		toast(`Signed out of ${s.name}`);
+		await redo();
+	});
 	const edit = () => run(async () => { ui.mcpEditing = key; await redo(); });
 	const showTools = () => run(async () => { ui.mcpOpen = open ? null : key; await redo(); });
 	const wrap = h("div", { class: "card" },
@@ -167,12 +210,17 @@ function card(s, redo, base = "") {
 				s.description && h("div", { class: "small" }, s.description),
 				h("div", { class: "muted small mono trunc", title: s.url }, s.url),
 				stateLine(s),
-				s.status.lastError && s.status.state !== "online" && h("div", { class: "muted small" }, s.status.lastError),
+				authLine(s),
+				(s.status.lastError || s.auth?.lastError) && s.status.state !== "online" && h("div", { class: "muted small" }, s.status.lastError || s.auth.lastError),
 				h("div", {}, toolsLine(s)),
 				h("div", { class: "muted small" }, s.bots.length ? `Bots: ${s.bots.join(", ")}` : "No bot has it yet: add ", !s.bots.length && h("span", { class: "mono" }, s.group), !s.bots.length && ` to a bot's tools${base ? " on that machine" : ""} on the `, !s.bots.length && h("a", { href: "#bots" }, "Bots"), !s.bots.length && " tab."),
 				s.warnings.map((w) => h("div", { class: "small warn-text" }, w))),
 			h("div", { class: "row" },
 				s.enabled && h("button", { on: { click: act("test", "Tested") } }, "Test"),
+				s.auth && s.enabled && (s.auth.open
+					? h("button", { class: "primary", on: { click: () => signIn(s.auth.open) } }, "Continue Sign-In")
+					: (!s.auth.signedIn || s.status.state === "needs_sign_in") && h("button", { class: "primary", on: { click: () => signIn() } }, s.auth.signedIn || s.status.lastConnectedAt ? "Sign In Again" : "Sign In")),
+				s.auth?.signedIn && h("button", { class: "danger", on: { click: signOut } }, "Sign Out"),
 				s.enabled && s.status.state === "online" && h("button", { on: { click: act("refresh", "Tools listed again") } }, "Refresh tools"),
 				h("button", { on: { click: showTools } }, open ? "Hide tools" : "Tools"),
 				h("button", { on: { click: edit } }, "Edit"),
@@ -217,6 +265,19 @@ async function drawMembers(box) {
 }
 
 async function mcpScreen() {
+	const si = ui.mcpSignIn;
+	if (si) {
+		const root = h("div");
+		show(h("h1", {}, "MCP servers"), root);
+		const mine = si;
+		signInView(root, {
+			path: `${si.base}/mcp/${encodeURIComponent(si.name)}/sign-in`, id: si.id, name: si.name,
+			mname: si.base ? decodeURIComponent(si.base.slice("/remote/".length)) : "this machine", backLabel: "Back to servers",
+			alive: () => root.isConnected && ui.mcpSignIn === mine,
+			back: () => { ui.mcpSignIn = null; run(mcpScreen); },
+		});
+		return;
+	}
 	const local = h("div");
 	const members = h("div");
 	show(h("h1", {}, "MCP servers"),
@@ -225,5 +286,5 @@ async function mcpScreen() {
 	await drawLocal(local);
 	await run(() => drawMembers(members));
 	// This machine's live state, but not while a form (it would lose what is typed) or a tool list is open.
-	pollWhile("mcp", () => (ui.mcpEditing === null && ui.mcpOpen === null ? drawLocal(local) : undefined), 5000);
+	pollWhile("mcp", () => (ui.mcpEditing === null && ui.mcpOpen === null && ui.mcpSignIn === null ? drawLocal(local) : undefined), 5000);
 }

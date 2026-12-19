@@ -21,11 +21,12 @@ import { SecretError } from "../core/secrets.ts";
 import { UpdateError } from "../core/updates.ts";
 import type { BotPatch, GatewayPatch } from "../core/settings.ts";
 import { loginCall, remoteLoginRoutes } from "../federation/logins.ts";
+import { mcpSignInRoutes } from "../federation/mcp-sign-in.ts";
 import { manageCall } from "../federation/manage-client.ts";
 import { sendKey, sendSavedKey } from "../federation/secrets.ts";
 import { RemoteError } from "../remote/api-client.ts";
 import { FederationError } from "../federation/members.ts";
-import { HttpError, obj, readJson, Router, sendJson } from "../http.ts";
+import { HttpError, obj, readJson, type Req, Router, sendJson } from "../http.ts";
 import { logger } from "../log.ts";
 import { MemoryAccessError, ownerScope } from "../memory/memory.ts";
 import { mcpAction, mcpDetail, mcpEdit, mcpList, mcpPatch } from "../mcp/manage.ts";
@@ -34,7 +35,7 @@ import { modelChoices, promptView, skillsView } from "./views.ts";
 
 const log = logger("panel");
 const STATIC_DIR = join(import.meta.dirname, "static");
-const SCRIPTS = ["panel.js", "core.js", "bots.js", "network.js", "sessions.js", "memory.js", "keys.js", "status.js", "gateway.js", "logins.js", "mcp.js"];
+const SCRIPTS = ["panel.js", "core.js", "bots.js", "network.js", "sessions.js", "memory.js", "keys.js", "status.js", "gateway.js", "logins.js", "signin.js", "mcp.js"];
 const FILES: Record<string, string> = { "": "index.html", "index.html": "index.html", "panel.css": "panel.css", ...Object.fromEntries(SCRIPTS.map((n) => [n, n])) };
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8" };
 const OPEN = new Set(["/panel/api/session", "/panel/api/login"]);
@@ -242,6 +243,8 @@ export class Panel {
 		});
 		r.on("PATCH", "/panel/api/mcp/:name", (q) => mcpEdit(c, q.params.name!, () => c.settings.editMcpServer(q.params.name!, mcpPatch(obj(q.body)))));
 		r.on("DELETE", "/panel/api/mcp/:name", (q) => mcpEdit(c, q.params.name!, () => c.settings.removeMcpServer(q.params.name!)));
+		// Sign-ins to servers that use OAuth (before the generic action route, which would take `sign-in` for an action).
+		mcpSignInRoutes(c, r, "/panel/api/mcp", () => "panel");
 		r.on("POST", "/panel/api/mcp/:name/:action", (q) => mcpAction(c, q.params.name!, q.params.action!));
 
 		// Members' bots, edited on their own machines (src/federation/manage.ts) when those allow it.
@@ -272,6 +275,15 @@ export class Panel {
 		r.on("POST", "/panel/api/remote/:node/mcp", (q) => this.remoteWrite(q.params.node!, "POST", "/federation/manage/mcp", obj(q.body)));
 		r.on("PATCH", "/panel/api/remote/:node/mcp/:name", (q) => this.remoteWrite(q.params.node!, "PATCH", `/federation/manage/mcp/${encodeURIComponent(q.params.name!)}`, obj(q.body)));
 		r.on("DELETE", "/panel/api/remote/:node/mcp/:name", (q) => this.remoteWrite(q.params.node!, "DELETE", `/federation/manage/mcp/${encodeURIComponent(q.params.name!)}`, {}));
+		// Signing in to a member's server: the session runs on that machine; only its link, prompt and progress come back.
+		const memberSignIn = (q: Req, method: string, tail: string, body?: unknown) =>
+			this.remote(q.params.node!, method, `/federation/manage/mcp/${encodeURIComponent(q.params.name!)}/sign-in${tail}`, body, 20_000);
+		const sid = (q: Req) => `/${encodeURIComponent(q.params.id!)}`;
+		r.on("POST", "/panel/api/remote/:node/mcp/:name/sign-in", (q) => memberSignIn(q, "POST", "", {}));
+		r.on("DELETE", "/panel/api/remote/:node/mcp/:name/sign-in", (q) => memberSignIn(q, "DELETE", ""));
+		r.on("GET", "/panel/api/remote/:node/mcp/:name/sign-in/:id", (q) => memberSignIn(q, "GET", sid(q)));
+		r.on("POST", "/panel/api/remote/:node/mcp/:name/sign-in/:id/answer", (q) => memberSignIn(q, "POST", `${sid(q)}/answer`, { value: obj(q.body).value }));
+		r.on("DELETE", "/panel/api/remote/:node/mcp/:name/sign-in/:id", (q) => memberSignIn(q, "DELETE", sid(q)));
 		r.on("POST", "/panel/api/remote/:node/mcp/:name/:action", (q) => this.remote(q.params.node!, "POST", `/federation/manage/mcp/${encodeURIComponent(q.params.name!)}/${encodeURIComponent(q.params.action!)}`, {}, 20_000));
 		r.on("GET", "/panel/api/remote/:node/settings", (q) => this.remote(q.params.node!, "GET", "/federation/manage/settings"));
 		r.on("PATCH", "/panel/api/remote/:node/settings", (q) => this.remote(q.params.node!, "PATCH", "/federation/manage/settings", obj(q.body)));
