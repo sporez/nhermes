@@ -14,7 +14,7 @@ Vory screen) were replaced by the client API (`docs/CLIENT-API.md`): the nHermes
 - [x] M3. Management: MCP tab in the panel, `nhermes mcp`, admin API, keys, doctor (56525ee)
 - [x] M4. Vory: `/api/mcp/servers` (list, per-bot toggle, test, remove) (f8f4633); replaced by the client API's `mcp.*` operations (2026-10-23)
 - [x] M5. Network: manage a member's MCP servers from any panel and from the app
-- [ ] Later: OAuth sign-in, stdio servers, resources. (The stateless 2026-07-28 protocol came with pi-mcp 1.10.0.)
+- [ ] Later: OAuth sign-in (planned: `docs/MCP-OAUTH.md`), stdio servers, resources. (The stateless 2026-07-28 protocol came with pi-mcp 1.10.0.)
 
 ## Goal
 
