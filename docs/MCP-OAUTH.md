@@ -1,6 +1,6 @@
 # MCP servers that sign in with OAuth (plan)
 
-Status: in progress (O0–O3 done, O4 and O5 being built; O6 needs the owner). Follows `docs/MCP.md` (M0–M5), whose "Later" list this takes the first item from.
+Status: built and tested against fake servers (O0–O5); O6, the live check, needs the owner and a push. Follows `docs/MCP.md` (M0–M5), whose "Later" list this takes the first item from.
 
 ## Steps
 
