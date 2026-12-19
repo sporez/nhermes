@@ -4,6 +4,7 @@
 // (link, prompt, progress, the pasted address) travels; tokens never do.
 import type { McpSignInSession } from "../../mcp/sign-in.ts";
 import { manageCall } from "../../federation/manage-client.ts";
+import { refuseShared, SharedMcpHome } from "../../mcp/manage.ts";
 import { ApiError } from "../errors.ts";
 import type { Op, OpContext } from "../ops.ts";
 import type { Params } from "../params.ts";
@@ -14,7 +15,7 @@ const enc = encodeURIComponent;
 /** Runs a call here, or on the member that owns the named bot: its /federation/manage/mcp/:name/sign-in route `tail`. */
 async function on<T>(p: Params, cx: OpContext, method: string, tail: string, body: Record<string, unknown> | undefined, here: () => T | Promise<T>): Promise<T> {
 	const bot = mcpTarget(p, cx);
-	if (!bot) return here();
+	if (!bot) return (refuseShared(cx.core, p.str("name")), here());
 	return manageCall<T>(cx.core, bot.remote!.node, method, `/federation/manage/mcp/${enc(p.str("name"))}/sign-in${tail}`, body, 20_000);
 }
 
@@ -25,7 +26,7 @@ async function start(p: Params, cx: OpContext) {
 		return { login: await on<McpSignInSession>(p, cx, "POST", "", {}, () => cx.core.mcpSignIns.start(name, "app")) };
 	} catch (error) {
 		// A local session's own error, or a member's answer passed through (both carry the HTTP status).
-		if ((error as { status?: number }).status !== 409) throw error;
+		if (error instanceof SharedMcpHome || (error as { status?: number }).status !== 409) throw error;
 		const bot = mcpTarget(p, cx);
 		const open = bot ? await memberOpen(cx, bot.remote!.node, name) : cx.core.mcpSignIns.openFor(name);
 		throw new ApiError("conflict", (error as Error).message, open ? { open } : undefined);

@@ -12,7 +12,7 @@ import { SessionError, UnknownSession } from "../core/sessions.ts";
 import { UpdateError } from "../core/updates.ts";
 import { ConfigError } from "../config.ts";
 import { FederationError } from "../federation/members.ts";
-import { UnknownMcpServer } from "../mcp/manage.ts";
+import { SharedMcpHome, UnknownMcpServer } from "../mcp/manage.ts";
 import { UnknownSkill } from "../skills/skills.ts";
 import { HttpError } from "../http.ts";
 import { DeviceError } from "../notify/devices.ts";
@@ -83,6 +83,8 @@ export function apiError(error: unknown): ApiError | undefined {
 	if (error instanceof HttpError || error instanceof JobError || error instanceof SecretError || error instanceof UpdateError || error instanceof LoginError || error instanceof ProjectError || error instanceof SessionError) return new ApiError(codeOfStatus(error.status), error.message);
 	if (error instanceof FederationError) return new ApiError(error.status === 401 ? "member_offline" : codeOfStatus(error.status), error.message);
 	if (error instanceof UnknownSkill) return new ApiError("not_found", error.message);
+	// A shared server is changed on its home: `details` names it, so a client can send the change there.
+	if (error instanceof SharedMcpHome) return new ApiError("conflict", error.message, { home: error.home, server: error.server });
 	if (error instanceof UnknownMcpServer) return new ApiError("not_found", error.message);
 	if (error instanceof SpaceGone) return new ApiError("not_found", error.message);
 	if (error instanceof CuaMissing) return new ApiError("not_available", "Spaces are not set up on this machine.");

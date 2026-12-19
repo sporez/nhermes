@@ -101,12 +101,14 @@ export function meansUnreachable(kind: OutcomeKind): boolean {
  * The sentence the model reads for a failed call. `readOnly` tools change nothing either way, so the
  * "it may have run" warning becomes an invitation to try again.
  */
-export function modelText(o: { kind: OutcomeKind; message: string }, ctx: { server: string; tool: string; readOnly: boolean; timeoutS?: number; since?: number; reason?: string }): string {
+export function modelText(o: { kind: OutcomeKind; message: string }, ctx: { server: string; tool: string; readOnly: boolean; timeoutS?: number; since?: number; reason?: string; home?: string }): string {
 	const s = ctx.server;
 	const maybeRan = ctx.readOnly ? "This tool only reads, so nothing changed either way; you may try again." : "It may or may not have run. Do not repeat it blindly: check first (for example with a tool that reads the current state), or ask the owner.";
 	switch (o.kind) {
 		case "offline":
 		case "not_sent": {
+			// A shared server whose home machine cannot be reached: say which machine, in plain words.
+			if (ctx.home && o.message.startsWith(`${ctx.home} `)) return `The MCP server "${s}" runs on ${ctx.home}, and ${ctx.home} is offline; nothing was sent, so nothing changed. Tell the owner if this is needed now, or try again later.`;
 			const since = ctx.since ? ` (unreachable since ${new Date(ctx.since).toISOString().slice(0, 16).replace("T", " ")} UTC)` : "";
 			return `The MCP server "${s}" is offline${since}${ctx.reason ? `: ${ctx.reason}` : ""}. The call was not sent, so nothing changed. Tell the owner if this is needed now, or try again later.`;
 		}

@@ -212,7 +212,7 @@ export class McpTools {
 					return { output: resultContent(r.result, current.maxResultKB * 1024, args, pictured ? pictureLine(api.callId) : line), isError, details: { server: src.name, tool: t.name, outcome: isError ? "tool_error" : "ok", sent: "yes", ms: r.ms, ...(structured !== undefined ? { structured } : {}) } };
 				}
 				const o = r.outcome;
-				const text = modelText({ kind: o.kind, message: redact(o.message) }, { server: src.name, tool: t.name, readOnly, timeoutS: current.timeoutS, since: r.since });
+				const text = modelText({ kind: o.kind, message: redact(o.message) }, { server: src.name, tool: t.name, readOnly, timeoutS: current.timeoutS, since: r.since, ...(src.home ? { home: src.home } : {}) });
 				return {
 					output: [{ type: "text", text }],
 					isError: true,

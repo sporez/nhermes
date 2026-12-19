@@ -8,7 +8,7 @@ import { BOT_NAME, BOT_NAME_RULE, cloneEntry } from "../../core/bot-entry.ts";
 import type { BotPatch } from "../../core/settings.ts";
 import { manageCall, manageWrite } from "../../federation/manage-client.ts";
 import { MEMBER_BOT_KEYS } from "../../federation/manage.ts";
-import { mcpAction, mcpDetail, mcpList, mcpPatch, mcpServerView, setBotMcp } from "../../mcp/manage.ts";
+import { mcpAction, mcpDetail, mcpList, mcpPatch, refuseShared, sharedServerView, mcpServerView, setBotMcp } from "../../mcp/manage.ts";
 import { editorView, promptView, skillsView } from "../../panel/views.ts";
 import { ApiError } from "../errors.ts";
 import { botOf, networkNode } from "../lookup.ts";
@@ -229,8 +229,8 @@ export const botOps: Op[] = [
 		http: "GET /mcp/servers",
 		handle: async (p, cx) => {
 			const bot = mcpTarget(p, cx);
-			const servers = bot ? (await mcpOn<ReturnType<typeof mcpList>>(cx, bot, "GET", "", undefined, 5000)).servers : mcpList(cx.core).servers;
-			return { items: servers.map((s) => mcpJson(s, botNameOf(p, cx))), nextCursor: null };
+			const { servers, collisions } = bot ? await mcpOn<ReturnType<typeof mcpList>>(cx, bot, "GET", "", undefined, 5000) : mcpList(cx.core);
+			return { items: servers.map((s) => mcpJson(s, botNameOf(p, cx))), nextCursor: null, collisions };
 		},
 	},
 	{
@@ -268,6 +268,7 @@ export const botOps: Op[] = [
 				await mcpOn(cx, bot, "PATCH", `/${encodeURIComponent(name)}`, fields);
 				return { server: mcpShaped(await mcpOn(cx, bot, "GET", `/${encodeURIComponent(name)}`), bot) };
 			}
+			refuseShared(cx.core, name);
 			mcpDetail(cx.core, name);
 			cx.core.settings.editMcpServer(name, mcpPatch(fields));
 			return { server: mcpJson(mcpDetail(cx.core, name)) };
@@ -281,6 +282,7 @@ export const botOps: Op[] = [
 			const name = p.str("name");
 			if (bot) await mcpOn(cx, bot, "DELETE", `/${encodeURIComponent(name)}`, {});
 			else {
+				refuseShared(cx.core, name);
 				mcpDetail(cx.core, name);
 				cx.core.settings.removeMcpServer(name);
 			}
@@ -315,9 +317,11 @@ export const botOps: Op[] = [
 				await manageWrite(cx.core, bot.remote.node, "PATCH", botPath(bot), { tools });
 				return { server: mcpShaped(await mcpOn(cx, bot, "GET", `/${encodeURIComponent(name)}`), bot) };
 			}
-			if (!cx.core.config.mcp.servers.some((s) => s.name === name)) throw new ApiError("not_found", `No MCP server named ${name}.`);
+			const local = cx.core.config.mcp.servers.find((s) => s.name === name);
+			const shared = local ? undefined : cx.core.mcpRoster.list().find((e) => e.localName === name);
+			if (!local && !shared) throw new ApiError("not_found", `No MCP server named ${name}.`);
 			setBotMcp(cx.core, bot.name, bot.toolGroups, name, enabled);
-			return { server: mcpJson(mcpServerView(cx.core, cx.core.config.mcp.servers.find((s) => s.name === name)!), bot.name) };
+			return { server: mcpJson(local ? mcpServerView(cx.core, local) : sharedServerView(cx.core, shared!), bot.name) };
 		},
 	},
 ];

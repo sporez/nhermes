@@ -83,7 +83,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick", "mcp.oauth"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick", "mcp.oauth", "mcp.shared"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -97,7 +97,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
   Every bot's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
   Sessions), `sessions.updateWaiting` (see Chat operations), `projects` (see Projects), `pi.updates` (see Pi updates), `push.apns` (see Push notifications),
-  `sessions.quick` (see Quick chats), `mcp.oauth` (see MCP server sign-ins).
+  `sessions.quick` (see Quick chats), `mcp.oauth` (see MCP server sign-ins), `mcp.shared` (see Shared MCP servers).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -170,13 +170,13 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `bots.setSkill` | `PUT /bots/:id/skills/:name` | | `enabled`. `{skill}` |
 | `bots.prompt` | `GET /bots/:id/prompt` | | The system prompt in parts: `{prompt: {instructions, identity, groundRules, generated, addedRules, builtInGroundRules, tools, full}}` (`groundRules` is what the bot is told: the built-in rules, then `addedRules`) |
 | `toolGroups.list` | `GET /tool-groups` | | `{items: [{name, label, description, tools}]}`. A bot's groups are its `toolGroups` (`bots.update`) |
-| `mcp.list` | `GET /mcp/servers` | | `botId?`. `{items: [MCPServer]}`; with `botId` each has `enabledForBot`. A member's bot: that machine's servers |
-| `mcp.get` | `GET /mcp/servers/:name` | | `botId?`. `{server}` with its tools (`toolList`), the server's instructions and recent changes |
-| `mcp.create` | `POST /mcp/servers` | | `name`, settings, `botId?`. `{server}`. A credential header must be a `{{secret:NAME}}` reference |
-| `mcp.update` | `PATCH /mcp/servers/:name` | | Settings (`null` removes one), `botId?`. `{server}` |
-| `mcp.delete` | `DELETE /mcp/servers/:name` | | Removes it, and its tool group from every bot. `{deleted: true}` |
-| `mcp.action` | `POST /mcp/servers/:name/:action` | | `test`: `{ok, error?, state, toolCount, tools}`; `reconnect`, `refresh`: `{ok: true, server}` |
-| `mcp.setForBot` | `PUT /mcp/servers/:name/bots/:botId` | | `enabled`: gives the bot the server's tools or takes them away. `{server}` |
+| `mcp.list` | `GET /mcp/servers` | | `botId?`. `{items: [MCPServer], nextCursor, collisions}`; with `botId` each has `enabledForBot`. A member's bot: that machine's servers. With feature `mcp.shared`, the servers other machines share with that machine come after its own (see Shared MCP servers) |
+| `mcp.get` | `GET /mcp/servers/:name` | | `botId?`. `{server}` with its tools (`toolList`), the server's instructions and recent changes. A shared server's `name` is `<server>-<home>` |
+| `mcp.create` | `POST /mcp/servers` | | `name`, settings (`share` too), `botId?`. `{server}`. A credential header must be a `{{secret:NAME}}` reference |
+| `mcp.update` | `PATCH /mcp/servers/:name` | | Settings (`null` removes one), `botId?`. `{server}`. `share`: `"all"`, a list of machine names, or `null` to stop sharing. A shared server (one with `home`) answers `conflict` |
+| `mcp.delete` | `DELETE /mcp/servers/:name` | | Removes it, and its tool group from every bot. `{deleted: true}`. A shared server answers `conflict` |
+| `mcp.action` | `POST /mcp/servers/:name/:action` | | `test`: `{ok, error?, state, toolCount, tools}`; `reconnect`, `refresh`: `{ok: true, server}`. A shared server answers `conflict` |
+| `mcp.setForBot` | `PUT /mcp/servers/:name/bots/:botId` | | `enabled`: gives the bot the server's tools or takes them away. `{server}`. Works for a shared server too: it is this machine's setting |
 | `mcp.signIn` | `POST /mcp/servers/:name/sign-in` | | `botId?`. `{login}`: a new sign-in to a server that uses OAuth. `invalid_params` for a server that does not; `conflict` when one is already open (`details.open` is its id: join it) or four are open on that machine. Feature `mcp.oauth`. See MCP server sign-ins |
 | `mcp.signInGet` | `GET /mcp/servers/:name/sign-in/:id` | | `botId?`. `{login}` |
 | `mcp.signInAnswer` | `POST /mcp/servers/:name/sign-in/:id/answer` | | `value`: the address of the page the browser ended on, `botId?`. `{login}`. `invalid_params` for an address that is not this sign-in's (the prompt stays open); `conflict` when it is not waiting for an answer |
@@ -719,7 +719,7 @@ Every owner socket also gets, without subscribing:
 | `projects.changed` | `{}` for the owner when project settings, notes or files change or a project is created or deleted. Reload the catalogue |
 | `bots.changed` | `{}`: bots' settings changed, or a member machine's list of bots did; list them again |
 | `logins.changed` | `{provider}`: a provider on this gateway changed: signed in or out, a sign-in or renewal failed, it works again, a key it reads was set, replaced or removed, or its models appeared with a new key or could not be fetched; list sign-ins and bots again (their `signIn`). Not sent for a member's sign-ins or keys (feature `logins`) |
-| `mcp.changed` | `{name}`: an MCP server on this gateway signed in or out, a sign-in opened, showed its link, asked for the pasted address or ended, a renewal was refused, or its connection state changed; read the server again (`mcp.get`, `mcp.list`). Owner only. Not sent for a member's servers: read them again when a sign-in you ran there ends (feature `mcp.oauth`) |
+| `mcp.changed` | `{name}`: an MCP server on this gateway signed in or out, a sign-in opened, showed its link, asked for the pasted address or ended, a renewal was refused, or its connection state changed; read the server again (`mcp.get`, `mcp.list`). Owner only. Not sent for a member's servers: read them again when a sign-in you ran there ends (feature `mcp.oauth`). For a server shared with this machine, `name` is its local name (`<server>-<home>`): its list, tools or state changed (feature `mcp.shared`) |
 | `pi.changed` | `{}`: a newer Pi was found, a release was dismissed, or a Pi update started or ended; read `pi.status` again (feature `pi.updates`) |
 | `room.updated` | `{room}`: a group chat was created or disbanded |
 | `room.event` | `{roomId, event}`: a group chat filed an event in its log |
@@ -790,9 +790,9 @@ pick from, and `defaults` what a new bot there gets for the settings it leaves o
 approvals, tools, recentChats}`).
 
 An MCP server: `{name, group, url, description, enabled, exposure, timeoutS, maxTimeoutS, healthCheckS, maxResultKB, tools:
-{include, exclude, readOnly}, trustReadOnlyHint, headers: [{name, value}], auth?, secrets: [{name, set}], botIds,
+{include, exclude, readOnly}, trustReadOnlyHint, headers: [{name, value}], auth?, share?, unknownShare?, secrets: [{name, set}], botIds,
 warnings, status: {state, since, lastError, lastConnectedAt, offlineSince, nextAttemptAt, …}, toolCount,
-exposedCount, readOnlyCount, enabledForBot?}`. A header value is a `{{secret:NAME}}` reference, a harmless
+exposedCount, readOnlyCount, enabledForBot?}` (a server shared with this machine has `home` instead of `url`: see Shared MCP servers). A header value is a `{{secret:NAME}}` reference, a harmless
 literal, or `null` when its name looks like a credential; no key is ever returned. `maxResultKB` (whole number,
 4 to 256, default 64) is the most text of one result the bots get from the server, in KB of 1,024 bytes; a longer
 result reaches them cut to whole entries, with a note saying so. A member on an older version leaves it out of its
@@ -812,6 +812,38 @@ or `mcp.update` to turn it on or change it (the whole object replaces the old on
 off; the server's tokens are dropped when it is turned off, renamed away or given another URL. An
 `Authorization` header cannot be set on a server with `auth`: the token is the gateway's. No token, code or
 client secret is ever returned.
+
+## Shared MCP servers
+
+With feature `mcp.shared`, the owner can let other machines use an MCP server that one machine runs (its **home**).
+The home keeps the URL, headers, keys and sign-in; the other machine's bots call its tools through the home.
+
+- **On the home**, `share` on the server: `"all"` (every machine, including ones that join later) or a list of machine
+  names; absent when the server is local. Send `share` in `mcp.create` or `mcp.update` (`null` or `[]` stops sharing).
+  `unknownShare` lists names that are not machines of this network (yet); they are also in `warnings`, and nothing is
+  refused for them. From another machine, a change to a member's `share` is any other edit of its servers: pass `botId`
+  of one of that member's bots; it is refused (`not_allowed`) until its "Let my other machines manage this one" switch
+  is on.
+- **On a machine the server is shared with**, `mcp.list` and `mcp.get` (also with `botId` of that machine's bots) show it
+  after the machine's own servers as an `MCPServer`-like entry: `name` is `<server>-<home>` (what its tool group
+  `mcp:<name>` and its tools `mcp__<name>__<tool>` use), `home: {node, server}` (`node` is the home's name, `server`
+  its own name for it), `reachable` (the home answers now), `description` (the owner's), `exposure`, `timeoutS`,
+  `maxTimeoutS`, `maxResultKB`, `botIds` (this machine's bots that have it, and `enabledForBot` with `botId`),
+  `status.state` as the home published it, or `offline` while the home is not reachable (calls then fail with
+  "nothing was sent"; the last known tools stay listed), `toolCount`, `exposedCount`, `readOnlyCount`, and `toolList`:
+  `[{name, readOnly}]` in `mcp.list`; `mcp.get` adds `modelName`, `title`, `description`, `exposed: true` and
+  `inputSchema` (text from another machine, shown as such). `readOnly` is a boolean here (the home's published flag),
+  where a local server's `toolList` has `"owner" | "hint" | false`. There is no `url`, `headers`, `secrets`, `auth`,
+  `share` or `changes` (empty) on it; a client tells it by `home`.
+- **`mcp.setForBot`** with a shared name adds or removes `mcp:<name>` on a bot of that machine, as for a local server.
+- **Settings, Test, Sign In and Remove are the home's.** `mcp.update`, `mcp.delete`, `mcp.action` and the sign-in
+  operations for a shared name answer `conflict`: `"cal-alpha" runs on alpha; change it there.`, with
+  `details: {home, server}`. A client sends the change to the home itself (`botId` of one of the home's bots, which needs
+  its manage switch, as for any member's server).
+- **`collisions`** in `mcp.list`: `[{home, server, localName, reason: "taken" | "invalid"}]`, shared servers left out
+  because this machine already has a server by that name, or the name is not a valid one.
+- `mcp.changed {name}` is also sent, with the shared entry's name, when its list, tools or state change, and when its
+  home appears or goes away.
 
 ## Gateway settings
 

@@ -26,6 +26,13 @@
 // is open), `mcp-sign-in-start.json`, `mcp-sign-in-link.json` (the link and the prompt for a pasted address),
 // `mcp-sign-in-done.json`, `mcp-sign-in-conflict.json` (a second start: the error with the open id),
 // `mcp-server.json` (one server in full, signed in), `event-mcp-changed.json` and `mcp-sign-out.json`.
+// MCP servers shared between machines, from zeta (which runs `cal` and shares it with eta) and eta: `mcp-shared-home.json`
+// (the home's server with `share`), `mcp-shared-update.json` (`share` changed in memory, with a name that is no machine, so
+// `unknownShare`; the shape `mcp.update` answers with), `mcp-shared-list.json` (eta's list with the shared entry and its `home`, `collisions`),
+// `mcp-shared-list-bot.json` (the same with `botId` of eta's bot: `enabledForBot`), `mcp-shared-server.json` (`mcp.get`
+// of it, with its tools), `mcp-shared-set-for-bot.json`, `mcp-shared-refused.json` (a change made on eta: `conflict`
+// with `details.home`), `mcp-shared-from-home.json` (zeta reading eta's list through eta's bot) and
+// `mcp-shared-offline.json` (the entry while its home does not answer).
 // Projects: `projects.json` (instructions and a shared note), `session-project.json` (assigned chat).
 // Quick chats: `session-quick.json` (not kept, memory off), `session-kept.json` (that chat kept) and
 // `sessions-quick.json` (the list filtered by `source: "quick"`).
@@ -59,6 +66,7 @@ import type { CuaRun } from "../src/spaces/cua.ts";
 import { ApiSocketClient, http } from "../test/api/client.ts";
 import { fakeLogins } from "../test/api/fake-logins.ts";
 import { mcpServerConfig, pngBytes, TOKEN, tempDir, testConfig } from "../test/helpers.ts";
+import { FakeMcpServer } from "../test/mcp/server.ts";
 import { FakeOAuthServer } from "../test/mcp/oauth-server.ts";
 
 const out = resolve(process.argv[2] ?? "");
@@ -196,6 +204,10 @@ const c = await gateway("gamma", [
 const pay = await FakeOAuthServer.start([{ name: "search", description: "Search the web", annotations: { readOnlyHint: true } }, { name: "buy", description: "Pay for a result" }]);
 const maps = await FakeOAuthServer.start([{ name: "route", description: "Plan a route" }]);
 const d = await gateway("epsilon", [{ name: "main", displayName: "Main", default: true, tools: [...DEFAULT_TOOL_GROUPS, "mcp:pay"] }], { mcp: { servers: [mcpServerConfig("pay", pay.url, { auth: { type: "oauth" }, description: "Pay-per-call search" }), mcpServerConfig("maps", maps.url, { auth: { type: "oauth", scope: "routes" } })] } });
+// Two more, for a server one of them runs and shares with the other.
+const cal = await FakeMcpServer.start([{ name: "list_events", description: "List the calendar's events" }, { name: "add_event", description: "Add an event" }]);
+const zeta = await gateway("zeta", [{ name: "main", displayName: "Main", default: true }], { mcp: { servers: [mcpServerConfig("cal", cal.url, { description: "The family calendar", share: ["eta"], tools: { include: ["*"], exclude: [], readOnly: ["list_*"] } })] } });
+const eta = await gateway("eta", [{ name: "main", displayName: "Main", default: true }, { name: "kiosk", displayName: "Kiosk" }]);
 try {
 	const { code } = a.core.members.invite();
 	await b.core.members.join(code);
@@ -517,6 +529,29 @@ try {
 	save("mcp-sign-out.json", await d.api("DELETE /mcp/servers/pay/sign-in"));
 	await oauth.close();
 
+	// A server shared from zeta to eta.
+	await eta.core.members.join(zeta.core.members.invite().code);
+	for (let i = 0; i < 200 && !zeta.core.mcp.snapshot("cal"); i++) await new Promise((r) => setTimeout(r, 25));
+	await Promise.all([zeta.core.roster.sync(), eta.core.roster.sync()]);
+	save("mcp-shared-home.json", await zeta.api("GET /mcp/servers/cal"));
+	// These gateways have no config.yaml to edit, so `share` is changed in memory; the answer is what `mcp.update` gives back.
+	zeta.core.config.mcp.servers[0]!.share = ["eta", "ghost"];
+	zeta.core.sharedMcp.changed();
+	save("mcp-shared-update.json", await zeta.api("GET /mcp/servers/cal"));
+	await eta.core.roster.sync();
+	save("mcp-shared-list.json", await eta.api("GET /mcp/servers"));
+	save("mcp-shared-server.json", await eta.api("GET /mcp/servers/cal-zeta"));
+	// No config.yaml to edit here either: the bot gets the group in memory, and `mcp.setForBot` answers with the entry as it is then.
+	eta.core.bots.get("main")!.toolGroups.push("mcp:cal-zeta");
+	const asBot = await eta.api<{ items: { name: string }[] }>("GET /mcp/servers", { botId: "main" });
+	save("mcp-shared-list-bot.json", asBot);
+	save("mcp-shared-set-for-bot.json", { server: asBot.items.find((x) => x.name === "cal-zeta") });
+	save("mcp-shared-refused.json", await eta.api("PATCH /mcp/servers/cal-zeta", { description: "Mine now" }).then(() => undefined, (x: { code: string; message: string; details?: unknown }) => ({ error: { code: x.code, message: x.message, details: x.details } })));
+	save("mcp-shared-from-home.json", await zeta.api("GET /mcp/servers", { botId: "main-eta" }));
+	await zeta.server.close();
+	await eta.core.roster.sync();
+	save("mcp-shared-offline.json", await eta.api("GET /mcp/servers/cal-zeta"));
+
 	await upkeep();
 
 	// Last, because it takes beta off the network's reach.
@@ -524,11 +559,12 @@ try {
 	save("network-offline.json", await a.api("POST /network/refresh"));
 	console.log(`fixtures written to ${out}`);
 } finally {
-	for (const g of [a, b, c, d]) {
+	for (const g of [a, b, c, d, zeta, eta]) {
 		// Beta's server is closed already when everything above ran.
 		await g.server.close().catch(() => {});
 		await g.core.close();
 	}
+	await cal.stop();
 	await pay.stop();
 	await maps.stop();
 	await cleanup();

@@ -4,7 +4,7 @@
 // `{{secret:NAME}}` references, never the keys.
 import type { Core } from "../../app.ts";
 import { GROUP_LABELS } from "../../tools/index.ts";
-import type { mcpDetail, mcpServerView } from "../../mcp/manage.ts";
+import type { mcpDetail, mcpServerView, sharedServerView } from "../../mcp/manage.ts";
 import type { editorView } from "../../panel/views.ts";
 
 type Editor = Awaited<ReturnType<typeof editorView>>;
@@ -41,9 +41,10 @@ export function toolGroupsJson(core: Core) {
 
 type ServerView = ReturnType<typeof mcpServerView>;
 type ServerDetail = ReturnType<typeof mcpDetail>;
+type SharedView = ReturnType<typeof sharedServerView>;
 
 /** An MCP server as the client API shows it. `bots` is the names of the machine's bots that have it. */
-export function mcpJson(v: ServerView | ServerDetail, botName?: string) {
+export function mcpJson(v: ServerView | ServerDetail | SharedView, botName?: string) {
 	const { bots, status, ...rest } = v;
 	const base = {
 		...rest,

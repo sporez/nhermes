@@ -7,6 +7,7 @@ import { CREDENTIAL_HEADER, cleartextRemote, ConfigError, type McpServerConfig, 
 import type { McpServerPatch } from "../core/settings.ts";
 import { HttpError } from "../http.ts";
 import { redact } from "../log.ts";
+import type { RemoteMcp } from "../federation/mcp-roster.ts";
 import { serverSecretNames } from "./servers.ts";
 import { exposed, isReadOnly, MANY_TOOLS, mcpToolName } from "../tools/mcp.ts";
 
@@ -45,10 +46,14 @@ export function mcpServerView(core: Core, c: McpServerConfig) {
 	if (c.exposure === "direct" && exposedTools.length > MANY_TOOLS) warnings.push(`${exposedTools.length} tools are declared to every request of the bots that have it; consider exposure: deferred or tools.include.`);
 	// While the server waits for a key, its status already says which one.
 	if (st.state !== "needs_key") for (const s of secrets) if (!s.set) warnings.push(`The key ${s.name} is not set (Keys).`);
+	// Names in `share` that are not members of this network (yet): the owner is told, nothing is refused.
+	const unknownShare = Array.isArray(c.share) ? core.sharedMcp.unknownMembers().filter((u) => u.server === c.name).map((u) => u.member) : [];
+	for (const n of unknownShare) warnings.push(`Shared with ${n}, which is not a machine on this network (yet).`);
 	return {
 		name: c.name,
 		group: `mcp:${c.name}`,
 		url: c.url,
+		...(c.share ? { share: c.share, ...(unknownShare.length > 0 ? { unknownShare } : {}) } : {}),
 		description: c.description ?? "",
 		enabled: c.enabled,
 		exposure: c.exposure,
@@ -81,8 +86,59 @@ export function mcpServerView(core: Core, c: McpServerConfig) {
 	};
 }
 
+/**
+ * A server another machine shares with this one, as a list entry (docs/MCP-SHARED.md, decision 7). It is named as bots
+ * here know it (`<server>-<home>`), says where it runs (`home`) and is never given a URL, header, key or sign-in
+ * setting. `bots` are this machine's bots that have it: that is this machine's setting, toggled here. A home that
+ * does not answer reads as `offline`: its calls fail with nothing sent, as for a local server that went offline.
+ */
+export function sharedServerView(core: Core, e: RemoteMcp) {
+	const v = e.view;
+	const state = e.reachable ? v.state : "offline";
+	const tools = v.tools.map((t) => ({ name: t.name, readOnly: t.readOnly }));
+	return {
+		name: e.localName,
+		group: `mcp:${e.localName}`,
+		description: v.description,
+		home: { node: e.home, server: e.server },
+		reachable: e.reachable,
+		enabled: true,
+		exposure: v.deferred ? "deferred" : "direct",
+		timeoutS: v.timeoutS,
+		maxTimeoutS: v.maxTimeoutS,
+		maxResultKB: v.maxResultKB,
+		bots: core.bots.list().filter((b) => !b.remote && b.toolGroups.includes(`mcp:${e.localName}`)).map((b) => b.name),
+		warnings: [] as string[],
+		status: {
+			state,
+			since: null as number | null,
+			lastError: e.reachable ? null : `${e.home} is not answering; its last known tools stay listed, and calls are not sent`,
+			lastConnectedAt: null as number | null,
+			offlineSince: null as number | null,
+			nextAttemptAt: null as number | null,
+			fresh: e.reachable,
+			discoveredAt: null as number | null,
+			serverInfo: null,
+			protocolVersion: null,
+		},
+		toolCount: tools.length,
+		exposedCount: tools.length,
+		readOnlyCount: tools.filter((t) => t.readOnly).length,
+		toolList: tools,
+	};
+}
+
+/** A shared server by the name bots here know it by. */
+function sharedEntry(core: Core, name: string): RemoteMcp | undefined {
+	return core.mcpRoster.list().find((e) => e.localName === name);
+}
+
+/** This machine's servers, then the ones members share with it; `collisions` are shared ones left out for want of a free name. */
 export function mcpList(core: Core) {
-	return { servers: core.config.mcp.servers.map((c) => mcpServerView(core, c)) };
+	return {
+		servers: [...core.config.mcp.servers.map((c) => mcpServerView(core, c)), ...core.mcpRoster.list().map((e) => sharedServerView(core, e))],
+		collisions: core.mcpRoster.collisions(),
+	};
 }
 
 export class UnknownMcpServer extends Error {
@@ -90,8 +146,28 @@ export class UnknownMcpServer extends Error {
 	readonly status = 404;
 }
 
+/** A change, test or sign-in asked of a shared server on the machine that only uses it: it is made on the home. */
+export class SharedMcpHome extends Error {
+	override name = "SharedMcpHome";
+	readonly status = 409;
+	readonly home: string;
+	readonly server: string;
+	constructor(entry: RemoteMcp) {
+		super(`"${entry.localName}" runs on ${entry.home}; change it there.`);
+		this.home = entry.home;
+		this.server = entry.server;
+	}
+}
+
+/** Throws for a name that is a shared server here, which only its home can change. */
+export function refuseShared(core: Core, name: string): void {
+	const e = sharedEntry(core, name);
+	if (e) throw new SharedMcpHome(e);
+}
+
 function server(core: Core, name: string): McpServerConfig {
 	const c = core.config.mcp.servers.find((s) => s.name === name);
+	if (!c) refuseShared(core, name);
 	if (!c) throw new UnknownMcpServer(`no MCP server named "${name}"`);
 	return c;
 }
@@ -100,6 +176,7 @@ function server(core: Core, name: string): McpServerConfig {
 export function mcpCall<T>(fn: () => T): T {
 	const fail = (error: unknown): never => {
 		if (error instanceof UnknownMcpServer) throw new HttpError(404, error.message);
+		if (error instanceof SharedMcpHome) throw new HttpError(409, error.message);
 		if (error instanceof ConfigError) throw new HttpError(400, error.message);
 		throw error;
 	};
@@ -119,6 +196,8 @@ export function mcpEdit<T>(core: Core, name: string, fn: () => T): T {
 
 /** One server with its tools as the server described them (untrusted text, shown as such) and its change log. */
 export function mcpDetail(core: Core, name: string) {
+	const shared = sharedEntry(core, name);
+	if (shared && !core.config.mcp.servers.some((s) => s.name === name)) return sharedDetail(core, shared);
 	const c = server(core, name);
 	const snap = core.mcp.snapshot(name);
 	const names = new Set<string>();
@@ -142,6 +221,21 @@ export function mcpDetail(core: Core, name: string) {
 			};
 		}),
 		changes: core.mcp.changes(name).map((x) => ({ ...x, at: x.at / 1000 })),
+	};
+}
+
+/** A shared server with its tools as the home published them (their text was cleaned and capped on arrival). */
+function sharedDetail(core: Core, e: RemoteMcp) {
+	const names = new Set<string>();
+	return {
+		...sharedServerView(core, e),
+		instructions: "",
+		toolList: e.view.tools.map((t) => {
+			const modelName = mcpToolName(e.localName, t.name, (n) => names.has(n));
+			names.add(modelName);
+			return { name: t.name, modelName, title: t.title ?? "", description: t.description, exposed: true, readOnly: t.readOnly, inputSchema: t.inputSchema };
+		}),
+		changes: [] as { at: number }[],
 	};
 }
 
