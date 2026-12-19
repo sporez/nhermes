@@ -783,11 +783,14 @@ machine the choices are for, `machines` this gateway and its network members (`[
 pick from, and `defaults` what a new bot there gets for the settings it leaves out (`{model, thinking,
 approvals, tools, recentChats}`).
 
-An MCP server: `{name, group, url, description, enabled, exposure, timeoutS, maxTimeoutS, healthCheckS, tools:
+An MCP server: `{name, group, url, description, enabled, exposure, timeoutS, maxTimeoutS, healthCheckS, maxResultKB, tools:
 {include, exclude, readOnly}, trustReadOnlyHint, headers: [{name, value}], secrets: [{name, set}], botIds,
 warnings, status: {state, since, lastError, lastConnectedAt, offlineSince, nextAttemptAt, …}, toolCount,
 exposedCount, readOnlyCount, enabledForBot?}`. A header value is a `{{secret:NAME}}` reference, a harmless
-literal, or `null` when its name looks like a credential; no key is ever returned.
+literal, or `null` when its name looks like a credential; no key is ever returned. `maxResultKB` (whole number,
+4 to 256, default 64) is the most text of one result the bots get from the server, in KB of 1,024 bytes; a longer
+result reaches them cut to whole entries, with a note saying so. A member on an older version leaves it out of its
+servers and refuses it in an edit (`invalid_params`), so send it only when the owner changed it.
 
 ## Gateway settings
 

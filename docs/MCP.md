@@ -298,6 +298,7 @@ another, and a call waits only on its own server.
   `instructions` from `initialize` are not put in the prompt (untrusted text). The panel shows them.
 - **Limits.**
   - Tool descriptions are cut at 2,000 characters.
+  - A result's text is held to the server's `maxResultKB` (see "Results" below).
   - A server with more than 100 exposed direct tools gets a warning in the panel suggesting
     `deferred` or `tools.include`.
 - **Schemas.** MCP `inputSchema` goes to Durable as the tool's parameters, made an `object` with
@@ -314,9 +315,25 @@ another, and a call waits only on its own server.
   - then `McpConnection.call()`, which applies the state table above;
   - then `client.callTool(name, args, { signal, timeoutMs, onProgress })`;
   - progress messages stream through `api.output()`.
-- **Results:** `toLlmContent()` (text, images; resources and links as short text), capped at 20 KB
-  of text (middle cut, as Pi does). A result that kept structured data then ends with one line giving its handle
-  for the `show` tool (`docs/API.md` "Cards"), after the cut. `structuredContent` without content blocks becomes JSON.
+- **Results:** `toLlmContent()` (text, images; resources and links as short text), with known secrets
+  redacted, then held to the server's `maxResultKB` of text (default 64, from 4 to 256; KB of 1,024 bytes).
+  A longer result is cut by its structure, with no model call (`src/mcp/result-limit.ts`):
+  - JSON keeps whole entries of its largest lists and every other key (totals, cursors). It shortens long text
+    values only when one entry alone is too big, and never a URL. It is re-serialized with the server's
+    indentation.
+  - Text keeps whole sections (Markdown headings or rules), list items, paragraphs or lines, from the coarsest
+    level that splits it, and marks each gap with how much was left out. Several text blocks are kept or left
+    out whole.
+  - Both keep the start (servers rank their results), a short closing paragraph of text, and parts that mention
+    the words of the call's own arguments, then whatever else fits, in the original order.
+  - A cut result opens with a note that it was cut, its size, the limit and what was kept, and ends with the
+    links that were in the parts left out. Cuts fall between characters. Notes included, the text stays
+    within the limit.
+
+  Durable bounds tool output itself (50 KB and 2,000 lines by default), so MCP tools declare
+  `outputLimits` above 256 KB and with no line count, leaving the cut to the gateway. A result that kept
+  structured data then ends with one line giving its handle for the `show` tool (`docs/API.md` "Cards"), after
+  the cut. The structured data itself is never cut. `structuredContent` without content blocks becomes JSON.
 - **Every failure returns an `isError` result** with a plain sentence for the model, and
   `details: { server, tool, outcome, sent, ms, httpStatus?, rpcCode? }` for the panel and logs. No
   failure is ever reported as success.
@@ -431,6 +448,7 @@ mcp:
       timeoutS: 60
       maxTimeoutS: 300
       healthCheckS: 60              # 0 turns the idle check (and tool-list polling) off
+      maxResultKB: 64               # 4 to 256: model-facing text of one result; longer is cut by structure
       tools:
         include: ["*"]              # patterns; default all
         exclude: []

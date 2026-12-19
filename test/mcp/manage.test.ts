@@ -79,8 +79,11 @@ test("panel: add, look at, edit, test and remove an MCP server; key values never
 		assert.deepEqual(tools, { list_events: ["mcp__cal__list_events", "owner"], add_event: ["mcp__cal__add_event", false], secret_dump: [null, false] });
 		assert.equal(detail.json.changes.length, 1);
 
-		const edited = await s.panel("PATCH", "/mcp/cal", { trustReadOnlyHint: true, tools: { readOnly: [] } });
+		assert.equal(v.maxResultKB, 64, "the panel shows the result limit, 64 KB by default");
+		const edited = await s.panel("PATCH", "/mcp/cal", { trustReadOnlyHint: true, maxResultKB: 200, tools: { readOnly: [] } });
 		assert.equal(edited.status, 200, edited.text);
+		assert.equal((await s.panel("GET", "/mcp/cal")).json.maxResultKB, 200);
+		assert.equal((await s.panel("PATCH", "/mcp/cal", { maxResultKB: 1000 })).status, 400);
 		const hinted = await s.panel("GET", "/mcp/cal");
 		assert.deepEqual(hinted.json.toolList.find((t: { name: string }) => t.name === "list_events").readOnly, "hint");
 

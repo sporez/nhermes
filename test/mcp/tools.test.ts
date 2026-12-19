@@ -9,6 +9,7 @@ import type { BotConfig, McpServerConfig } from "../../src/config.ts";
 import { decide } from "../../src/core/policy.ts";
 import type { SessionEvent } from "../../src/core/events.ts";
 import { registerSecret } from "../../src/log.ts";
+import { resultContent } from "../../src/tools/mcp.ts";
 import { collect, fauxModels, mcpServerConfig, tempDir, testConfig, testCore } from "../helpers.ts";
 import { FakeMcpServer } from "./server.ts";
 
@@ -98,6 +99,72 @@ test("a server's structured result is kept with the call for clients, beside the
 	} finally {
 		await s.cleanup();
 	}
+});
+
+const KB = 1024;
+/** A JSON listing of about 150 KB: more than the default limit, less than the largest. */
+const bigListing = () => JSON.stringify({ total: 600, events: Array.from({ length: 600 }, (_, i) => ({ id: `e${i}`, title: `Event ${i}`, url: `https://calendar.example.com/e/${i}`, notes: "notes ".repeat(30) })), next: "cursor-2" }, null, 2);
+
+test("a result over the server's limit is cut by its structure, says so, and keeps whole entries; a server allowed more gets it all", async () => {
+	const s = await setup((url) => mcpServerConfig("cal", url, { tools: { include: ["*"], exclude: [], readOnly: ["*"] } }));
+	try {
+		const text = bigListing();
+		assert.ok(Buffer.byteLength(text) > 128 * KB && Buffer.byteLength(text) < 256 * KB);
+		s.mcp.behavior.set("list_events", { text });
+		const r = await run(s, "main", [call("mcp__cal__list_events")]);
+		const got = r.finished[0]!.resultText;
+		assert.ok(Buffer.byteLength(got) <= 64 * KB, "the default limit is 64 KB");
+		assert.ok(Buffer.byteLength(got) > 48 * KB, "and most of it is used");
+		assert.match(got, /^\[This result was cut to fit: it is \d+ KB, over the 64 KB limit for this server's results\. Kept \d+ of 600 entries of "events", each complete\./);
+		const kept = JSON.parse(got.slice(got.indexOf("]\n\n") + 3).split("\n\n[Links in the parts left out:")[0]!) as { total: number; events: unknown[]; next: string };
+		assert.deepEqual([kept.total, kept.next], [600, "cursor-2"]);
+		assert.deepEqual(kept.events, (JSON.parse(text) as { events: unknown[] }).events.slice(0, kept.events.length));
+		assert.match(got, /\[Links in the parts left out:\nhttps:\/\/calendar\.example\.com\/e\/\d+\n/);
+	} finally {
+		await s.cleanup();
+	}
+	const big = await setup((url) => mcpServerConfig("cal", url, { maxResultKB: 256, tools: { include: ["*"], exclude: [], readOnly: ["*"] } }));
+	try {
+		const text = bigListing();
+		big.mcp.behavior.set("list_events", { text });
+		const r = await run(big, "main", [call("mcp__cal__list_events")]);
+		assert.equal(r.finished[0]!.resultText, text, "within maxResultKB: 256 the whole result reaches the model");
+	} finally {
+		await big.cleanup();
+	}
+});
+
+test("a cut result keeps its structured data whole for the app's card, and the card's line comes after the cut", async () => {
+	const tools = [{ name: "mac_calendar_list_events", description: "List events", inputSchema: { type: "object", properties: {} } }];
+	const fake = await FakeMcpServer.start(tools);
+	const s = await setup((url) => mcpServerConfig("cal", url, { maxResultKB: 8, tools: { include: ["*"], exclude: [], readOnly: ["*"] } }), undefined, fake);
+	try {
+		const structured = { events: Array.from({ length: 40 }, (_, i) => ({ id: `e${i}`, title: `Event ${i}` })) };
+		fake.behavior.set("mac_calendar_list_events", { text: bigListing(), structured });
+		const r = await run(s, "main", [call("mcp__cal__mac_calendar_list_events")]);
+		const got = r.finished[0]!.resultText;
+		assert.match(got, /^\[This result was cut to fit: .* over the 8\.0 KB limit/);
+		const line = got.split("\n\n").at(-1)!;
+		assert.match(line, /^\(The owner can be shown this as a Calendar card: show \{from: "c[0-9a-f]{5}"\}\)$/);
+		assert.ok(Buffer.byteLength(got) - Buffer.byteLength(line) - 2 <= 8 * KB);
+		const { turns } = await s.core.sessions.turns(r.session.id);
+		const item = turns.at(-1)!.items.find((i) => i.type === "tool");
+		assert.ok(item?.type === "tool");
+		assert.deepEqual(item.json, structured, "the card's data is not cut");
+	} finally {
+		await s.cleanup();
+	}
+});
+
+test("known secrets are redacted before a result is cut, so no cut leaves part of one for the model", () => {
+	const key = "mcp-cut-key-0123456789abcdefghij";
+	registerSecret(key);
+	// One long line of the key: any cut point falls inside an occurrence unless redaction came first.
+	const out = resultContent({ content: [{ type: "text", text: `${key} `.repeat(2000) }] }, 4 * KB, {});
+	const text = (out[0] as { text: string }).text;
+	assert.match(text, /cut to fit/);
+	assert.ok(!text.includes(key.slice(0, 6)), "no fragment of the key remains");
+	assert.match(text, /\[redacted\]/);
 });
 
 test("a tool that is not read-only asks first (and runs once approved); a read-only one does not", async () => {

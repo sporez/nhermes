@@ -354,6 +354,7 @@ mcp:
         # include: ["*"]  exclude: []               # which tools are exposed at all
       # exposure: deferred   # many tools: bots find them with tool_search instead of seeing them all
       # timeoutS: 60   maxTimeoutS: 300   healthCheckS: 60   enabled: true   trustReadOnlyHint: false
+      # maxResultKB: 64   # most text of one result bots get (4 to 256); longer is cut to whole entries, and they are told
 bots:
   - name: helper
     tools: [memory, web, mcp:calendar]
@@ -367,6 +368,11 @@ bots:
   The gateway retries with backoff (up to every 5 minutes) and logs only when a server goes away or comes
   back. A call that may have reached the tool (the connection dropped after sending, or no answer in time)
   is never repeated automatically; the bot is told it may or may not have run.
+- **Long results.** A bot gets at most 64 KB of text from one call; raise or lower it per server with
+  `maxResultKB` (4 to 256), or as "Longest result (KB)" in the panel's MCP tab or the app's server editor. A
+  longer result is cut to whole entries (JSON list items, sections, paragraphs), keeping the start, the parts
+  that match what the bot asked for and the links of what was left out. The bot is told it was cut and to ask
+  for less at a time. What the app shows as a card is never cut.
 - **Keys.** Put the token in Keys (`nhermes secret set CALENDAR_MCP_TOKEN`); setting it reconnects the
   server. A refused key shows as "needs a key" and is retried every 30 minutes or when the key changes.
 - **Protocol.** The client is Pi's and speaks MCP 2025-11-25 (with an `initialize` handshake). A server that

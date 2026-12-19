@@ -403,6 +403,15 @@ MCP servers as tool groups (`src/mcp/`, `docs/MCP.md`):
     disabled server, deferred tools found with `tool_search`, a key echoed by the server redacted, a
     restart mid-call (a write is interrupted, a read-only call runs again), and a hung call holding up only
     its own chat.
+  - Long results (2026-12-18): structure-aware cutting (`test/mcp/result-limit.test.ts`): JSON keeps whole
+    entries and its other keys, shortens long values but no URL, and keeps an entry matching the call's words;
+    text keeps whole sections with marked gaps and its closing line; left-out links listed once and compared
+    whole; UTF-8 cut only between characters (CJK, emoji, surrogate pairs); the limit holding for every shape
+    at 4, 64 and 256 KB. In chats (`test/mcp/tools.test.ts`): the 64 KB default and its note, a server
+    allowed 256 KB getting a 181 KB result whole (past Durable's own 50 KB bound), a cut result keeping its
+    card data whole with the handle line after the cut, and a key redacted before the cut so no fragment
+    remains. `maxResultKB` parsing, Settings edits, the panel route and the client API
+    (`test/mcp/config.test.ts`, `test/mcp/manage.test.ts`, `test/api/bots.test.ts`).
   - Management (`test/mcp/manage.test.ts`): the panel's and the admin API's add, view, edit, test and remove,
     404 for an unknown server, a credential header refused unless it references a key, a hand-written one
     hidden, key values never returned, and the doctor's lines.

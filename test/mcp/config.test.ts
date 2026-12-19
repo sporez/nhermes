@@ -34,7 +34,7 @@ test("config: an MCP server's defaults, and the mistakes it refuses", async () =
 		writeFileSync(path, `${BASE}mcp:\n  servers:\n    cal:\n      url: http://198.51.100.7:8080/mcp\n      headers:\n        Authorization: "Bearer {{secret:CAL_KEY}}"\n`);
 		const c = loadConfig(path);
 		assert.deepEqual(c.mcp.servers, [
-			{ name: "cal", url: "http://198.51.100.7:8080/mcp", description: undefined, enabled: true, headers: { Authorization: "Bearer {{secret:CAL_KEY}}" }, exposure: "direct", timeoutS: 60, maxTimeoutS: 300, healthCheckS: 60, tools: { include: ["*"], exclude: [], readOnly: [] }, trustReadOnlyHint: false },
+			{ name: "cal", url: "http://198.51.100.7:8080/mcp", description: undefined, enabled: true, headers: { Authorization: "Bearer {{secret:CAL_KEY}}" }, exposure: "direct", timeoutS: 60, maxTimeoutS: 300, healthCheckS: 60, maxResultKB: 64, tools: { include: ["*"], exclude: [], readOnly: [] }, trustReadOnlyHint: false },
 		]);
 		assert.ok(lines.some((l) => l.includes("plain http://")), "plain http to another machine warns");
 
@@ -49,6 +49,9 @@ test("config: an MCP server's defaults, and the mistakes it refuses", async () =
 		bad("    cal:\n      url: https://mcp.example.com/mcp\n      exposure: lazy\n", /direct or deferred/);
 		bad("    cal:\n      url: https://mcp.example.com/mcp\n      timeoutS: 0\n", /timeoutS must be a number/);
 		bad("    cal:\n      url: https://mcp.example.com/mcp\n      timeoutS: 120\n      maxTimeoutS: 60\n", /maxTimeoutS must be at least timeoutS/);
+		for (const kb of ["3", "257", "64.5", "lots"]) bad(`    cal:\n      url: https://mcp.example.com/mcp\n      maxResultKB: ${kb}\n`, /maxResultKB must be a (whole )?number from 4 to 256/);
+		writeFileSync(path, `${BASE}mcp:\n  servers:\n    cal:\n      url: https://mcp.example.com/mcp\n      maxResultKB: 256\n`);
+		assert.equal(loadConfig(path).mcp.servers[0]?.maxResultKB, 256);
 
 		// A bot listing a server that does not exist loads (with a warning): MCP never stops the gateway from starting.
 		lines.length = 0;
@@ -83,15 +86,19 @@ test("settings: add, edit and remove an MCP server; removing takes its group off
 			core.mcp.onStateChanged(check);
 		});
 
-		core.settings.editMcpServer("cal", { timeoutS: 30, tools: { exclude: ["secret_*"] }, description: null });
+		core.settings.editMcpServer("cal", { timeoutS: 30, maxResultKB: 128, tools: { exclude: ["secret_*"] }, description: null });
 		const s = core.config.mcp.servers[0]!;
 		assert.equal(s.timeoutS, 30);
+		assert.equal(s.maxResultKB, 128);
+		assert.throws(() => core.settings.editMcpServer("cal", { maxResultKB: 512 }), /maxResultKB must be a whole number from 4 to 256/);
+		assert.equal(core.config.mcp.servers[0]!.maxResultKB, 128, "a refused edit leaves the setting as it was");
 		assert.equal(s.description, undefined);
 		assert.deepEqual(s.tools, { include: ["*"], exclude: ["secret_*"], readOnly: ["list"] });
-		assert.equal(core.mcp.status()[0]?.state, "online", "a timeout change keeps the connection");
+		assert.equal(core.mcp.status()[0]?.state, "online", "a timeout or result limit change keeps the connection");
 		const yaml = readFileSync(path, "utf8");
 		assert.match(yaml, /# Household gateway/, "comments survive");
 		assert.doesNotMatch(yaml, /description:/);
+		assert.match(yaml, /maxResultKB: 128/);
 
 		core.settings.editMcpServer("cal", { enabled: false });
 		assert.equal(core.mcp.status()[0]?.state, "disabled");

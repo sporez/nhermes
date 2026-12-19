@@ -52,7 +52,7 @@ export function testConfig(dir: string, bots?: BotConfig[], extra: Partial<Confi
 
 /** An MCP server entry with the parsed defaults (timeouts in seconds may be fractions here). */
 export function mcpServerConfig(name: string, url: string, extra: Partial<McpServerConfig> = {}): McpServerConfig {
-	return { name, url, enabled: true, headers: {}, exposure: "direct", timeoutS: 60, maxTimeoutS: 300, healthCheckS: 0, tools: { include: ["*"], exclude: [], readOnly: [] }, trustReadOnlyHint: false, ...extra };
+	return { name, url, enabled: true, headers: {}, exposure: "direct", timeoutS: 60, maxTimeoutS: 300, healthCheckS: 0, maxResultKB: 64, tools: { include: ["*"], exclude: [], readOnly: [] }, trustReadOnlyHint: false, ...extra };
 }
 
 export function fauxModels(): { models: Models; faux: FauxProviderHandle } {

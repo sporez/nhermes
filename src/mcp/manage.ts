@@ -38,6 +38,7 @@ export function mcpServerView(core: Core, c: McpServerConfig) {
 		timeoutS: c.timeoutS,
 		maxTimeoutS: c.maxTimeoutS,
 		healthCheckS: c.healthCheckS,
+		maxResultKB: c.maxResultKB,
 		tools: c.tools,
 		trustReadOnlyHint: c.trustReadOnlyHint,
 		headers: Object.entries(c.headers).map(([n, v]) => headerView(n, v)),
@@ -126,7 +127,7 @@ export function mcpDetail(core: Core, name: string) {
 	};
 }
 
-const KEYS = new Set(["url", "description", "enabled", "headers", "exposure", "timeoutS", "maxTimeoutS", "healthCheckS", "tools", "trustReadOnlyHint"]);
+const KEYS = new Set(["url", "description", "enabled", "headers", "exposure", "timeoutS", "maxTimeoutS", "healthCheckS", "maxResultKB", "tools", "trustReadOnlyHint"]);
 const TOOL_KEYS = new Set(["include", "exclude", "readOnly"]);
 
 function list(v: unknown, where: string): string[] | null {

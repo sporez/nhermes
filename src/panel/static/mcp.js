@@ -53,6 +53,7 @@ function form(s, done, base = "") {
 	const timeout = h("input", { type: "number", value: s?.timeoutS ?? 60, min: 1 });
 	const maxTimeout = h("input", { type: "number", value: s?.maxTimeoutS ?? 300, min: 1 });
 	const health = h("input", { type: "number", value: s?.healthCheckS ?? 60, min: 0 });
+	const resultKB = h("input", { type: "number", value: s?.maxResultKB ?? 64, min: 4, max: 256, step: 1 });
 	const rows = h("div");
 	let headersChanged = false;
 	const addRow = (hn = "", hv = "", hidden = false) => {
@@ -79,6 +80,8 @@ function form(s, done, base = "") {
 			trustReadOnlyHint: hint.checked,
 			tools: { include: listOf(include.value), exclude: listOf(exclude.value), readOnly: listOf(readOnly.value) },
 		};
+		// A member on an older version has no such setting: send it only when it is known or changed.
+		if (s?.maxResultKB !== undefined || Number(resultKB.value) !== 64) body.maxResultKB = Number(resultKB.value);
 		if (!s || headersChanged) {
 			const headers = {};
 			for (const row of rows.children) {
@@ -111,7 +114,9 @@ function form(s, done, base = "") {
 		h("div", { class: "grid2" }, field("Expose tools", include, "Patterns; * for all."), field("Leave out", exclude)),
 		field("How bots see the tools", exposure),
 		h("div", { class: "grid2" }, field("Call timeout (s)", timeout, "Progress from the server extends it…"), field("Longest call (s)", maxTimeout, "…up to this.")),
-		field("Health check every (s)", health, "While connected and idle; 0 turns it off."),
+		h("div", { class: "grid2" },
+			field("Health check every (s)", health, "While connected and idle; 0 turns it off."),
+			field("Longest result (KB)", resultKB, "4 to 256. A longer result is cut to whole entries, and the bot is told it was cut.")),
 		err,
 		h("div", { class: "row" }, h("button", { class: "primary", on: { click: save } }, s ? "Save" : "Add server"), h("button", { on: { click: cancel } }, "Cancel")));
 }

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { logger, registerSecret } from "./log.ts";
+import { DEFAULT_RESULT_KB, MAX_RESULT_KB, MIN_RESULT_KB } from "./mcp/result-limit.ts";
 
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 export const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
@@ -75,6 +76,8 @@ export type McpServerConfig = {
 	maxTimeoutS: number;
 	/** Idle health check interval while connected; 0 turns it off. */
 	healthCheckS: number;
+	/** Most model-facing text of one result, in KB of 1,024 bytes; a longer result is cut by its structure (src/mcp/result-limit.ts). */
+	maxResultKB: number;
 	/** Tool name patterns (`*` = any characters). */
 	tools: { include: string[]; exclude: string[]; readOnly: string[] };
 	/** Also count the server's own readOnlyHint (the spec says hints are untrusted unless the server is). */
@@ -318,13 +321,15 @@ function seconds(v: unknown, where: string, fallback: number, min: number, max: 
 	return v;
 }
 
+function wholeNumber(v: unknown, where: string, fallback: number, min: number, max: number): number {
+	if (v === undefined || v === null) return fallback;
+	if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) throw new ConfigError(`${where} must be a whole number from ${min} to ${max}`);
+	return v;
+}
+
 function parseSpaces(raw: unknown): SpacesConfig {
 	const o = asRecord(raw, "spaces");
-	const count = (v: unknown, where: string, fallback: number, max: number): number => {
-		const n = seconds(v, where, fallback, 1, max);
-		if (!Number.isInteger(n)) throw new ConfigError(`${where} must be a whole number from 1 to ${max}`);
-		return n;
-	};
+	const count = (v: unknown, where: string, fallback: number, max: number): number => wholeNumber(v, where, fallback, 1, max);
 	return {
 		cua: str(o.cua, "spaces.cua") ?? "cua",
 		image: str(o.image, "spaces.image") ?? "linux",
@@ -371,6 +376,7 @@ function parseMcpServer(name: string, raw: unknown): McpServerConfig {
 		timeoutS,
 		maxTimeoutS,
 		healthCheckS: seconds(r.healthCheckS, `${where}.healthCheckS`, 60, 0, 86_400),
+		maxResultKB: wholeNumber(r.maxResultKB, `${where}.maxResultKB`, DEFAULT_RESULT_KB, MIN_RESULT_KB, MAX_RESULT_KB),
 		tools: {
 			include: strList(tools.include, `${where}.tools.include`) ?? ["*"],
 			exclude: strList(tools.exclude, `${where}.tools.exclude`) ?? [],

@@ -5,7 +5,8 @@
 // merely goes offline. A down server keeps its known tools declared, and a call to it fails within a few
 // seconds with an outcome that says whether anything was sent (src/mcp/outcome.ts). Tool descriptions and
 // results are the server's text: data, never instructions about policy. A result that kept structured data ends
-// with a line naming it for the `show` tool (core/cards.ts).
+// with a line naming it for the `show` tool (core/cards.ts). Result text over the server's `maxResultKB` is cut by
+// its structure (src/mcp/result-limit.ts), after known secrets are redacted so no cut leaves part of one behind.
 import { createHash } from "node:crypto";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import type { TSchema } from "typebox";
@@ -18,6 +19,7 @@ import { cardableResult, pictureLine } from "../core/cards.ts";
 import { matchesGlob } from "../core/policy.ts";
 import type { McpServers } from "../mcp/servers.ts";
 import { modelText } from "../mcp/outcome.ts";
+import { fitResult, MAX_RESULT_KB } from "../mcp/result-limit.ts";
 import { logger, redact } from "../log.ts";
 import type { ToolGroups } from "./index.ts";
 
@@ -26,8 +28,11 @@ const log = logger("mcp");
 /** Provider tool names: at most 64 characters of [A-Za-z0-9_-]. */
 const MAX_NAME = 64;
 const MAX_DESCRIPTION = 2000;
-/** Model-facing text of one result beyond this is cut in the middle (Pi's coding agent uses the same). */
-const MAX_TEXT_BYTES = 20 * 1024;
+/**
+ * Durable's own bound on these tools' output (its default is 50 KB and 2,000 lines, kept from the start): above any
+ * server's limit plus the card line, and no line count, so the structure-aware cut is the one that applies.
+ */
+const OUTPUT_BYTES = MAX_RESULT_KB * 1024 + 4096;
 /** More direct tools than this from one server is worth a warning in the panel. */
 export const MANY_TOOLS = 100;
 
@@ -56,22 +61,18 @@ export function isReadOnly(config: McpServerConfig, tool: McpTool): boolean {
 	return matchesPattern(tool.name, config.tools.readOnly) || (config.trustReadOnlyHint && tool.annotations?.readOnlyHint === true);
 }
 
-function clipMiddle(text: string, maxBytes: number): string {
-	if (Buffer.byteLength(text) <= maxBytes) return text;
-	const half = Math.floor(maxBytes / 2);
-	const head = Buffer.from(text).subarray(0, half).toString("utf8");
-	const tail = Buffer.from(text).subarray(-half).toString("utf8");
-	return `${head}\n\n[… ${Buffer.byteLength(text) - 2 * half} bytes cut from the middle …]\n\n${tail}`;
-}
-
-/** The result for the model: text (one block, capped; `extra` is added after the cap) and images. */
-function resultContent(result: CallToolResult, extra?: string): (TextContent | ImageContent)[] {
+/**
+ * The result for the model: text (one block, within `maxBytes`; `extra` is added after) and images. `args` are the
+ * call's arguments, whose words mark the relevant parts of a result that has to be cut.
+ */
+export function resultContent(result: CallToolResult, maxBytes: number, args: unknown, extra?: string): (TextContent | ImageContent)[] {
 	const content = toLlmContent(result) as (TextContent | ImageContent)[];
-	const text = content.filter((b): b is TextContent => b.type === "text").map((b) => b.text).join("\n");
+	const texts = content.filter((b): b is TextContent => b.type === "text").map((b) => redact(b.text));
 	const images = content.filter((b): b is ImageContent => b.type === "image");
 	const out: (TextContent | ImageContent)[] = [];
+	const text = texts.join("\n");
 	if (text || images.length === 0 || extra) {
-		const body = text ? clipMiddle(text, MAX_TEXT_BYTES) : "(the tool returned nothing)";
+		const body = text ? fitResult(texts, maxBytes, args) : "(the tool returned nothing)";
 		out.push({ type: "text", text: extra ? `${body}\n\n${extra}` : body });
 	}
 	return [...out, ...images];
@@ -158,6 +159,7 @@ export class McpTools {
 			description: `${description}${description.endsWith(".") ? "" : "."} (MCP server "${c.name}"${readOnly ? ", read-only" : ""})`,
 			parameters,
 			replay: readOnly ? "safe" : "unsafe",
+			outputLimits: { maxBytes: OUTPUT_BYTES, maxLines: OUTPUT_BYTES },
 			...(c.exposure === "deferred" ? { deferred: true as const } : {}),
 			execute: async (args, api, ctx) => {
 				const current = configs().find((x) => x.name === c.name) ?? c;
@@ -167,7 +169,7 @@ export class McpTools {
 					const isError = r.result.isError === true;
 					const { structured, line } = cardableResult(api.callId, name, r.result.structuredContent, isError);
 					const pictured = !isError && !line && (r.result.content ?? []).some((b) => b.type === "image");
-					return { output: resultContent(r.result, pictured ? pictureLine(api.callId) : line), isError, details: { server: c.name, tool: t.name, outcome: isError ? "tool_error" : "ok", sent: "yes", ms: r.ms, ...(structured !== undefined ? { structured } : {}) } };
+					return { output: resultContent(r.result, current.maxResultKB * 1024, args, pictured ? pictureLine(api.callId) : line), isError, details: { server: c.name, tool: t.name, outcome: isError ? "tool_error" : "ok", sent: "yes", ms: r.ms, ...(structured !== undefined ? { structured } : {}) } };
 				}
 				const o = r.outcome;
 				const text = modelText({ kind: o.kind, message: redact(o.message) }, { server: c.name, tool: t.name, readOnly, timeoutS: current.timeoutS, since: r.since });

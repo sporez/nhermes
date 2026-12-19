@@ -139,8 +139,11 @@ test("mcp: servers of this gateway are listed, created, edited, tested, switched
 
 		const got = await call<{ server: Server }>("GET /mcp/servers/cal");
 		assert.deepEqual(got.server.toolList!.map((t) => t.name), ["list_events", "add_event"]);
-		const edited = await call<{ server: Server & { description: string } }>("PATCH /mcp/servers/cal", { description: "Work calendar", tools: { exclude: ["add_*"] } });
+		assert.equal((got.server as Server & { maxResultKB: number }).maxResultKB, 64);
+		const edited = await call<{ server: Server & { description: string; maxResultKB: number } }>("PATCH /mcp/servers/cal", { description: "Work calendar", maxResultKB: 128, tools: { exclude: ["add_*"] } });
 		assert.equal(edited.server.description, "Work calendar");
+		assert.equal(edited.server.maxResultKB, 128);
+		await fails(g.api("PATCH /mcp/servers/cal", { maxResultKB: 300 }), "invalid_params", /from 4 to 256/);
 		await fails(g.api("PATCH /mcp/servers/nope", { enabled: false }), "not_found");
 
 		const tested = await call<{ ok: boolean; toolCount: number }>("POST /mcp/servers/cal/test");
