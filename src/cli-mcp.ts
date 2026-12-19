@@ -9,7 +9,12 @@ export type AdminCall = (method: string, path: string, body?: unknown) => Promis
 
 export type McpView = {
 	name: string;
-	url: string;
+	/** Absent on a server another machine shares with this one. */
+	url?: string;
+	/** Who this machine shares it with (a server of its own). */
+	share?: "all" | string[];
+	/** Where a shared server runs. */
+	home?: { node: string; server: string };
 	description: string;
 	enabled: boolean;
 	exposure: string;
@@ -90,7 +95,9 @@ export function mcpLine(s: McpView): string {
 	const when = st.state === "offline" && st.nextAttemptAt ? `, next try ${new Date(st.nextAttemptAt * 1000).toLocaleTimeString()}` : "";
 	const tools = s.toolCount === 0 && st.state !== "online" ? "no tools known yet" : `${s.exposedCount} tool${s.exposedCount === 1 ? "" : "s"}${s.readOnlyCount ? ` (${s.readOnlyCount} read-only)` : ""}${st.fresh || s.toolCount === 0 ? "" : ", known from an earlier connection"}`;
 	const oauth = s.auth ? `  · OAuth: ${s.auth.signedIn ? "signed in" : "not signed in"}` : "";
-	return `${s.name}  ${state}${when}  ${tools}  ${s.url}${oauth}${s.bots.length ? `  · bots: ${s.bots.join(", ")}` : "  · no bot has it yet"}`;
+	const where = s.home ? `from ${s.home.node}` : s.url;
+	const shared = s.share ? `  · shared with ${s.share === "all" ? "all machines" : s.share.join(", ")}` : "";
+	return `${s.name}  ${state}${when}  ${tools}  ${where}${shared}${oauth}${s.bots.length ? `  · bots: ${s.bots.join(", ")}` : "  · no bot has it yet"}`;
 }
 
 type SignInView = {
@@ -172,13 +179,34 @@ export async function mcpSignIn(call: AdminCall, name: string, io: SignInIo = {}
 	}
 }
 
+/**
+ * What `share` becomes: `share <name> all` shares with every machine; `share <name> a b` adds those machines to the
+ * ones already named; `unshare <name> a` takes them off, and `unshare <name>` stops sharing (null).
+ */
+export function shareAfter(sub: "share" | "unshare", current: McpView["share"], members: string[]): "all" | string[] | null {
+	const names = [...new Set(members)];
+	if (sub === "share") {
+		if (names.length === 0) throw new ConfigError("usage: nhermes mcp share <name> <machine…|all>");
+		if (names.includes("all")) {
+			if (names.length > 1) throw new ConfigError('write "all" alone, not in a list of machines');
+			return "all";
+		}
+		return [...new Set([...(Array.isArray(current) ? current : []), ...names])];
+	}
+	if (names.length === 0) return null;
+	if (current === "all") throw new ConfigError("It is shared with all machines: use nhermes mcp unshare <name> to stop sharing, or share it with the machines you want instead.");
+	const left = (current ?? []).filter((n) => !names.includes(n));
+	return left.length ? left : null;
+}
+
 export async function mcpCommand(call: AdminCall, rest: string[], values: McpOptions, io?: SignInIo): Promise<void> {
 	const out = (t: string) => void process.stdout.write(t);
-	const [sub, name] = rest;
+	const [sub, name, ...members] = rest;
 	if (!sub || sub === "list") {
-		const r = (await call("GET", "/admin/mcp")) as { servers: McpView[] };
+		const r = (await call("GET", "/admin/mcp")) as { servers: McpView[]; collisions?: { home: string; server: string; localName: string }[] };
 		if (r.servers.length === 0) return out("No MCP servers. Add one with: nhermes mcp add <name> --url <url>\n");
 		for (const s of r.servers) out(`${mcpLine(s)}\n`);
+		for (const c of r.collisions ?? []) out(`! ${c.home}'s ${c.server} is not used here: ${c.localName} is already taken or is not a valid name\n`);
 		return;
 	}
 	if (!name) throw new ConfigError(`usage: nhermes mcp ${sub} <name>`);
@@ -210,6 +238,13 @@ export async function mcpCommand(call: AdminCall, rest: string[], values: McpOpt
 			await call("PATCH", path, mcpFields(values, current));
 			return out(`Saved ${name}.\n`);
 		}
+		case "share":
+		case "unshare": {
+			const share = shareAfter(sub, ((await call("GET", path)) as McpView).share, members);
+			await call("PATCH", path, { share });
+			const d = (await call("GET", path)) as McpView;
+			return out(d.share ? `${name} is shared with ${d.share === "all" ? "all machines" : d.share.join(", ")}.\n${(d.warnings ?? []).filter((w) => w.startsWith("Shared with")).map((w) => `! ${w}\n`).join("")}` : `${name} is no longer shared.\n`);
+		}
 		case "enable":
 		case "disable":
 			await call("PATCH", path, { enabled: sub === "enable" });
@@ -229,6 +264,6 @@ export async function mcpCommand(call: AdminCall, rest: string[], values: McpOpt
 			await call("DELETE", `${path}/sign-in`);
 			return out(`Signed out of ${name}. Its tokens are gone from this machine.\n`);
 		default:
-			throw new ConfigError("usage: nhermes mcp [list] | show | add | edit | test | refresh | enable | disable | rm | sign-in | sign-out <name>");
+			throw new ConfigError("usage: nhermes mcp [list] | show | add | edit | test | refresh | enable | disable | rm | sign-in | sign-out | share | unshare <name>");
 	}
 }

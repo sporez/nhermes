@@ -58,6 +58,8 @@ Commands:
   mcp sign-in <name>          Sign in to a server that uses OAuth: shows a link, waits for the browser (or for
                               the address of the page it ended on, pasted here); Ctrl-C cancels
   mcp sign-out <name>         Remove this machine's sign-in to the server
+  mcp share <name> <machine…|all>   Let other machines use the server (they turn it on for their bots); adds to the machines already named
+  mcp unshare <name> [machine…]     Stop sharing with those machines, or with all when none are named
   mcp test|refresh|enable|disable|rm <name>
                               Check it now, list its tools again, turn it on or off, remove it
 
