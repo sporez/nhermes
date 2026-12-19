@@ -7,8 +7,8 @@ section proposed it.
 
 - [x] S0. Sharing on the home machine: `share` on a server, and what a member is told about the servers shared with it (600cff2)
 - [x] S1. The shared list on each member: fetched with the roster, kept while the home machine is away, nudged on change (b04b4b9)
-- [ ] S2. Calls over the member link: `/federation/mcp/call`, outcomes, cancellation, timeouts, logs on both sides
-- [ ] S3. Shared servers' tools on a member: tool groups, names, the prompt, approvals, read-only
+- [x] S2. Calls over the member link: `/federation/mcp/call`, outcomes, cancellation, timeouts, logs on both sides (8a1cdcb)
+- [x] S3. Shared servers' tools on a member: tool groups, names, the prompt, approvals, read-only (3110607)
 - [ ] S4. Client API, panel and CLI: share with machines, shared servers in a member's list, bots on or off
 - [ ] S5. The nHermes app (Mac, iPhone, iPad)
 - [ ] S6. Live: a server shared from one deployed machine to the others
