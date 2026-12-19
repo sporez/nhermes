@@ -149,6 +149,8 @@ export class McpConnection {
 	/** The last challenge a server sent with a 401, for the sign-in that follows (resource metadata address, scope). */
 	private lastChallenge: OAuthChallenge | undefined;
 	private provider: McpAuthProvider | undefined;
+	/** The server is in `needs_sign_in` because it (or a renewal) refused the token, not because nobody signed in yet. */
+	private refusedToken = false;
 	/** The last trouble state logged, so a server that stays away is logged once, not at every attempt. */
 	private reported: McpState | undefined;
 	/** Whether the tools came from the current connection (not an earlier one). */
@@ -176,6 +178,11 @@ export class McpConnection {
 	/** What the server last asked for when it refused the token (O2's sign-in starts from it). */
 	challenge(): OAuthChallenge | undefined {
 		return this.lastChallenge;
+	}
+
+	/** Whether `needs_sign_in` came from a refused token or renewal (a sign-in that was lost), not from never signing in. */
+	get signInLost(): boolean {
+		return this.stateValue === "needs_sign_in" && this.refusedToken;
 	}
 
 	status(): ConnectionStatus {
@@ -336,8 +343,10 @@ export class McpConnection {
 	/** Moves the server to the state a refusal calls for (a key, or a sign-in); false when `c` is not one. */
 	private refused(c: Classified): boolean {
 		if (c.kind === "auth") this.fail("needs_key", c.message);
-		else if (c.kind === "needs_sign_in") this.fail("needs_sign_in", c.message);
-		else return false;
+		else if (c.kind === "needs_sign_in") {
+			this.refusedToken = true;
+			this.fail("needs_sign_in", c.message);
+		} else return false;
 		return true;
 	}
 
@@ -387,7 +396,10 @@ export class McpConnection {
 		const refused = await this.d.refuse?.(this.cfg.url);
 		if (refused) return this.fail("failed", refused);
 		const { auth } = this.cfg;
-		if (auth && !this.d.oauth.store.hasTokens(this.name, this.cfg.url)) return this.fail("needs_sign_in", NEEDS_SIGN_IN);
+		if (auth && !this.d.oauth.store.hasTokens(this.name, this.cfg.url)) {
+			this.refusedToken = false;
+			return this.fail("needs_sign_in", NEEDS_SIGN_IN);
+		}
 		const fetchImpl = this.d.fetch ?? globalThis.fetch;
 		const client = new McpClient({ name: "nhermes", version: this.d.version, requestTimeoutMs: this.t.connectBudgetMs });
 		const transport = new StreamableHttpTransport({

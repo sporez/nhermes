@@ -62,7 +62,8 @@ export function federationRoutes(core: Core): Router {
 		const bot = botName && core.bots.get(botName) ? botName : undefined;
 		// A provider of that member's that needs signing in: the machine is the caller itself, whatever it says.
 		const provider = str(obj(b.signIn).provider, 100);
-		const signIn = provider ? { provider, node: from.name } : undefined;
+		const mcpServer = str(obj(b.signIn).mcpServer, 100);
+		const signIn = provider ? { provider, node: from.name } : mcpServer ? { mcpServer, node: from.name } : undefined;
 		await core.localNotifier.send({ title, message, priority, url: str(b.url, 512), urlTitle: str(b.urlTitle, 100), bot, signIn });
 		log.info("notification forwarded", { from: from.name, title: title.slice(0, 80) });
 		return { ok: true };

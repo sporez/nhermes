@@ -38,6 +38,7 @@ import { MemoryStore } from "./memory/memory.ts";
 import type { Tuning } from "./mcp/connection.ts";
 import { McpAuthStore } from "./mcp/auth-store.ts";
 import { McpServers } from "./mcp/servers.ts";
+import { McpSignIns } from "./mcp/sign-in.ts";
 import { pickableModels } from "./models/pickable.ts";
 import { VERSION } from "./version.ts";
 import { McpTools } from "./tools/mcp.ts";
@@ -119,6 +120,8 @@ export type Core = {
 	piUpdates: PiUpdates;
 	/** MCP servers: connections, availability, tool snapshots. */
 	mcp: McpServers;
+	/** Signing in to the MCP servers that use OAuth, and out again. */
+	mcpSignIns: McpSignIns;
 	/** Their tools as Durable tools, by tool group `mcp:<server>`. */
 	mcpTools: McpTools;
 	agentFor(bot: Bot, scope?: ChatScope): AgentChange;
@@ -281,6 +284,18 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		auth: new McpAuthStore(join(config.dataDir, "mcp-auth.json")),
 	});
 	secrets.onChange((name) => mcp.keyChanged(name));
+	const mcpSignIns = new McpSignIns({
+		servers: mcp,
+		configs: () => config.mcp.servers,
+		db,
+		fetch: options.mcpFetch,
+		onNeedsSignIn: (server) => {
+			const node = members.self().name;
+			void tellOwner?.({ title: `${server} needs signing in again`, message: `${server} on ${node} needs signing in again. Sign in from the app, or the panel's MCP tab.`, signIn: { mcpServer: server, node } }).catch(() => {});
+		},
+		onChange: (name) => hub.publishGlobal({ type: "mcp.changed", name }),
+	});
+	mcp.onStateChanged((name) => hub.publishGlobal({ type: "mcp.changed", name }));
 	mcpTools = new McpTools({ servers: mcp, toolGroups, configs: () => config.mcp.servers });
 	mcp.onToolsChanged(() => mcpTools?.republish());
 	const late: LateServices = { sessions: () => sessions!, bots: () => bots, attachments: () => attachments, agentFor, config, db, hub, spaces: () => spaces, ownPorts };
@@ -527,12 +542,14 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		updates,
 		piUpdates,
 		mcp,
+		mcpSignIns,
 		mcpTools,
 		agentFor,
 		close: async () => {
 			sessions!.stopSweep();
 			members.stop();
 			logins.close();
+			mcpSignIns.close();
 			updates.stop();
 			piUpdates.stop();
 			catalogs.stop();

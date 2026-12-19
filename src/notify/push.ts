@@ -26,6 +26,8 @@ export type PushMessage = {
 	approvalId?: string;
 	/** A provider that needs signing in again, and the machine it needs it on (tapping it opens that sign-in). */
 	provider?: string;
+	/** An MCP server that needs signing in again (instead of `provider`). */
+	mcpServer?: string;
 	node?: string;
 	/** The longer text, for a client that shows more than the banner. */
 	text?: string;
@@ -107,7 +109,8 @@ export class Push implements OptionalNotifier {
 			text: n.message.slice(0, 1200),
 			...(n.sessionId ? { sessionId: n.sessionId } : {}),
 			...(botId ? { botId } : {}),
-			...(n.signIn ? { provider: n.signIn.provider, node: n.signIn.node, collapse: `signin-${n.signIn.node}-${n.signIn.provider}` } : {}),
+			...(n.signIn && "provider" in n.signIn ? { provider: n.signIn.provider, node: n.signIn.node, collapse: `signin-${n.signIn.node}-${n.signIn.provider}` } : {}),
+			...(n.signIn && "mcpServer" in n.signIn ? { mcpServer: n.signIn.mcpServer, node: n.signIn.node, collapse: `signin-${n.signIn.node}-mcp-${n.signIn.mcpServer}` } : {}),
 		});
 		if (count(reached) === 0) throw new Error("no device accepted the notification");
 	}

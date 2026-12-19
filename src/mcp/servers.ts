@@ -45,7 +45,7 @@ export type McpServersDeps = {
 };
 
 /** `{{secret:NAME}}` filled in from the environment (secrets.env); throws MissingKey when a key is not set. */
-function fillSecrets(value: string): string {
+export function fillSecrets(value: string): string {
 	return value.replace(/\{\{secret:([A-Za-z_][A-Za-z0-9_]*)\}\}/g, (_m, name: string) => {
 		const secret = process.env[name];
 		if (!secret) throw new MissingKey(`the key ${name} is not set on this gateway (Keys)`);

@@ -18,7 +18,7 @@ function headerView(name: string, value: string): { name: string; value: string 
 	return { name, value: shown ? redact(value) : null };
 }
 
-/** Whether the server is signed in and when its token runs out, plus the owner's settings: never a token or the client secret (a reference is shown, like a header's). */
+/** Whether the server is signed in, when its token runs out and whether a sign-in is open, plus the owner's settings: never a token or the client secret (a reference is shown, like a header's). */
 function authView(core: Core, c: McpServerConfig, a: NonNullable<McpServerConfig["auth"]>, lastError: string | undefined) {
 	const info = core.mcp.auth.info(c.name, c.url);
 	const { type, ...settings } = a;
@@ -28,6 +28,8 @@ function authView(core: Core, c: McpServerConfig, a: NonNullable<McpServerConfig
 		...(info.expiresAt !== undefined ? { expiresAt: info.expiresAt / 1000 } : {}),
 		...(info.scope ? { scope: info.scope } : {}),
 		...(core.mcp.statusOf(c).state === "needs_sign_in" && lastError ? { lastError: redact(lastError) } : {}),
+		/** The id of a sign-in in progress. */
+		...(core.mcpSignIns.openFor(c.name) ? { open: core.mcpSignIns.openFor(c.name) } : {}),
 		settings,
 	};
 }

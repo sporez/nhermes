@@ -88,6 +88,8 @@ export type GlobalEvent =
 	| { type: "bots.changed" }
 	/** A provider's sign-in on this machine changed (src/core/logins.ts). */
 	| { type: "logins.changed"; provider: string }
+	/** An MCP server's state or sign-in on this machine changed (src/mcp/sign-in.ts, connection state changes). */
+	| { type: "mcp.changed"; name: string }
 	/** A new Pi release was found, one was dismissed, or an update of Pi started or ended (src/core/pi-updates.ts). */
 	| { type: "pi.changed" }
 	/** A group chat was created, or filed events in its log (src/core/rooms.ts). */

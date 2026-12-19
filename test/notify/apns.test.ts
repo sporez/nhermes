@@ -190,6 +190,12 @@ test("a provider that needs signing in again is pushed with the provider and the
 	assert.equal(push.body.aps.alert.title, "faux needs signing in");
 	assert.equal(push.body.aps.alert.body, `faux on ${node} needs signing in again. Sign in from the app, or the panel's Logins tab.`);
 	assert.equal(push.headers["apns-collapse-id"], `signin-${node}-faux`);
+
+	// An MCP server that needs signing in again is pushed the same way, with the server instead of a provider.
+	await core.localNotifier.send({ title: "pay needs signing in again", message: "pay needs signing in again.", signIn: { mcpServer: "pay", node } });
+	const mcp = await apple.next((s) => s.body.nh.kind === "signin" && s.body.nh.mcpServer === "pay");
+	assert.deepEqual(mcp.body.nh, { kind: "signin", gateway: core.members.self().id, mcpServer: "pay", node });
+	assert.equal(mcp.headers["apns-collapse-id"], `signin-${node}-mcp-pay`);
 });
 
 test("Vory's old notification registrations are removed when the gateway starts", async () => {

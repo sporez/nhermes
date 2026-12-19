@@ -88,6 +88,7 @@ export class ApnsTransport implements PushTransport {
 				...(m.botId ? { botId: m.botId } : {}),
 				...(m.approvalId ? { approvalId: m.approvalId } : {}),
 				...(m.provider ? { provider: m.provider } : {}),
+				...(m.mcpServer ? { mcpServer: m.mcpServer } : {}),
 				...(m.node ? { node: m.node } : {}),
 			},
 		};

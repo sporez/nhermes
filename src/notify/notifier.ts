@@ -6,9 +6,10 @@ const log = logger("notify");
 
 /**
  * `sessionId` and `bot` let a transport that can open a chat open the one this is about. `signIn` names a
- * provider that needs signing in again and the machine (`node`) it needs it on, so a client can open that.
+ * provider (or MCP server, `mcpServer`) that needs signing in again and the machine (`node`) it needs it on, so a
+ * client can open that.
  */
-export type Notification = { title: string; message: string; priority?: -1 | 0 | 1; url?: string; urlTitle?: string; sessionId?: string; bot?: string; signIn?: { provider: string; node: string } };
+export type Notification = { title: string; message: string; priority?: -1 | 0 | 1; url?: string; urlTitle?: string; sessionId?: string; bot?: string; signIn?: { provider: string; node: string } | { mcpServer: string; node: string } };
 
 export interface Notifier {
 	readonly name: string;
