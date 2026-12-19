@@ -53,6 +53,10 @@ export class FakeMcpServer {
 	protocolVersion = "2025-11-25";
 	/** Declares `tools.listChanged` and announces `setTools` on the GET stream (true), or neither. */
 	listChanged = true;
+	/** Every request received, whatever it was for (so a test can prove that nothing was sent). */
+	requests = 0;
+	/** Answers a request before the server does (an OAuth server's own endpoints and bearer checks); true when it did. */
+	gate: ((req: IncomingMessage, res: ServerResponse, body: string) => boolean) | undefined;
 	/** Headers of the last request (to check what the client sent). */
 	lastHeaders: Record<string, string | string[] | undefined> = {};
 	private server: Server | undefined;
@@ -136,12 +140,14 @@ export class FakeMcpServer {
 
 	private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
 		this.lastHeaders = req.headers;
+		this.requests++;
 		const body = await new Promise<string>((resolve) => {
 			let data = "";
 			req.on("data", (c: Buffer) => (data += c.toString("utf8")));
 			req.on("end", () => resolve(data));
 			req.on("error", () => resolve(data));
 		});
+		if (this.gate?.(req, res, body)) return;
 		if (this.token && req.headers.authorization !== `Bearer ${this.token}`) {
 			res.writeHead(401, { "www-authenticate": 'Bearer realm="test"' });
 			res.end();
