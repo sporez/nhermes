@@ -5,6 +5,7 @@
 // session itself is the shared view in signin.js. Key values are never shown or typed here: headers reference keys from the Keys tab as
 // {{secret:NAME}}. Only this machine's servers refresh while the tab is open. Registers itself in core.js.
 import { ago, api, ask, badge, field, fill, h, pollWhile, registerTab, restartNote, run, select, toast, ui, when } from "./core.js";
+import { shareField, shareLine, sharedGroups } from "./mcp-shared.js";
 import { signInView } from "./signin.js";
 
 const show = registerTab("mcp", mcpScreen, "MCP");
@@ -91,6 +92,7 @@ function form(s, done, base = "") {
 		h("div", { class: "grid2" }, field("Scope", scope), field("Callback port", callbackPort, "The sign-in returns to 127.0.0.1 on this port.")));
 	oauthFields.hidden = !oauth.checked;
 	oauth.addEventListener("change", () => { oauthFields.hidden = !oauth.checked; });
+	const share = shareField(s, base);
 	const err = h("div", { class: "err" });
 
 	const save = () => run(async () => {
@@ -106,6 +108,8 @@ function form(s, done, base = "") {
 			trustReadOnlyHint: hint.checked,
 			tools: { include: listOf(include.value), exclude: listOf(exclude.value), readOnly: listOf(readOnly.value) },
 		};
+		const sharing = share.value();
+		if (sharing !== undefined && (s || sharing !== null)) body.share = sharing;
 		// A member on an older version has no such setting: send it only when it is known or changed.
 		if (s?.maxResultKB !== undefined || Number(resultKB.value) !== 64) body.maxResultKB = Number(resultKB.value);
 		if (oauth.checked) {
@@ -146,6 +150,7 @@ function form(s, done, base = "") {
 		h("div", { class: "field checks" }, h("label", {}, hint, "Also trust the server's own read-only hints (the spec treats them as untrusted)")),
 		h("div", { class: "grid2" }, field("Expose tools", include, "Patterns; * for all."), field("Leave out", exclude)),
 		field("How bots see the tools", exposure),
+		share.el,
 		h("div", { class: "grid2" }, field("Call timeout (s)", timeout, "Progress from the server extends it…"), field("Longest call (s)", maxTimeout, "…up to this.")),
 		h("div", { class: "grid2" },
 			field("Health check every (s)", health, "While connected and idle; 0 turns it off."),
@@ -209,6 +214,7 @@ function card(s, redo, base = "") {
 				h("div", { class: "row" }, h("strong", {}, s.name), h("span", { class: "muted small mono" }, s.group)),
 				s.description && h("div", { class: "small" }, s.description),
 				h("div", { class: "muted small mono trunc", title: s.url }, s.url),
+				shareLine(s),
 				stateLine(s),
 				authLine(s),
 				(s.status.lastError || s.auth?.lastError) && s.status.state !== "online" && h("div", { class: "muted small" }, s.status.lastError || s.auth.lastError),
@@ -233,16 +239,17 @@ function card(s, redo, base = "") {
 }
 
 /** One machine's servers and its "Add" form, into `box`. */
-function serverList(box, servers, redo, base, label) {
+function serverList(box, all, redo, base, label, collisions) {
+	const servers = all.filter((s) => !s.home);
 	const addKey = `${base}|`;
 	const add = h("details", { class: "card", open: ui.mcpEditing === addKey }, h("summary", {}, label), h("div", { class: "field" }), form(undefined, redo, base));
 	add.addEventListener("toggle", () => { ui.mcpEditing = add.open ? addKey : ui.mcpEditing === addKey ? null : ui.mcpEditing; });
-	fill(box, servers.length ? servers.map((s) => card(s, redo, base)) : h("div", { class: "notice" }, "No MCP servers yet."), add);
+	fill(box, servers.length ? servers.map((s) => card(s, redo, base)) : h("div", { class: "notice" }, "No MCP servers yet."), add, sharedGroups(all, collisions, redo, base));
 }
 
 async function drawLocal(box) {
 	const data = await api("GET", "/mcp");
-	serverList(box, data.servers, () => run(() => drawLocal(box)), "", "Add an MCP server");
+	serverList(box, data.servers, () => run(() => drawLocal(box)), "", "Add an MCP server", data.collisions);
 }
 
 /** Members' servers, from each member that allows edits from other machines. Loaded on open and after a change. */
@@ -256,7 +263,7 @@ async function drawMembers(box) {
 		parts.push(h("h3", {}, m.name), section);
 		try {
 			const r = await api("GET", `${base}/mcp`);
-			serverList(section, r.servers, () => run(() => drawMembers(box)), base, `Add an MCP server on ${m.name}`);
+			serverList(section, r.servers, () => run(() => drawMembers(box)), base, `Add an MCP server on ${m.name}`, r.collisions);
 		} catch (e) {
 			fill(section, h("div", { class: "muted small" }, e.message));
 		}

@@ -89,11 +89,13 @@ const MCP = `mcp:
     calendar:
       url: ${fakeMcp.url}
       description: Calendar and reminders on my laptop
+      share: [beta, ghost]
       tools:
         readOnly: ["list_*"]
     laptop:
       url: http://127.0.0.1:${await closedPort()}/mcp
       description: A server that is asleep
+      share: all
     notes:
       url: ${fakeOAuth.url}
       description: Notes behind an OAuth sign-in (fake)
