@@ -40,6 +40,7 @@ import type { Tuning } from "./mcp/connection.ts";
 import { McpAuthStore } from "./mcp/auth-store.ts";
 import { McpServers } from "./mcp/servers.ts";
 import { SharedMcp } from "./mcp/shared.ts";
+import { callShared } from "./mcp/remote.ts";
 import { McpSignIns } from "./mcp/sign-in.ts";
 import { pickableModels } from "./models/pickable.ts";
 import { VERSION } from "./version.ts";
@@ -313,7 +314,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		for (const name of names) hub.publishGlobal({ type: "mcp.changed", name });
 	});
 	sharedMcp = new SharedMcp({ servers: mcp, configs: () => config.mcp.servers, members });
-	mcpTools = new McpTools({ servers: mcp, toolGroups, configs: () => config.mcp.servers });
+	mcpTools = new McpTools({ servers: mcp, toolGroups, configs: () => config.mcp.servers, shared: { roster: mcpRoster, call: (entry, tool, args, opts) => callShared(members, entry, tool, args, opts) } });
+	mcpRoster.onChange(() => mcpTools?.republish());
 	mcp.onToolsChanged(() => mcpTools?.republish());
 	const late: LateServices = { sessions: () => sessions!, bots: () => bots, attachments: () => attachments, agentFor, config, db, hub, spaces: () => spaces, ownPorts };
 

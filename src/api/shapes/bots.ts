@@ -34,7 +34,7 @@ export function toolGroupsJson(core: Core) {
 	return [...core.toolGroups.entries()].map(([name, tools]) => ({
 		name,
 		label: GROUP_LABELS[name]?.label ?? (name.startsWith("mcp:") ? `MCP: ${name.slice(4)}` : name),
-		description: GROUP_LABELS[name]?.description ?? (name.startsWith("mcp:") ? (core.config.mcp.servers.find((s) => `mcp:${s.name}` === name)?.description ?? "Tools of an MCP server") : ""),
+		description: GROUP_LABELS[name]?.description ?? (name.startsWith("mcp:") ? (core.config.mcp.servers.find((s) => `mcp:${s.name}` === name)?.description ?? core.mcpRoster.list().find((e) => `mcp:${e.localName}` === name)?.view.description ?? "Tools of an MCP server") : ""),
 		tools: tools.map((t) => t.name),
 	}));
 }

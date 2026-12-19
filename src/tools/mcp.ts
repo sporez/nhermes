@@ -11,12 +11,15 @@ import { createHash } from "node:crypto";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import type { TSchema } from "typebox";
 import { defineExtension, type Extension, type Registry, type ToolRegistration } from "@earendil-works/pi-durable";
+import type { McpRoster } from "../federation/mcp-roster.ts";
 import { createToolSearchTool } from "@earendil-works/pi-durable/tool-search";
 import { type CallToolResult, type Tool as McpTool, toLlmContent } from "@earendil-works/pi-mcp";
 import type { PromptPart } from "../agent/extensions.ts";
 import type { McpServerConfig } from "../config.ts";
 import { cardableResult, pictureLine } from "../core/cards.ts";
 import { matchesGlob } from "../core/policy.ts";
+import type { RemoteMcp } from "../federation/mcp-roster.ts";
+import type { CallOptions, CallResult } from "../mcp/connection.ts";
 import type { McpServers } from "../mcp/servers.ts";
 import { modelText } from "../mcp/outcome.ts";
 import { fitResult, MAX_RESULT_KB } from "../mcp/result-limit.ts";
@@ -36,7 +39,22 @@ const OUTPUT_BYTES = MAX_RESULT_KB * 1024 + 4096;
 /** More direct tools than this from one server is worth a warning in the panel. */
 export const MANY_TOOLS = 100;
 
-export type McpToolInfo = { server: string; tool: string; readOnly: boolean; deferred: boolean };
+/** `server` is the name bots know it by (`<server>-<home>` for a shared one); `tool` is the server's own name for the tool. */
+export type McpToolInfo = { server: string; tool: string; readOnly: boolean; deferred: boolean; home?: string };
+
+/** Where a group of tools gets its calls made: a configured server of this gateway, or one a member shares. */
+type ToolSource = {
+	/** The group's server name, as bots know it. */
+	name: string;
+	deferred: boolean;
+	/** Where it runs, for a shared server. */
+	home?: string;
+	/** The limits now in force (a local owner may change them after the tools were made). */
+	limits: () => { maxResultKB: number; timeoutS: number };
+	call: (tool: string, args: Record<string, unknown>, opts: CallOptions) => Promise<CallResult>;
+};
+/** What a registration needs of a tool: the server's own list entry, or the shared copy of it. */
+type ToolSpec = { name: string; title?: string; description?: string; inputSchema?: Record<string, unknown> };
 
 /** Whether a tool name matches any of the patterns (`*` matches any characters). */
 export function matchesPattern(name: string, patterns: readonly string[]): boolean {
@@ -83,6 +101,8 @@ export type McpToolsDeps = {
 	/** The gateway's tool groups: `mcp:<server>` entries are kept here. */
 	toolGroups: ToolGroups;
 	configs: () => McpServerConfig[];
+	/** Servers other machines share with this one, and how to call them (src/mcp/remote.ts). */
+	shared?: { roster: McpRoster; call: (entry: RemoteMcp, tool: string, args: Record<string, unknown>, opts: { signal?: AbortSignal }) => Promise<CallResult> };
 };
 
 export class McpTools {
@@ -128,55 +148,75 @@ export class McpTools {
 		this.info.clear();
 		const all: ToolRegistration[] = [];
 		for (const key of [...this.d.toolGroups.keys()]) if (key.startsWith("mcp:")) this.d.toolGroups.delete(key);
-		for (const c of configs) {
+		const add = (src: ToolSource, tools: ToolSpec[], readOnlyOf: (t: ToolSpec) => boolean): void => {
 			const group: ToolRegistration[] = [];
-			const snap = c.enabled ? this.d.servers.snapshot(c.name) : undefined;
-			for (const t of snap?.tools ?? []) {
-				if (!exposed(c, t.name)) continue;
-				const name = mcpToolName(c.name, t.name, (n) => names.has(n));
+			for (const t of tools) {
+				const name = mcpToolName(src.name, t.name, (n) => names.has(n));
 				names.add(name);
-				const reg = this.registration(c, t, name);
-				this.info.set(name, { server: c.name, tool: t.name, readOnly: isReadOnly(c, t), deferred: c.exposure === "deferred" });
-				group.push(reg);
+				const readOnly = readOnlyOf(t);
+				group.push(this.registration(src, t, name, readOnly));
+				this.info.set(name, { server: src.name, tool: t.name, readOnly, deferred: src.deferred, ...(src.home ? { home: src.home } : {}) });
 			}
-			this.d.toolGroups.set(`mcp:${c.name}`, group);
+			this.d.toolGroups.set(`mcp:${src.name}`, group);
 			all.push(...group);
+		};
+		for (const c of configs) {
+			const snap = c.enabled ? this.d.servers.snapshot(c.name) : undefined;
+			const src: ToolSource = {
+				name: c.name,
+				deferred: c.exposure === "deferred",
+				limits: () => this.d.configs().find((x) => x.name === c.name) ?? c,
+				call: (tool, args, opts) => this.d.servers.call(c.name, tool, args, opts),
+			};
+			add(src, (snap?.tools ?? []).filter((t) => exposed(c, t.name)), (t) => isReadOnly(c, t as McpTool));
+		}
+		// Shared servers: their names were checked against the local ones when the list was made, and the home
+		// already left out the tools it does not expose. Read-only is the home owner's published mark.
+		const shared = this.d.shared;
+		for (const e of shared?.roster.list() ?? []) {
+			const src: ToolSource = {
+				name: e.localName,
+				deferred: e.view.deferred,
+				home: e.home,
+				limits: () => (shared!.roster.list().find((x) => x.localName === e.localName) ?? e).view,
+				call: (tool, args, opts) => shared!.call(shared!.roster.list().find((x) => x.localName === e.localName) ?? e, tool, args, { signal: opts.signal }),
+			};
+			const marks = new Map(e.view.tools.map((t) => [t.name, t.readOnly]));
+			add(src, e.view.tools, (t) => marks.get(t.name) === true);
 		}
 		this.tools = all;
 	}
 
-	private registration(c: McpServerConfig, t: McpTool, name: string): ToolRegistration {
-		const servers = this.d.servers;
-		const configs = this.d.configs;
-		const readOnly = isReadOnly(c, t);
+	private registration(src: ToolSource, t: ToolSpec, name: string, readOnly: boolean): ToolRegistration {
 		const raw = (t.description ?? "").trim() || t.title || t.name;
 		const description = raw.length > MAX_DESCRIPTION ? `${raw.slice(0, MAX_DESCRIPTION)}…` : raw;
 		const schema = t.inputSchema ?? {};
 		// Providers want an object schema, and some reject one without `properties` (as Pi's coding agent does).
 		const parameters = { ...schema, type: "object", properties: (schema.properties as Record<string, unknown> | undefined) ?? {} } as unknown as TSchema;
+		const where = src.home ? ` on ${src.home}` : "";
 		return {
 			name,
-			description: `${description}${description.endsWith(".") ? "" : "."} (MCP server "${c.name}"${readOnly ? ", read-only" : ""})`,
+			description: `${description}${description.endsWith(".") ? "" : "."} (MCP server "${src.name}"${where}${readOnly ? ", read-only" : ""})`,
 			parameters,
 			replay: readOnly ? "safe" : "unsafe",
 			outputLimits: { maxBytes: OUTPUT_BYTES, maxLines: OUTPUT_BYTES },
-			...(c.exposure === "deferred" ? { deferred: true as const } : {}),
+			...(src.deferred ? { deferred: true as const } : {}),
 			execute: async (args, api, ctx) => {
-				const current = configs().find((x) => x.name === c.name) ?? c;
-				const r = await servers.call(c.name, t.name, (args ?? {}) as Record<string, unknown>, { signal: ctx.abortSignal, readOnly, onProgress: (m) => api.output(`${m}\n`) });
-				log.info("mcp call", { server: c.name, tool: t.name, outcome: r.ok ? (r.result.isError ? "tool_error" : "ok") : r.outcome.kind, ms: r.ms });
+				const current = src.limits();
+				const r = await src.call(t.name, (args ?? {}) as Record<string, unknown>, { signal: ctx.abortSignal, readOnly, onProgress: (m) => api.output(`${m}\n`) });
+				log.info("mcp call", { server: src.name, tool: t.name, outcome: r.ok ? (r.result.isError ? "tool_error" : "ok") : r.outcome.kind, ms: r.ms });
 				if (r.ok) {
 					const isError = r.result.isError === true;
 					const { structured, line } = cardableResult(api.callId, name, r.result.structuredContent, isError);
 					const pictured = !isError && !line && (r.result.content ?? []).some((b) => b.type === "image");
-					return { output: resultContent(r.result, current.maxResultKB * 1024, args, pictured ? pictureLine(api.callId) : line), isError, details: { server: c.name, tool: t.name, outcome: isError ? "tool_error" : "ok", sent: "yes", ms: r.ms, ...(structured !== undefined ? { structured } : {}) } };
+					return { output: resultContent(r.result, current.maxResultKB * 1024, args, pictured ? pictureLine(api.callId) : line), isError, details: { server: src.name, tool: t.name, outcome: isError ? "tool_error" : "ok", sent: "yes", ms: r.ms, ...(structured !== undefined ? { structured } : {}) } };
 				}
 				const o = r.outcome;
-				const text = modelText({ kind: o.kind, message: redact(o.message) }, { server: c.name, tool: t.name, readOnly, timeoutS: current.timeoutS, since: r.since });
+				const text = modelText({ kind: o.kind, message: redact(o.message) }, { server: src.name, tool: t.name, readOnly, timeoutS: current.timeoutS, since: r.since });
 				return {
 					output: [{ type: "text", text }],
 					isError: true,
-					details: { server: c.name, tool: t.name, outcome: o.kind, sent: o.sent, ms: r.ms, ...(o.httpStatus ? { httpStatus: o.httpStatus } : {}), ...(o.rpcCode ? { rpcCode: o.rpcCode } : {}) },
+					details: { server: src.name, tool: t.name, outcome: o.kind, sent: o.sent, ms: r.ms, ...(o.httpStatus ? { httpStatus: o.httpStatus } : {}), ...(o.rpcCode ? { rpcCode: o.rpcCode } : {}) },
 				};
 			},
 		} as ToolRegistration;
@@ -197,6 +237,14 @@ export class McpTools {
 				else if (!this.d.servers.snapshot(c.name)) note = " No tools known yet: it has not connected since it was added. If a task needs it, say so.";
 				else if (c.exposure === "deferred") note = " Its tools are not listed up front: find them with tool_search.";
 				lines.push(`- ${c.name}: ${about}.${note}`);
+			}
+			for (const e of this.d.shared?.roster.list() ?? []) {
+				if (!bot.toolGroups.includes(`mcp:${e.localName}`)) continue;
+				const about = e.view.description ? JSON.stringify(e.view.description) : "no description";
+				let note = ` Runs on ${e.home}; if ${e.home} is offline its tools fail without doing anything.`;
+				if (!e.view.toolsKnown) note += ` No tools known yet: ${e.home} has not reported any. If a task needs it, say so.`;
+				else if (e.view.deferred) note += " Its tools are not listed up front: find them with tool_search.";
+				lines.push(`- ${e.localName}: ${about}.${note}`);
 			}
 			if (lines.length === 0) return undefined;
 			return [

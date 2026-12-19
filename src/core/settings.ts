@@ -329,9 +329,13 @@ export class Settings {
 
 	private check(next: Config): void {
 		// MCP groups follow the configuration being checked: a server added in the same edit is known, a removed one is not.
-		const known = new Set([...this.d.toolGroups().filter((g) => !g.startsWith("mcp:")), ...next.mcp.servers.map((s) => `mcp:${s.name}`)]);
+		// A group of a server another machine shares (`mcp:<server>-<home>`) is known while that machine's list has it;
+		// one the bot already had stays valid while the list is not known (the home may not have been fetched yet).
+		const current = new Set(this.d.config.mcp.servers.map((s) => `mcp:${s.name}`));
+		const known = new Set([...this.d.toolGroups().filter((g) => !g.startsWith("mcp:") || !current.has(g)), ...next.mcp.servers.map((s) => `mcp:${s.name}`)]);
 		for (const b of next.bots) {
-			const unknown = (b.tools ?? []).filter((t) => !known.has(t));
+			const had = new Set(this.d.config.bots.find((x) => x.name === b.name)?.tools ?? []);
+			const unknown = (b.tools ?? []).filter((t) => !known.has(t) && !(t.startsWith("mcp:") && had.has(t)));
 			if (unknown.length > 0) throw new ConfigError(`bot "${b.name}": unknown tool group ${unknown.join(", ")} (known: ${[...known].join(", ")})`);
 		}
 	}

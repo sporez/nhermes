@@ -516,7 +516,7 @@ export function loadConfig(configPath: string): Config {
 	}
 	const mcpGroups = new Set(mcp.servers.map((s) => `mcp:${s.name}`));
 	for (const b of bots) {
-		for (const g of b.tools ?? []) if (g.startsWith("mcp:") && !mcpGroups.has(g)) logger("config").warn(`bot ${b.name} lists ${g}, but no such MCP server is configured; ignored`, { bot: b.name });
+		for (const g of b.tools ?? []) if (g.startsWith("mcp:") && !mcpGroups.has(g)) logger("config").warn(`bot ${b.name} lists ${g}, which is not an MCP server of this machine; it works only while another machine shares a server by that name`, { bot: b.name });
 	}
 
 	const defaultModel = str(defaults.model, "defaults.model");

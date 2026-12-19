@@ -439,8 +439,11 @@ the server gives an idempotency key.
 - **The app with a member's bot** (`mcp.*` with `botId`, `src/api/ops/bots.ts`): reads and tests always
   (`/federation/read/mcp`), changes under the same switch (`/federation/manage/mcp`), as for its other
   settings screens.
-- **Not in scope:** calling a member's MCP tools without delegation. It would be a second execution
-  path past the owner's approvals on that machine.
+- **Shared servers** (`docs/MCP-SHARED.md`) are the exception to the last point, and only for servers the home owner
+  shared: a member's bot gets them as tool group `mcp:<server>-<home>`, approvals are decided on the calling machine
+  with the read-only marks the home published, and the call is made by the home.
+- **Not in scope:** calling a member's MCP tools that it has not shared, without delegation. It would be a second
+  execution path past the owner's approvals on that machine.
 
 ## Configuration
 
