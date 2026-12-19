@@ -21,6 +21,11 @@
 // `login-done.json`, `event-logins-changed.json`, `bot-signin.json` (a bot whose provider needs signing in),
 // `bot-needs-key.json` (one whose provider only takes a key) and `bot-provider-gone.json` (one on a provider the
 // gateway does not have).
+// MCP servers that sign in with OAuth, from a fourth gateway with fake OAuth servers: `mcp-servers.json` (one
+// signed in with its tools, one that needs a sign-in), `mcp-server-signing-in.json` (`auth.open` while a sign-in
+// is open), `mcp-sign-in-start.json`, `mcp-sign-in-link.json` (the link and the prompt for a pasted address),
+// `mcp-sign-in-done.json`, `mcp-sign-in-conflict.json` (a second start: the error with the open id),
+// `mcp-server.json` (one server in full, signed in), `event-mcp-changed.json` and `mcp-sign-out.json`.
 // Projects: `projects.json` (instructions and a shared note), `session-project.json` (assigned chat).
 // Quick chats: `session-quick.json` (not kept, memory off), `session-kept.json` (that chat kept) and
 // `sessions-quick.json` (the list filtered by `source: "quick"`).
@@ -53,7 +58,8 @@ import { startServer } from "../src/server.ts";
 import type { CuaRun } from "../src/spaces/cua.ts";
 import { ApiSocketClient, http } from "../test/api/client.ts";
 import { fakeLogins } from "../test/api/fake-logins.ts";
-import { pngBytes, TOKEN, tempDir, testConfig } from "../test/helpers.ts";
+import { mcpServerConfig, pngBytes, TOKEN, tempDir, testConfig } from "../test/helpers.ts";
+import { FakeOAuthServer } from "../test/mcp/oauth-server.ts";
 
 const out = resolve(process.argv[2] ?? "");
 if (!process.argv[2]) {
@@ -159,14 +165,14 @@ async function upkeep(): Promise<void> {
 		await core.close();
 	}
 }
-const gateway = async (name: string, bots: Parameters<typeof testConfig>[1]) => {
+const gateway = async (name: string, bots: Parameters<typeof testConfig>[1], extra: Parameters<typeof testConfig>[2] = {}) => {
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1", reasoning: true }, { id: "faux-2" }], tokensPerSecond: 400 });
 	const models = createModels();
 	models.setProvider(faux.provider);
 	// Fake sign-in providers, which also say the faux provider is set up (so its bots carry no `signIn`).
 	const fake = fakeLogins(models);
 	const d = join(dir, name);
-	const config = testConfig(d, bots, { node: { name } });
+	const config = testConfig(d, bots, { node: { name }, ...extra });
 	// wake_me reads a clock 9.8 s behind, so a "10s" wake-up fires at once.
 	const core = await createCore(config, { models: fake.models, renderPdf: async () => [pngBytes(10, 14)], spaces: { run: cua }, features: () => [{ groups: new Map([["reminders", [reminders, screenshot]]]) }], wakeClock: () => Date.now() - 9_800 });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0 });
@@ -186,6 +192,10 @@ const c = await gateway("gamma", [
 	{ name: "drifter", displayName: "Drifter", description: "On a provider that is gone", model: "gone/g-1" },
 	{ name: "watts", displayName: "Watts", description: "Waits for a key", model: "neuralwatt/some-model" },
 ]);
+// Its own gateway, with two MCP servers that sign in with OAuth (fake authorization servers on 127.0.0.1).
+const pay = await FakeOAuthServer.start([{ name: "search", description: "Search the web", annotations: { readOnlyHint: true } }, { name: "buy", description: "Pay for a result" }]);
+const maps = await FakeOAuthServer.start([{ name: "route", description: "Plan a route" }]);
+const d = await gateway("epsilon", [{ name: "main", displayName: "Main", default: true, tools: [...DEFAULT_TOOL_GROUPS, "mcp:pay"] }], { mcp: { servers: [mcpServerConfig("pay", pay.url, { auth: { type: "oauth" }, description: "Pay-per-call search" }), mcpServerConfig("maps", maps.url, { auth: { type: "oauth", scope: "routes" } })] } });
 try {
 	const { code } = a.core.members.invite();
 	await b.core.members.join(code);
@@ -481,6 +491,32 @@ try {
 	save("login-paste.json", await c.api(`GET /logins/${paste.login.id}`));
 	await owner.close();
 
+	// MCP servers that sign in with OAuth: sign in to one by a pasted address, leave the other needing it.
+	const oauth = await ApiSocketClient.connect(d.server.port);
+	const mcpUntil = (ready: () => boolean) =>
+		new Promise<void>((resolve) => {
+			const off = d.core.hub.onGlobal((e) => e.type === "mcp.changed" && ready() && (off(), resolve()));
+			if (ready()) (off(), resolve());
+		});
+	const state = (name: string) => d.core.mcp.statusOf(d.core.config.mcp.servers.find((x) => x.name === name)!).state;
+	await mcpUntil(() => state("pay") === "needs_sign_in" && state("maps") === "needs_sign_in");
+	const started = await d.api<{ login: { id: string } }>("POST /mcp/servers/pay/sign-in");
+	save("mcp-sign-in-start.json", started);
+	save("event-mcp-changed.json", await oauth.waitEvent("mcp.changed"));
+	save("mcp-sign-in-conflict.json", await d.api("POST /mcp/servers/pay/sign-in").then(() => undefined, (e: { code: string; message: string; details?: unknown }) => ({ error: { code: e.code, message: e.message, details: e.details } })));
+	const signing = started.login.id;
+	await mcpUntil(() => d.core.mcpSignIns.get("pay", signing).state === "prompt");
+	save("mcp-sign-in-link.json", await d.api(`GET /mcp/servers/pay/sign-in/${signing}`));
+	save("mcp-server-signing-in.json", await d.api("GET /mcp/servers/pay"));
+	const link = d.core.mcpSignIns.get("pay", signing).events.find((e) => e.type === "auth_url");
+	await d.api(`POST /mcp/servers/pay/sign-in/${signing}/answer`, { value: await pay.authorize(link?.type === "auth_url" ? link.url : "") });
+	await mcpUntil(() => state("pay") === "online");
+	save("mcp-sign-in-done.json", await d.api(`GET /mcp/servers/pay/sign-in/${signing}`));
+	save("mcp-servers.json", await d.api("GET /mcp/servers"));
+	save("mcp-server.json", await d.api("GET /mcp/servers/pay"));
+	save("mcp-sign-out.json", await d.api("DELETE /mcp/servers/pay/sign-in"));
+	await oauth.close();
+
 	await upkeep();
 
 	// Last, because it takes beta off the network's reach.
@@ -488,10 +524,12 @@ try {
 	save("network-offline.json", await a.api("POST /network/refresh"));
 	console.log(`fixtures written to ${out}`);
 } finally {
-	for (const g of [a, b, c]) {
+	for (const g of [a, b, c, d]) {
 		// Beta's server is closed already when everything above ran.
 		await g.server.close().catch(() => {});
 		await g.core.close();
 	}
+	await pay.stop();
+	await maps.stop();
 	await cleanup();
 }

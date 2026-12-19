@@ -17,6 +17,7 @@ import { logger } from "../log.ts";
 import { mcpAction, mcpCall, mcpDetail, mcpEdit, mcpList, mcpPatch } from "../mcp/manage.ts";
 import { editorView, ownBots, promptView, skillsView } from "../panel/views.ts";
 import type { MemberRow } from "./members.ts";
+import { mcpSignInRoutes } from "./mcp-sign-in.ts";
 import { shareable } from "./roster.ts";
 
 const log = logger("manage");
@@ -146,6 +147,7 @@ export function manageRoutes(core: Core): Router {
 		mcpChanged(q, "removed", q.params.name!);
 		return result;
 	});
+	mcpSignInRoutes(core, r, "/federation/manage/mcp", (q) => `member:${allowed(q).name}`);
 	r.on("POST", "/federation/manage/mcp/:name/:action", (q) => (allowed(q), mcpCall(() => mcpAction(core, q.params.name!, q.params.action!))));
 
 	// Reads for a member's client: a bot it can chat with (a shared one; any, when edits are allowed) and this

@@ -15,6 +15,7 @@ import { chatOps } from "./ops/chat.ts";
 import { deviceOps } from "./ops/devices.ts";
 import { gatewayOps } from "./ops/gateway.ts";
 import { loginOps } from "./ops/logins.ts";
+import { mcpSignInOps } from "./ops/mcp-sign-in.ts";
 import { manageOps } from "./ops/manage.ts";
 import { memoryOps } from "./ops/memory.ts";
 import { modelOps } from "./ops/models.ts";
@@ -52,6 +53,8 @@ export class ClientApi {
 			...attachmentOps,
 			...approvalOps,
 			...modelOps,
+			// Before botOps: its `mcp.action` route would take `/sign-in` for an action name.
+			...mcpSignInOps,
 			...botOps,
 			...manageOps,
 			...roomOps,

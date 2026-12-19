@@ -11,6 +11,7 @@ import { SecretError } from "./core/secrets.ts";
 import { UpdateError } from "./core/updates.ts";
 import type { BotPatch, GatewayPatch } from "./core/settings.ts";
 import { loginCall, remoteLoginRoutes } from "./federation/logins.ts";
+import { mcpSignInRoutes } from "./federation/mcp-sign-in.ts";
 import { mcpAction, mcpCall, mcpDetail, mcpEdit, mcpList, mcpPatch } from "./mcp/manage.ts";
 import { PanelAuth } from "./panel/auth.ts";
 import { HttpError, obj, Router } from "./http.ts";
@@ -189,6 +190,7 @@ export function adminRoutes(core: Core): Router {
 	});
 	r.on("PATCH", "/admin/mcp/:name", (q) => mcpCall(() => mcpEdit(core, q.params.name!, () => core.settings.editMcpServer(q.params.name!, mcpPatch(obj(q.body))))));
 	r.on("DELETE", "/admin/mcp/:name", (q) => mcpCall(() => mcpEdit(core, q.params.name!, () => core.settings.removeMcpServer(q.params.name!))));
+	mcpSignInRoutes(core, r, "/admin/mcp", () => "cli");
 	r.on("POST", "/admin/mcp/:name/:action", (q) => mcpCall(() => mcpAction(core, q.params.name!, q.params.action!)));
 	r.on("POST", "/admin/panel/password", (q) => {
 		const p = obj(q.body).password;

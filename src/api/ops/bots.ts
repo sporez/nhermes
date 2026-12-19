@@ -182,7 +182,7 @@ async function prompt(p: Params, cx: OpContext) {
 }
 
 /** The bot an MCP call is about, when it names a member's: its machine answers. Without `botId`, this gateway. */
-function mcpTarget(p: Params, cx: OpContext, key = "botId"): Bot | undefined {
+export function mcpTarget(p: Params, cx: OpContext, key = "botId"): Bot | undefined {
 	const id = p.optStr(key);
 	if (!id) return undefined;
 	const bot = botOf(cx, id);

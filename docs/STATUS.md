@@ -427,6 +427,33 @@ MCP servers as tool groups (`src/mcp/`, `docs/MCP.md`):
   show, add, test, disable and rm run against the same gateways.
 - Not yet verified live against a real MCP server, nor on Vory's MCP Servers screen in the app.
 
+## MCP servers that sign in with OAuth
+
+Plan `docs/MCP-OAUTH.md` (O0 to O3 done; the panel, the app and a live server are not):
+
+- Automated, against a fake OAuth MCP server (`test/mcp/oauth-server.ts`: discovery, registration, PKCE,
+  rotating refresh tokens, revocation, a 401 or a silent refusal):
+  - Tokens sent, renewed before expiry and after a 401, a rotation saved and one renewal shared by calls at the
+    same time, a refused renewal moving the server to `needs_sign_in` with its tools kept, tokens dropped on a
+    URL change or `auth` turned off, and no token or client secret in logs, views or the redactor
+    (`test/mcp/oauth.test.ts`).
+  - Sign-in sessions (`test/mcp/sign-in.test.ts`): the loopback callback, a pasted address (also without
+    `http://`; wrong ones refused with the prompt kept), cancel and timeout closing the callback server, renewal
+    instead of a new sign-in, `offline_access` when no scope is advertised, sign out with revocation, and a lost
+    sign-in told once per episode.
+  - The client API (`test/api/mcp-sign-in.test.ts`), end to end over HTTP and the socket: start, a second start
+    answered `conflict` with the open id, a wrong paste refused, a pasted address finishing the sign-in and the
+    server coming online with its tools, cancel, sign out with revocation, `mcp.changed`, the feature, and no token
+    or code in any answer or log line. A member's server signed in over the member link (TLS-PSK) with its manage
+    switch on, beta logging the caller's name and no token crossing either way; every sign-in route refused with
+    the switch off and nothing started.
+  - The CLI's OAuth options as settings, an edit keeping what it is not given, bad combinations refused, and
+    `sign-in` showing the link, answering a pasted line while polling and failing on a failed session
+    (`test/cli/mcp.test.ts`).
+- Contract fixtures for the app: `scripts/api-fixtures.ts` records an OAuth server signed in and one that needs a
+  sign-in, a sign-in session (start, link and prompt, done, conflict), `mcp.changed` and sign out.
+- Not yet verified: the panel and the app's screens, a real OAuth MCP server, a renewal after a real expiry.
+
 ## Models
 
 All bots default to `neuralwatt/deepseek-v4.1-flash`. The VM and the Mac agent each have their own

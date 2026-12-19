@@ -83,7 +83,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick", "mcp.oauth"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -97,7 +97,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
   Every bot's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
   Sessions), `sessions.updateWaiting` (see Chat operations), `projects` (see Projects), `pi.updates` (see Pi updates), `push.apns` (see Push notifications),
-  `sessions.quick` (see Quick chats).
+  `sessions.quick` (see Quick chats), `mcp.oauth` (see MCP server sign-ins).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -177,6 +177,11 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `mcp.delete` | `DELETE /mcp/servers/:name` | | Removes it, and its tool group from every bot. `{deleted: true}` |
 | `mcp.action` | `POST /mcp/servers/:name/:action` | | `test`: `{ok, error?, state, toolCount, tools}`; `reconnect`, `refresh`: `{ok: true, server}` |
 | `mcp.setForBot` | `PUT /mcp/servers/:name/bots/:botId` | | `enabled`: gives the bot the server's tools or takes them away. `{server}` |
+| `mcp.signIn` | `POST /mcp/servers/:name/sign-in` | | `botId?`. `{login}`: a new sign-in to a server that uses OAuth. `invalid_params` for a server that does not; `conflict` when one is already open (`details.open` is its id: join it) or four are open on that machine. Feature `mcp.oauth`. See MCP server sign-ins |
+| `mcp.signInGet` | `GET /mcp/servers/:name/sign-in/:id` | | `botId?`. `{login}` |
+| `mcp.signInAnswer` | `POST /mcp/servers/:name/sign-in/:id/answer` | | `value`: the address of the page the browser ended on, `botId?`. `{login}`. `invalid_params` for an address that is not this sign-in's (the prompt stays open); `conflict` when it is not waiting for an answer |
+| `mcp.signInCancel` | `DELETE /mcp/servers/:name/sign-in/:id` | | `botId?`. `{login}`; one that has already ended is answered unchanged |
+| `mcp.signOut` | `DELETE /mcp/servers/:name/sign-in` | | `botId?`. Deletes the server's tokens on its machine, asks the authorization server to forget them, cancels an open sign-in. `{signedOut: true}` |
 | `gateway.settings` | `GET /gateway/settings` | | `node?`. See Gateway settings |
 | `gateway.updateSettings` | `PATCH /gateway/settings` | | `node?`, the same fields (but `node`, `builtInGroundRules`, `keySet`), all optional. `{settings, restartNeeded}` |
 | `gateway.reload` | `POST /gateway/reload` | | Re-reads config.yaml. `{added, removed, changed, restartNeeded}`. See Gateway upkeep |
@@ -714,6 +719,7 @@ Every owner socket also gets, without subscribing:
 | `projects.changed` | `{}` for the owner when project settings, notes or files change or a project is created or deleted. Reload the catalogue |
 | `bots.changed` | `{}`: bots' settings changed, or a member machine's list of bots did; list them again |
 | `logins.changed` | `{provider}`: a provider on this gateway changed: signed in or out, a sign-in or renewal failed, it works again, a key it reads was set, replaced or removed, or its models appeared with a new key or could not be fetched; list sign-ins and bots again (their `signIn`). Not sent for a member's sign-ins or keys (feature `logins`) |
+| `mcp.changed` | `{name}`: an MCP server on this gateway signed in or out, a sign-in opened, showed its link, asked for the pasted address or ended, a renewal was refused, or its connection state changed; read the server again (`mcp.get`, `mcp.list`). Owner only. Not sent for a member's servers: read them again when a sign-in you ran there ends (feature `mcp.oauth`) |
 | `pi.changed` | `{}`: a newer Pi was found, a release was dismissed, or a Pi update started or ended; read `pi.status` again (feature `pi.updates`) |
 | `room.updated` | `{room}`: a group chat was created or disbanded |
 | `room.event` | `{roomId, event}`: a group chat filed an event in its log |
@@ -784,13 +790,28 @@ pick from, and `defaults` what a new bot there gets for the settings it leaves o
 approvals, tools, recentChats}`).
 
 An MCP server: `{name, group, url, description, enabled, exposure, timeoutS, maxTimeoutS, healthCheckS, maxResultKB, tools:
-{include, exclude, readOnly}, trustReadOnlyHint, headers: [{name, value}], secrets: [{name, set}], botIds,
+{include, exclude, readOnly}, trustReadOnlyHint, headers: [{name, value}], auth?, secrets: [{name, set}], botIds,
 warnings, status: {state, since, lastError, lastConnectedAt, offlineSince, nextAttemptAt, …}, toolCount,
 exposedCount, readOnlyCount, enabledForBot?}`. A header value is a `{{secret:NAME}}` reference, a harmless
 literal, or `null` when its name looks like a credential; no key is ever returned. `maxResultKB` (whole number,
 4 to 256, default 64) is the most text of one result the bots get from the server, in KB of 1,024 bytes; a longer
 result reaches them cut to whole entries, with a note saying so. A member on an older version leaves it out of its
 servers and refuses it in an edit (`invalid_params`), so send it only when the owner changed it.
+
+`status.state` is one of `online`, `connecting`, `offline`, `needs_key` (a header key is missing or refused),
+`needs_sign_in` (see MCP server sign-ins), `failed` (set up wrong) and `disabled`.
+
+`auth` is present only for a server that signs in with OAuth: `{type: "oauth", signedIn, expiresAt?, scope?,
+lastError?, open?, settings}`. `signedIn`: tokens are stored on that machine. `expiresAt` (Unix ms) is when the
+current access token runs out; the gateway renews it by itself, so a time near or past is no problem. `scope` is
+what the stored sign-in was granted. `lastError` (only while the state is `needs_sign_in`) says why, in words.
+`open` is the id of a sign-in going on now, started here, from the panel, the CLI or another device. `settings` is
+what the owner set, to edit: `{clientId?, clientSecret?, scope?, callbackPort?, callbackUrl?, authServerMetadataUrl?}`
+(`clientSecret` is a `{{secret:NAME}}` reference, never a value). Send `auth: {type: "oauth", …}` in `mcp.create`
+or `mcp.update` to turn it on or change it (the whole object replaces the old one), and `auth: null` to turn it
+off; the server's tokens are dropped when it is turned off, renamed away or given another URL. An
+`Authorization` header cannot be set on a server with `auth`: the token is the gateway's. No token, code or
+client secret is ever returned.
 
 ## Gateway settings
 
@@ -1108,6 +1129,38 @@ not be.
 - Later versions may add event and prompt types: show an unknown event's `message` if it has one, and treat
   an unknown prompt type as `text`.
 
+## MCP server sign-ins
+
+With feature `mcp.oauth`, an MCP server that signs in with OAuth (`auth` on the server, see Bot settings) is
+signed in to from the app, the panel or `nhermes mcp sign-in`. The server is `needs_sign_in` until then: it has
+no connection, its tools stay declared from the last time it was connected, and a call to one answers that the
+server needs a sign-in. The sign-in is made on the machine that uses the server and its tokens stay there; only
+the session crosses the API.
+
+**The session** (`login`) has the shape of a provider sign-in's (see Provider sign-ins: `id`, `state`, `events`,
+`prompt`, `startedAt`, `finishedAt`, `message`, the same states, events and polling) with `server`, the server's
+name, in place of `provider`. A client that decodes `login` for providers decodes this one with `provider` made
+optional and `server` added.
+
+- Start with `mcp.signIn`. If stored tokens can be renewed, it ends `done` at once ("Signed in again").
+  Otherwise an `auth_url` event shows the link to open, and a `manual_code` prompt asks for the address of
+  the page the browser ends on. A browser on the gateway's own machine finishes the sign-in by itself, so the
+  prompt then goes away and the state moves to `done`; a browser on another device ends on a page that cannot
+  load, and the user pastes its address (with or without `http://`) into `mcp.signInAnswer`. A wrong address is
+  refused with a plain message and the prompt stays.
+- Follow it as a provider sign-in: call `mcp.signInGet` about once a second while it is `waiting` or `prompt`.
+  `mcp.changed` also fires when it opens, shows its link, asks for the address and ends. A sign-in not finished in
+  10 minutes fails; one open per server and four per machine (`conflict`). When it is done the server connects at
+  once: read it with `mcp.get`.
+- A server open for sign-in shows its session id as `auth.open`; a client that is told `conflict` joins that session.
+- **Machines:** pass `botId` of a member's bot to act on that machine's server, as the other `mcp.*` operations do
+  (`name` is the member's server name). The member refuses (`not_allowed`, with a message to show) until its "Let
+  my other machines manage this one" switch is on; `member_offline` when it cannot be reached. Pass the same
+  `botId` to `mcp.signInGet`, `mcp.signInAnswer` and `mcp.signInCancel`. The pasted address carries a one-time
+  code that only that machine can use; no token crosses the link, and the member logs the calling machine's name.
+- **A renewal that fails for good** ends in `needs_sign_in` with `auth.lastError`, one notification, and a push of
+  kind `signin` (see Push notifications) with `mcpServer` in place of `provider`.
+
 ## Scheduled tasks
 
 A job: `{id, name, botId, prompt, schedule, scheduleDetail: {kind, timezone}, timezone, deliver, notify,
@@ -1134,16 +1187,19 @@ the question, the approval reason or the failure. The full command stays in the 
 naming is still pending, a shortened opening line provides context without delaying the notification.
 
 Each notification carries `aps` (alert, sound, `category`, `thread-id`: the chat, `interruption-level`) and
-`nh: {kind, gateway, sessionId?, botId?, approvalId?, provider?, node?}`. `kind`: `approval` (category
+`nh: {kind, gateway, sessionId?, botId?, approvalId?, provider?, mcpServer?, node?}`. `kind`: `approval` (category
 `NH_APPROVAL`, for
 actions Approve once and Deny, answered with `approvals.answer`), `settled` (the same approval answered, timed
 out or withdrawn: it replaces the approval's notification quietly, `NH_INFO`), `turn` and `notice`
 (`NH_TURN`), `error` (`NH_ERROR`), `cron` (a scheduled task's result), `test`, `question` (a bot's question,
 `NH_QUESTION`, time-sensitive and without actions: tapping it opens the chat at the question; a `settled`
-replaces it the same way), `signin` (`NH_SIGNIN`: a provider's sign-in can no longer be renewed, sent once
+replaces it the same way), `signin` (`NH_SIGNIN`: a provider's or an MCP server's sign-in can no longer be renewed, sent once
 until it works again). A `signin` notification has no chat: `provider` is the provider's id and `node` the name of the
 machine to sign in (the sending gateway's own name, or a member's when its notification was forwarded), as the
 `logins.*` operations take it, so tapping it opens that sign-in; its collapse id is `signin-<node>-<provider>`.
+For an MCP server, `mcpServer` (its name) is sent instead of `provider`, `node` is the machine that has it, and the
+collapse id is `signin-<node>-mcp-<server>`: tapping it opens that server's sign-in (`mcp.signIn`, with `botId` of one
+of that machine's bots when it is not this gateway).
 An approval's notification has
 the collapse id `approval-<id>`, so a client's own notification for it with that identifier is replaced
 rather than doubled. A chat another network member started here is that member's to notify.

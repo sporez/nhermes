@@ -10,10 +10,12 @@ type Reply = { id: string | number | null; result?: unknown; error?: { code: str
 export class ApiCallError extends Error {
 	readonly code: string;
 	readonly status: number | undefined;
-	constructor(code: string, message: string, status?: number) {
+	readonly details: Record<string, unknown> | undefined;
+	constructor(code: string, message: string, status?: number, details?: Record<string, unknown>) {
 		super(message);
 		this.code = code;
 		this.status = status;
+		this.details = details;
 	}
 }
 
@@ -29,8 +31,8 @@ export function http(port: number, token: string | null = TOKEN) {
 			headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(hasBody ? { "content-type": "application/json" } : {}) },
 			...(hasBody ? { body: JSON.stringify(params) } : {}),
 		});
-		const body = (await res.json()) as { error?: { code: string; message: string } };
-		if (!res.ok) throw new ApiCallError(body.error?.code ?? "?", body.error?.message ?? res.statusText, res.status);
+		const body = (await res.json()) as { error?: { code: string; message: string; details?: Record<string, unknown> } };
+		if (!res.ok) throw new ApiCallError(body.error?.code ?? "?", body.error?.message ?? res.statusText, res.status, body.error?.details);
 		return body as T;
 	};
 }

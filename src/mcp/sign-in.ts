@@ -156,7 +156,12 @@ export class McpSignIns {
 				callback: loopback.callback,
 				authorization: start,
 				signal,
-				promptForRedirectUrl: (s) => this.sessions.ask(entry, { type: "manual_code", message: "If the browser did not finish by itself, paste the address of the page it ended on.", signal: s }),
+				promptForRedirectUrl: (s) => {
+					const answer = this.sessions.ask(entry, { type: "manual_code", message: "If the browser did not finish by itself, paste the address of the page it ended on.", signal: s });
+					// The prompt is open now: a client that follows `mcp.changed` can offer the paste field.
+					this.o.onChange?.(name);
+					return answer;
+				},
 			});
 			this.sessions.notify(entry, { type: "progress", message: "Approved. Finishing the sign-in." });
 			await completeMcpSignIn({ ...options, authorization: start, response });

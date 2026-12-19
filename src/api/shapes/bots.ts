@@ -47,6 +47,7 @@ export function mcpJson(v: ServerView | ServerDetail, botName?: string) {
 	const { bots, status, ...rest } = v;
 	const base = {
 		...rest,
+		...("auth" in rest && rest.auth ? { auth: { ...rest.auth, ...(rest.auth.expiresAt !== undefined ? { expiresAt: ms(rest.auth.expiresAt) } : {}) } } : {}),
 		botIds: bots,
 		status: { ...status, since: ms(status.since), lastConnectedAt: ms(status.lastConnectedAt), offlineSince: ms(status.offlineSince), nextAttemptAt: ms(status.nextAttemptAt), discoveredAt: ms(status.discoveredAt) },
 		...(botName === undefined ? {} : { enabledForBot: bots.includes(botName) }),
