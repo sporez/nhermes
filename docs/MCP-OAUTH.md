@@ -7,7 +7,7 @@ Status: in progress (O0–O3 done, O4 and O5 being built; O6 needs the owner). F
 - [x] O0. Fake OAuth MCP server for tests (gateway tests, and the app's TestServer) (964957b)
 - [x] O1. Gateway: `auth: oauth` on a server, the token store, connections that send and renew tokens, state `needs_sign_in` (d024809)
 - [x] O2. Gateway: sign-in sessions (loopback callback or a pasted address), sign out, a renewal that fails for good is told once (01ae910, 413150a)
-- [x] O3. Client API, federation and CLI: `mcp.signIn*`, `mcp.signOut`, event `mcp.changed`, feature `mcp.oauth`
+- [x] O3. Client API, federation and CLI: `mcp.signIn*`, `mcp.signOut`, event `mcp.changed`, feature `mcp.oauth` (88f85c0, b0d2348)
 - [ ] O4. Panel: the MCP tab's sign-in state, Sign In / Sign Out, the OAuth settings in the server editor
 - [ ] O5. nHermes app (Mac, iPhone, iPad): the same, reusing the provider sign-in sheet
 - [ ] O6. Live check against a real OAuth MCP server on a deployed gateway
