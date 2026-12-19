@@ -78,8 +78,8 @@ Status per phase: see `docs/STATUS.md`.
   CLI. Do it for any member from one panel: the login runs on that machine and its tokens never leave it.
   Plan: `docs/LOGINS.md`.
 
-- **MCP servers, later steps** (`docs/MCP.md`): OAuth sign-in for servers that need it (pi-mcp's OAuth module,
-  a panel flow like Logins), stdio servers the gateway starts, and MCP resources. (The stateless MCP 2026-07-28
+- **MCP servers, later steps** (`docs/MCP.md`): OAuth sign-in for servers that need it (planned in
+  `docs/MCP-OAUTH.md`, with a proposal for one server shared by several machines), stdio servers the gateway starts, and MCP resources. (The stateless MCP 2026-07-28
   came with pi-mcp 1.10.0; it is not yet tried against a live server that speaks only it.)
 
 - **For the app's ideas list** (nHermes app `docs/IDEAS.md`, 2026-11-08; not planned yet):
