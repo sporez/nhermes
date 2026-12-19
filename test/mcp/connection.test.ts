@@ -8,12 +8,12 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { McpServerConfig } from "../../src/config.ts";
-import type { McpState } from "../../src/mcp/connection.ts";
 import { McpServers } from "../../src/mcp/servers.ts";
 import { setLogLevel, setLogSink } from "../../src/log.ts";
 import { AppDb } from "../../src/store/db.ts";
 import { mcpServerConfig, tempDir } from "../helpers.ts";
 import { closedPort, FakeMcpServer } from "./server.ts";
+import { reach } from "./wait.ts";
 
 const FAST = { connectBudgetMs: 2000, probeBudgetMs: 1500, probeGapMs: 0, pingTimeoutMs: 500, pingMisses: 2, backoffBaseMs: 20, backoffCapMs: 80, slowRetryMs: 30 * 60_000 };
 
@@ -34,22 +34,6 @@ async function setup(configs: McpServerConfig[], tuning: Partial<typeof FAST> = 
 			await t.cleanup();
 		},
 	};
-}
-
-/** Resolves once `server` is in `state` (checked now and on every state change). */
-function reach(servers: McpServers, name: string, state: McpState, timeoutMs = 5000): Promise<void> {
-	return new Promise((resolve, reject) => {
-		const current = () => servers.status().find((s) => s.name === name)?.state;
-		if (current() === state) return resolve();
-		const t = setTimeout(() => (off(), reject(new Error(`${name} never reached ${state} (is ${current()})`))), timeoutMs);
-		const off = servers.onStateChanged((n) => {
-			if (n === name && current() === state) {
-				clearTimeout(t);
-				off();
-				resolve();
-			}
-		});
-	});
 }
 
 test("connects, lists the tools, keeps them in app.sqlite, and a restart knows them before connecting", async () => {

@@ -36,6 +36,7 @@ import { SpaceViewer } from "./spaces/viewer.ts";
 import { AppDb } from "./store/db.ts";
 import { MemoryStore } from "./memory/memory.ts";
 import type { Tuning } from "./mcp/connection.ts";
+import { McpAuthStore } from "./mcp/auth-store.ts";
 import { McpServers } from "./mcp/servers.ts";
 import { pickableModels } from "./models/pickable.ts";
 import { VERSION } from "./version.ts";
@@ -277,6 +278,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		refuse: async (url) => ((await isOwnGateway(url, ownPorts())) ? "the URL points at this gateway itself" : undefined),
 		fetch: options.mcpFetch,
 		tuning: options.mcpTuning,
+		auth: new McpAuthStore(join(config.dataDir, "mcp-auth.json")),
 	});
 	secrets.onChange((name) => mcp.keyChanged(name));
 	mcpTools = new McpTools({ servers: mcp, toolGroups, configs: () => config.mcp.servers });

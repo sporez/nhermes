@@ -8,6 +8,8 @@ import type { Tool as McpTool } from "@earendil-works/pi-mcp";
 import { type McpServerConfig, secretRefs } from "../config.ts";
 import { logger, registerSecret } from "../log.ts";
 import type { AppDb } from "../store/db.ts";
+import { McpAuthStore } from "./auth-store.ts";
+import { oauthSettings } from "./oauth.ts";
 import { type CallOptions, type CallResult, type ConnectionStatus, type DiscoveredTools, McpConnection, MissingKey, type Tuning } from "./connection.ts";
 
 const log = logger("mcp");
@@ -38,20 +40,28 @@ export type McpServersDeps = {
 	fetch?: typeof fetch;
 	tuning?: Partial<Tuning>;
 	random?: () => number;
+	/** Where the OAuth tokens live; without it they are kept in memory only. */
+	auth?: McpAuthStore;
 };
+
+/** `{{secret:NAME}}` filled in from the environment (secrets.env); throws MissingKey when a key is not set. */
+function fillSecrets(value: string): string {
+	return value.replace(/\{\{secret:([A-Za-z_][A-Za-z0-9_]*)\}\}/g, (_m, name: string) => {
+		const secret = process.env[name];
+		if (!secret) throw new MissingKey(`the key ${name} is not set on this gateway (Keys)`);
+		registerSecret(secret);
+		return secret;
+	});
+}
 
 /** Header values with `{{secret:NAME}}` filled in from the environment (secrets.env). */
 export function resolveHeaders(config: McpServerConfig): Record<string, string> {
-	const out: Record<string, string> = {};
-	for (const [k, v] of Object.entries(config.headers)) {
-		out[k] = v.replace(/\{\{secret:([A-Za-z_][A-Za-z0-9_]*)\}\}/g, (_m, name: string) => {
-			const value = process.env[name];
-			if (!value) throw new MissingKey(`the key ${name} is not set on this gateway (Keys)`);
-			registerSecret(value);
-			return value;
-		});
-	}
-	return out;
+	return Object.fromEntries(Object.entries(config.headers).map(([k, v]) => [k, fillSecrets(v)]));
+}
+
+/** The secret names a server uses: its headers' and its OAuth client secret's. */
+export function serverSecretNames(c: McpServerConfig): string[] {
+	return [...new Set([...Object.values(c.headers), ...(c.auth?.clientSecret ? [c.auth.clientSecret] : [])].flatMap(secretRefs))];
 }
 
 /** JSON with object keys sorted, so the same tool always hashes the same. */
@@ -73,13 +83,15 @@ export function toolHash(t: McpTool): string {
 
 /** Settings whose change needs a new connection. */
 function connectionKey(c: McpServerConfig): string {
-	return JSON.stringify([c.url, c.headers, c.enabled]);
+	return JSON.stringify([c.url, c.headers, c.enabled, c.auth]);
 }
 
 type SnapshotRow = { server: string; url: string; discovered_at: number; connected_at: number | null; server_info: string; protocol_version: string; instructions: string; tools: string };
 
 export class McpServers {
 	private readonly d: McpServersDeps;
+	/** The sign-in tokens of servers with `auth` (O2's sign-in sessions save into it too). */
+	readonly auth: McpAuthStore;
 	private readonly conns = new Map<string, { conn: McpConnection; key: string }>();
 	private readonly snaps = new Map<string, Snapshot>();
 	private readonly toolListeners = new Set<(server: string) => void>();
@@ -88,6 +100,7 @@ export class McpServers {
 
 	constructor(deps: McpServersDeps) {
 		this.d = deps;
+		this.auth = deps.auth ?? new McpAuthStore();
 		for (const r of deps.db.all<SnapshotRow>("SELECT * FROM mcp_snapshots")) {
 			try {
 				this.snaps.set(r.server, {
@@ -136,6 +149,7 @@ export class McpServers {
 			const conn = new McpConnection({
 				config: c,
 				headers: resolveHeaders,
+				oauth: { store: this.auth, settings: (config) => oauthSettings(config, fillSecrets) },
 				refuse: this.d.refuse,
 				fetch: this.d.fetch,
 				version: this.d.version,
@@ -154,9 +168,13 @@ export class McpServers {
 		}
 	}
 
-	/** Snapshots of servers no longer configured, or now at another URL (a different server), are dropped. */
+	/** Snapshots of servers no longer configured, or now at another URL (a different server), are dropped, and so are sign-in tokens. */
 	private dropStale(): void {
 		const configs = new Map(this.d.servers().map((c) => [c.name, c]));
+		for (const name of this.auth.names()) {
+			const c = configs.get(name);
+			if (!c?.auth || c.url !== this.auth.urlOf(name)) this.auth.drop(name);
+		}
 		for (const [name, snap] of this.snaps) {
 			const c = configs.get(name);
 			if (c && c.url === snap.url) continue;
@@ -170,13 +188,13 @@ export class McpServers {
 	/** A key in secrets.env was set or removed: servers whose headers use it connect again. */
 	keyChanged(name: string): void {
 		for (const { conn } of this.conns.values()) {
-			if (Object.values(conn.config.headers).some((v) => secretRefs(v).includes(name))) void conn.reconnect();
+			if (serverSecretNames(conn.config).includes(name)) void conn.reconnect();
 		}
 	}
 
 	/** Secret names each server's headers use. */
 	secretNames(): { server: string; names: string[] }[] {
-		return this.d.servers().map((c) => ({ server: c.name, names: [...new Set(Object.values(c.headers).flatMap(secretRefs))] }));
+		return this.d.servers().map((c) => ({ server: c.name, names: serverSecretNames(c) }));
 	}
 
 	snapshot(server: string): Snapshot | undefined {

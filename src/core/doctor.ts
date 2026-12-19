@@ -65,6 +65,7 @@ export async function runDoctor(c: Core, probe: SpacesProbe = defaultProbe(c.con
 		if (s.state === "online") add("ok", `MCP server ${s.name} connected (${tools})`);
 		else if (s.state === "disabled") add("ok", `MCP server ${s.name} is turned off`);
 		else if (s.state === "needs_key") add("warn", `MCP server ${s.name} refused the gateway's key: ${s.lastError ?? ""}`);
+		else if (s.state === "needs_sign_in") add("warn", `MCP server ${s.name} needs a sign-in (MCP, Sign In)`);
 		else if (s.state === "failed") add("warn", `MCP server ${s.name} cannot be used: ${s.lastError ?? ""}`);
 		else add("warn", `MCP server ${s.name} is ${s.state === "connecting" ? "still connecting" : "offline"}${s.lastError ? ` (${s.lastError})` : ""}; ${tools}`);
 	}

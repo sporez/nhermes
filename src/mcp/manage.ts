@@ -7,6 +7,7 @@ import { CREDENTIAL_HEADER, cleartextRemote, ConfigError, type McpServerConfig, 
 import type { McpServerPatch } from "../core/settings.ts";
 import { HttpError } from "../http.ts";
 import { redact } from "../log.ts";
+import { serverSecretNames } from "./servers.ts";
 import { exposed, isReadOnly, MANY_TOOLS, mcpToolName } from "../tools/mcp.ts";
 
 const sec = (ms: number | undefined) => (ms ? ms / 1000 : null);
@@ -17,12 +18,26 @@ function headerView(name: string, value: string): { name: string; value: string 
 	return { name, value: shown ? redact(value) : null };
 }
 
+/** Whether the server is signed in and when its token runs out, plus the owner's settings: never a token or the client secret (a reference is shown, like a header's). */
+function authView(core: Core, c: McpServerConfig, a: NonNullable<McpServerConfig["auth"]>, lastError: string | undefined) {
+	const info = core.mcp.auth.info(c.name, c.url);
+	const { type, ...settings } = a;
+	return {
+		type,
+		signedIn: info.signedIn,
+		...(info.expiresAt !== undefined ? { expiresAt: info.expiresAt / 1000 } : {}),
+		...(info.scope ? { scope: info.scope } : {}),
+		...(core.mcp.statusOf(c).state === "needs_sign_in" && lastError ? { lastError: redact(lastError) } : {}),
+		settings,
+	};
+}
+
 export function mcpServerView(core: Core, c: McpServerConfig) {
 	const st = core.mcp.statusOf(c);
 	const snap = core.mcp.snapshot(c.name);
 	const tools = snap?.tools ?? [];
 	const exposedTools = tools.filter((t) => exposed(c, t.name));
-	const secrets = [...new Set(Object.values(c.headers).flatMap(secretRefs))].map((n) => ({ name: n, set: Boolean(process.env[n]) }));
+	const secrets = serverSecretNames(c).map((n) => ({ name: n, set: Boolean(process.env[n]) }));
 	const warnings: string[] = [];
 	if (cleartextRemote(c.url)) warnings.push("Plain http:// to another machine: the headers travel unencrypted unless the network encrypts them.");
 	if (c.exposure === "direct" && exposedTools.length > MANY_TOOLS) warnings.push(`${exposedTools.length} tools are declared to every request of the bots that have it; consider exposure: deferred or tools.include.`);
@@ -42,6 +57,7 @@ export function mcpServerView(core: Core, c: McpServerConfig) {
 		tools: c.tools,
 		trustReadOnlyHint: c.trustReadOnlyHint,
 		headers: Object.entries(c.headers).map(([n, v]) => headerView(n, v)),
+		...(c.auth ? { auth: authView(core, c, c.auth, st.lastError) } : {}),
 		secrets,
 		bots: core.bots.list().filter((b) => !b.remote && b.toolGroups.includes(`mcp:${c.name}`)).map((b) => b.name),
 		warnings,
@@ -127,7 +143,7 @@ export function mcpDetail(core: Core, name: string) {
 	};
 }
 
-const KEYS = new Set(["url", "description", "enabled", "headers", "exposure", "timeoutS", "maxTimeoutS", "healthCheckS", "maxResultKB", "tools", "trustReadOnlyHint"]);
+const KEYS = new Set(["url", "description", "enabled", "headers", "exposure", "timeoutS", "maxTimeoutS", "healthCheckS", "maxResultKB", "tools", "trustReadOnlyHint", "auth"]);
 const TOOL_KEYS = new Set(["include", "exclude", "readOnly"]);
 
 function list(v: unknown, where: string): string[] | null {
@@ -164,6 +180,10 @@ export function mcpPatch(body: Record<string, unknown>): McpServerPatch {
 				if (tv !== undefined) t[tk] = list(tv, `tools.${tk}`);
 			}
 			out.tools = t;
+		} else if (k === "auth" && v !== null) {
+			// The settings themselves are checked when the configuration loads (config.ts).
+			if (typeof v !== "object" || Array.isArray(v)) throw new ConfigError('auth must be an object such as { "type": "oauth" }, or null to turn sign-in off');
+			out.auth = v;
 		} else if (k === "description" && typeof v === "string" && !v.trim()) out.description = null;
 		else out[k] = v;
 	}

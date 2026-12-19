@@ -13,17 +13,24 @@
 // - A call on a connection that has been idle is preceded by a ping. A pooled connection to a server that
 //   went away then fails on the ping, not on the call, so the call is not sent on a dead connection (where
 //   a reset would leave its outcome unknown) and is reported as "offline, not sent" instead.
+// - A server with `auth` always sends its OAuth token, and does not connect without one (it may never answer
+//   with a 401): no tokens means `needs_sign_in`, with nothing sent. A 401, or a renewal that the
+//   authorization server refused, moves it there too. Only a sign-in (or a config change, Test, Reconnect)
+//   leaves it: there is nothing to retry on a timer.
 // - A server that does not declare `tools.listChanged` cannot say its list changed (a stateless server has no
 //   stream to say it on, and its list may follow the access it grants this client), so the idle health check
 //   lists its tools instead of pinging, about once every `healthCheckS`.
 import { type CallToolResult, McpClient, McpInitializeRejectedError, type Tool as McpTool, StreamableHttpTransport } from "@earendil-works/pi-mcp";
+import { createMcpAuthProvider, type McpAuthProvider, type McpOAuthSettings, type OAuthChallenge } from "@earendil-works/pi-mcp/oauth";
 import type { McpServerConfig } from "../config.ts";
 import { logger, redact } from "../log.ts";
-import { type Classified, classify, errorText, meansUnreachable } from "./outcome.ts";
+import type { McpAuthStore } from "./auth-store.ts";
+import { CLIENT_NAME } from "./oauth.ts";
+import { type Classified, classify, errorText, meansUnreachable, NEEDS_SIGN_IN } from "./outcome.ts";
 
 const log = logger("mcp");
 
-export type McpState = "disabled" | "connecting" | "online" | "offline" | "needs_key" | "failed" | "closed";
+export type McpState = "disabled" | "connecting" | "online" | "offline" | "needs_key" | "needs_sign_in" | "failed" | "closed";
 
 export type DiscoveredTools = {
 	tools: McpTool[];
@@ -89,6 +96,8 @@ export type ConnectionDeps = {
 	headers: (config: McpServerConfig) => Record<string, string>;
 	/** A reason the URL may not be used (it is this gateway), or undefined. */
 	refuse?: (url: string) => Promise<string | undefined>;
+	/** The token store and the settings of a server's OAuth client (secrets filled in when a renewal needs them). */
+	oauth: { store: McpAuthStore; settings: (config: McpServerConfig) => McpOAuthSettings };
 	fetch?: typeof fetch;
 	version: string;
 	tuning?: Partial<Tuning>;
@@ -137,6 +146,9 @@ export class McpConnection {
 	private retryTimer: ReturnType<typeof setTimeout> | undefined;
 	private healthTimer: ReturnType<typeof setTimeout> | undefined;
 	private closed = false;
+	/** The last challenge a server sent with a 401, for the sign-in that follows (resource metadata address, scope). */
+	private lastChallenge: OAuthChallenge | undefined;
+	private provider: McpAuthProvider | undefined;
 	/** The last trouble state logged, so a server that stays away is logged once, not at every attempt. */
 	private reported: McpState | undefined;
 	/** Whether the tools came from the current connection (not an earlier one). */
@@ -159,6 +171,11 @@ export class McpConnection {
 
 	get state(): McpState {
 		return this.stateValue;
+	}
+
+	/** What the server last asked for when it refused the token (O2's sign-in starts from it). */
+	challenge(): OAuthChallenge | undefined {
+		return this.lastChallenge;
 	}
 
 	status(): ConnectionStatus {
@@ -212,7 +229,7 @@ export class McpConnection {
 			this.lastListAt = Date.now();
 			this.d.onTools(this, this.discovered(client, tools));
 		} catch (error) {
-			const c = classify(error);
+			const c = this.classified(error);
 			this.lastError = redact(`refreshing the tool list failed: ${c.message}`);
 			log.debug("mcp tool refresh failed", { server: this.name, error: c.message });
 			this.afterFailure(client, c);
@@ -252,11 +269,14 @@ export class McpConnection {
 		this.retired.clear();
 		this.setState("closed");
 		await Promise.all(clients.map((c) => c.close().catch(() => undefined)));
+		// A renewal that is under way may have rotated the refresh token: let it be saved.
+		await this.provider?.settled();
 	}
 
 	private refusal(): Classified | undefined {
 		if (this.closed || !this.cfg.enabled) return { kind: "offline", sent: "no", message: "the server is turned off" };
 		if (this.stateValue === "needs_key") return { kind: "auth", sent: "no", message: this.lastError ?? "the server refused the key" };
+		if (this.stateValue === "needs_sign_in") return { kind: "needs_sign_in", sent: "no", message: NEEDS_SIGN_IN };
 		if (this.stateValue === "failed") return { kind: "misconfigured", sent: "no", message: this.lastError ?? "set up wrong" };
 		return undefined;
 	}
@@ -279,7 +299,7 @@ export class McpConnection {
 			this.ok();
 			return { ok: true, result, ms: Date.now() - started };
 		} catch (error) {
-			const outcome = classify(error, deadline.signal.aborted ? "deadline" : opts.signal?.aborted ? "owner" : undefined);
+			const outcome = this.classified(error, deadline.signal.aborted ? "deadline" : opts.signal?.aborted ? "owner" : undefined);
 			if (outcome.kind === "session_expired" && mayResend && !this.closed) {
 				// The spec: a 404 on a session means it is gone and the request was not processed. Start a new
 				// session and send this one request once more.
@@ -301,10 +321,24 @@ export class McpConnection {
 	/** What a failed request says about the server. */
 	private afterFailure(client: McpClient, c: Classified): void {
 		if (this.client !== client || this.closed) return;
-		if (c.kind === "auth") return this.fail("needs_key", c.message);
+		if (this.refused(c)) return;
 		if (meansUnreachable(c.kind)) return this.lost(c.message);
 		if (c.kind === "session_expired") return this.lost("the session expired");
 		if (c.kind === "timeout") void this.healthCheck(true);
+	}
+
+	/** `classify`, except that a refusal on a server that signs in means its sign-in, not a key. */
+	private classified(error: unknown, aborted?: "owner" | "deadline"): Classified {
+		const c = classify(error, aborted);
+		return this.cfg.auth && c.kind === "auth" ? { ...c, kind: "needs_sign_in", message: NEEDS_SIGN_IN } : c;
+	}
+
+	/** Moves the server to the state a refusal calls for (a key, or a sign-in); false when `c` is not one. */
+	private refused(c: Classified): boolean {
+		if (c.kind === "auth") this.fail("needs_key", c.message);
+		else if (c.kind === "needs_sign_in") this.fail("needs_sign_in", c.message);
+		else return false;
+		return true;
 	}
 
 	/** Counts a request on `client` while it runs, and closes a retired client when its last one settles. */
@@ -352,11 +386,14 @@ export class McpConnection {
 		}
 		const refused = await this.d.refuse?.(this.cfg.url);
 		if (refused) return this.fail("failed", refused);
+		const { auth } = this.cfg;
+		if (auth && !this.d.oauth.store.hasTokens(this.name, this.cfg.url)) return this.fail("needs_sign_in", NEEDS_SIGN_IN);
 		const fetchImpl = this.d.fetch ?? globalThis.fetch;
 		const client = new McpClient({ name: "nhermes", version: this.d.version, requestTimeoutMs: this.t.connectBudgetMs });
 		const transport = new StreamableHttpTransport({
 			url: this.cfg.url,
 			headers,
+			...(auth ? { authProvider: this.authProvider() } : {}),
 			// Headers carry the server's key: never follow a redirect with them.
 			fetch: (input, init) => fetchImpl(input, { ...init, redirect: "error" }),
 		});
@@ -402,14 +439,29 @@ export class McpConnection {
 			if (timedOut) return this.fail("offline", `no answer within ${Math.round(this.t.connectBudgetMs / 1000)} s`);
 			// pi-mcp tries `initialize`, then the stateless 2026-07-28 `server/discover`; this is both refused.
 			if (error instanceof McpInitializeRejectedError) return this.fail("failed", `the server refused the MCP handshake (${errorText(error.rejection)}) and did not answer server/discover either (${errorText(error.discoverError)}); is the URL the server's MCP endpoint?`);
-			const c = classify(error);
-			if (c.kind === "auth") return this.fail("needs_key", c.message);
+			const c = this.classified(error);
+			if (this.refused(c)) return;
 			if (c.kind === "rejected" && c.rpcCode === undefined) return this.fail("failed", `${c.message} (is the URL the server's MCP endpoint?)`);
 			if (c.kind === "rejected" || /unsupported protocol version|Invalid MCP initialize/i.test(c.message)) return this.fail("failed", c.message);
 			return this.fail("offline", c.message);
 		} finally {
 			clearTimeout(budget);
 		}
+	}
+
+	/** Sends the stored token and renews it; never starts a sign-in (that is the owner's, in the panel or the app). */
+	private authProvider(): McpAuthProvider {
+		const { store, settings } = this.d.oauth;
+		this.provider = createMcpAuthProvider({
+			serverUrl: this.cfg.url,
+			store: store.forServer(this.name),
+			settings: () => settings(this.cfg),
+			clientName: CLIENT_NAME,
+			onChallenge: (challenge) => {
+				this.lastChallenge = challenge;
+			},
+		});
+		return this.provider;
 	}
 
 	private discovered(client: McpClient, tools: McpTool[]): DiscoveredTools {
@@ -436,7 +488,7 @@ export class McpConnection {
 		void this.connect();
 	}
 
-	private fail(state: "offline" | "needs_key" | "failed", message: string): void {
+	private fail(state: "offline" | "needs_key" | "needs_sign_in" | "failed", message: string): void {
 		const client = this.client;
 		this.client = undefined;
 		this.fresh = false;
@@ -451,12 +503,14 @@ export class McpConnection {
 			wait = Math.round(step * (0.5 + 0.5 * (this.d.random ?? Math.random)()));
 		} else wait = this.t.slowRetryMs;
 		this.clearRetry();
-		this.nextAttemptAt = Date.now() + wait;
-		this.retryTimer = setTimeout(() => {
-			this.retryTimer = undefined;
-			void this.connect();
-		}, wait);
-		this.retryTimer.unref?.();
+		if (state !== "needs_sign_in") {
+			this.nextAttemptAt = Date.now() + wait;
+			this.retryTimer = setTimeout(() => {
+				this.retryTimer = undefined;
+				void this.connect();
+			}, wait);
+			this.retryTimer.unref?.();
+		}
 		this.setState(state);
 	}
 
@@ -493,9 +547,9 @@ export class McpConnection {
 			}
 		} catch (error) {
 			if (this.client !== client) return;
-			const c = classify(error);
+			const c = this.classified(error);
 			log.debug("mcp health check failed", { server: this.name, error: c.message });
-			if (c.kind === "auth") return this.fail("needs_key", c.message);
+			if (this.refused(c)) return;
 			if (c.kind === "session_expired") return this.lost("the session expired");
 			if (++this.misses >= this.t.pingMisses || meansUnreachable(c.kind)) return this.lost(`health check failed: ${c.message}`);
 		}
@@ -508,9 +562,9 @@ export class McpConnection {
 		this.stateValue = next;
 		this.sinceValue = Date.now();
 		if (next === "online") this.reported = undefined;
-		else if ((next === "offline" || next === "needs_key" || next === "failed") && this.reported !== next) {
+		else if ((next === "offline" || next === "needs_key" || next === "needs_sign_in" || next === "failed") && this.reported !== next) {
 			this.reported = next;
-			const msg = next === "offline" ? "mcp server offline; retrying with backoff" : next === "needs_key" ? "mcp server needs a key (missing or refused)" : "mcp server cannot be used";
+			const msg = next === "offline" ? "mcp server offline; retrying with backoff" : next === "needs_key" ? "mcp server needs a key (missing or refused)" : next === "needs_sign_in" ? "mcp server needs a sign-in" : "mcp server cannot be used";
 			log.warn(msg, { server: this.name, error: this.lastError });
 		}
 		this.d.onState(this);

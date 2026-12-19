@@ -3,6 +3,10 @@
 // provably did not run the request (it was never sent, or the server refused it); "unknown" whenever
 // the request may have reached the tool. Nothing here retries anything.
 import { McpAbortError, McpAuthRequiredError, McpConnectionClosedError, McpError, McpHttpError, McpSessionExpiredError, McpTimeoutError } from "@earendil-works/pi-mcp";
+import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
+
+/** What an owner reads when a server that signs in with OAuth has no usable sign-in. */
+export const NEEDS_SIGN_IN = "this server needs a sign-in (MCP, Sign In)";
 
 export type OutcomeKind =
 	| "ok"
@@ -12,6 +16,8 @@ export type OutcomeKind =
 	| "not_sent"
 	/** The server refused the gateway's credentials (or a key is missing): not run. */
 	| "auth"
+	/** The server signs in with OAuth and the gateway has no usable sign-in: not run. */
+	| "needs_sign_in"
 	/** The server refused the request (rate limit, bad request, unknown tool, invalid arguments): not run. */
 	| "rejected"
 	/** The server ran the tool and reports that it failed (`isError: true`). */
@@ -62,6 +68,7 @@ export function classify(error: unknown, aborted: "owner" | "deadline" | undefin
 	if (aborted === "deadline" || error instanceof McpTimeoutError) return { kind: "timeout", sent: "unknown", message };
 	if (aborted === "owner" || error instanceof McpAbortError) return { kind: "cancelled", sent: "unknown", message };
 	if (error instanceof McpSessionExpiredError) return { kind: "session_expired", sent: "no", message, httpStatus: 404 };
+	if (error instanceof McpOAuthAuthorizationRequiredError) return { kind: "needs_sign_in", sent: "no", message: NEEDS_SIGN_IN };
 	if (error instanceof McpAuthRequiredError) return { kind: "auth", sent: "no", message, httpStatus: 401 };
 	if (error instanceof McpHttpError) {
 		const s = error.status;
@@ -105,6 +112,8 @@ export function modelText(o: { kind: OutcomeKind; message: string }, ctx: { serv
 		}
 		case "auth":
 			return `The MCP server "${s}" refused the gateway's credentials (${o.message}). Nothing changed. The owner needs to update the key for "${s}".`;
+		case "needs_sign_in":
+			return `The MCP server "${s}" needs the owner to sign in to it again. The call was not sent, so nothing changed. Tell the owner to sign in (MCP, Sign In) if this is needed now.`;
 		case "misconfigured":
 			return `The MCP server "${s}" is not usable: ${o.message}. The call was not sent, so nothing changed. The owner needs to fix its settings.`;
 		case "rejected":

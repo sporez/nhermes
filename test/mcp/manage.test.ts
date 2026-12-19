@@ -84,6 +84,8 @@ test("panel: add, look at, edit, test and remove an MCP server; key values never
 		assert.equal(edited.status, 200, edited.text);
 		assert.equal((await s.panel("GET", "/mcp/cal")).json.maxResultKB, 200);
 		assert.equal((await s.panel("PATCH", "/mcp/cal", { maxResultKB: 1000 })).status, 400);
+		assert.equal((await s.panel("PATCH", "/mcp/cal", { auth: { type: "oauth", clientId: "abc", clientSecret: "literal-value" } })).status, 400);
+		assert.equal((await s.panel("PATCH", "/mcp/cal", { auth: "oauth" })).status, 400);
 		const hinted = await s.panel("GET", "/mcp/cal");
 		assert.deepEqual(hinted.json.toolList.find((t: { name: string }) => t.name === "list_events").readOnly, "hint");
 

@@ -46,6 +46,9 @@ export function makeBackup(core: Core, out: string, includeSecrets: boolean): { 
 				copy.close();
 			}
 		}
+		// The MCP servers' OAuth tokens: a restored copy whose refresh token has been renewed since asks to sign in again.
+		const mcpAuth = join(core.config.dataDir, "mcp-auth.json");
+		if (existsSync(mcpAuth)) cpSync(mcpAuth, join(data, "mcp-auth.json"));
 		for (const sub of ["workspaces", "ssh", "browser"]) {
 			const from = join(core.config.dataDir, sub);
 			if (existsSync(from)) cpSync(from, join(data, sub), { recursive: true, filter: (p) => !/\/(Cache|Code Cache|GPUCache|Service Worker\/CacheStorage)(\/|$)/.test(p) && !/Singleton(Lock|Socket|Cookie)$/.test(p) });

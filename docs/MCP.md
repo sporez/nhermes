@@ -238,6 +238,7 @@ another, and a call waits only on its own server.
 | `online` | initialized, last request or health check succeeded | sent | 2 failed health checks, or a call outcome that shows the server is unreachable → `offline` (one immediate reconnect first). 401/403 → `needs_key` |
 | `offline` | unreachable; the last snapshot is kept | one on-demand reconnect attempt (3 s budget, shared by concurrent calls, at most every 5 s), then fail fast | backoff timer, a call, or the panel's Test/Reconnect → `connecting` |
 | `needs_key` | the server refused the gateway's credentials | fail fast: the owner must fix the key | the key or config changes, Test/Reconnect, or every 30 min → `connecting` |
+| `needs_sign_in` | the server has `auth: oauth` and there is no usable sign-in: no tokens stored (nothing is sent, not even `initialize`), a 401, or a renewal the authorization server refused | fail fast, not sent: "this server needs a sign-in (MCP, Sign In)"; known tools stay declared | a sign-in saves tokens, config changes, or Test/Reconnect → `connecting` (no timer: there is nothing to retry; `docs/MCP-OAUTH.md`) |
 | `failed` | misconfigured: unsupported protocol version, invalid initialize result, refused URL | fail fast with the reason | config change, Test/Reconnect, or every 30 min → `connecting` |
 
 - **What counts as available.** Only `online` is available. A completed request proves the server
@@ -343,6 +344,7 @@ another, and a call waits only on its own server.
 | `offline` | Not connected and the on-demand attempt failed | No, never sent | "calendar is offline (unreachable since 21:04). The call was not sent; nothing changed." |
 | `not_sent` | Connection refused, DNS failure, host unreachable or connect timeout when sending | No | Same as offline. The server becomes `offline` |
 | `auth` | HTTP 401/403 | No | "calendar refused the gateway's key; nothing changed. The owner needs to update it." → `needs_key` |
+| `needs_sign_in` | The server signs in with OAuth and has no usable sign-in | No, never sent | "calendar needs the owner to sign in again; the call was not sent." → `needs_sign_in` |
 | `rejected` | HTTP 429 or 400; JSON-RPC −32600/−32601/−32602 | No | The server's reason |
 | `tool_error` | Result with `isError: true` | The server ran it and reports failure | The server's content, unchanged |
 | `server_error` | Any other JSON-RPC error, or HTTP 5xx | Unknown | "calendar reported an error: …. It may have partly run; check before repeating it." |
@@ -454,6 +456,9 @@ mcp:
         exclude: []
         readOnly: ["list_*", "get_*", "search_*"]
       trustReadOnlyHint: false
+      # auth: {type: oauth}         # sign in with OAuth instead of a header key (docs/MCP-OAUTH.md): optional clientId,
+      #                             # clientSecret ({{secret:NAME}} only), scope, callbackPort, callbackUrl,
+      #                             # authServerMetadataUrl. An Authorization header is refused with it.
 bots:
   - name: helper
     tools: [memory, web, mcp:calendar]
@@ -571,7 +576,7 @@ Each item is one or more tested commits with their docs.
   - Test 10.
   - Docs: `docs/FEDERATION.md` or `docs/REMOTE-BOT-EDITS.md`.
 - **Later.** Deferred until asked:
-  - OAuth (pi-mcp/oauth, a panel flow like Logins);
+  - OAuth: planned in `docs/MCP-OAUTH.md`;
   - stdio servers (a child process with a scrubbed environment);
   - 2026-07-28 once Pi supports it;
   - `resources/*` tools.

@@ -50,6 +50,12 @@ test("config: an MCP server's defaults, and the mistakes it refuses", async () =
 		bad("    cal:\n      url: https://mcp.example.com/mcp\n      timeoutS: 0\n", /timeoutS must be a number/);
 		bad("    cal:\n      url: https://mcp.example.com/mcp\n      timeoutS: 120\n      maxTimeoutS: 60\n", /maxTimeoutS must be at least timeoutS/);
 		for (const kb of ["3", "257", "64.5", "lots"]) bad(`    cal:\n      url: https://mcp.example.com/mcp\n      maxResultKB: ${kb}\n`, /maxResultKB must be a (whole )?number from 4 to 256/);
+		bad("    cal:\n      url: https://mcp.example.com/mcp\n      auth: {type: oauth}\n      headers: {authorization: Bearer x}\n", /remove the Authorization header/);
+		bad("    cal:\n      url: https://mcp.example.com/mcp\n      auth: {type: oauth, clientId: abc, clientSecret: literal-value}\n", /clientSecret must be a \{\{secret:NAME\}\} reference/);
+		bad("    cal:\n      url: https://mcp.example.com/mcp\n      auth: {type: basic}\n", /auth.type must be oauth/);
+		bad("    cal:\n      url: https://mcp.example.com/mcp\n      auth: {type: oauth, clientID: abc}\n", /clientID is not a setting/);
+		writeFileSync(path, `${BASE}mcp:\n  servers:\n    cal:\n      url: https://mcp.example.com/mcp\n      auth: {type: oauth, clientId: abc, clientSecret: "{{secret:CAL_SECRET}}", scope: "read write", callbackPort: 8765}\n`);
+		assert.deepEqual(loadConfig(path).mcp.servers[0]?.auth, { type: "oauth", clientId: "abc", clientSecret: "{{secret:CAL_SECRET}}", scope: "read write", callbackPort: 8765 });
 		writeFileSync(path, `${BASE}mcp:\n  servers:\n    cal:\n      url: https://mcp.example.com/mcp\n      maxResultKB: 256\n`);
 		assert.equal(loadConfig(path).mcp.servers[0]?.maxResultKB, 256);
 

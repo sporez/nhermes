@@ -306,7 +306,7 @@ type McpView = {
 };
 type McpOptions = { url?: string; header?: string[]; description?: string; "read-only"?: string[]; include?: string[]; exclude?: string[]; exposure?: string };
 
-const STATE_WORDS: Record<string, string> = { online: "online", offline: "offline", connecting: "connecting", needs_key: "needs a key", failed: "set up wrong", disabled: "turned off", closed: "closed" };
+const STATE_WORDS: Record<string, string> = { online: "online", offline: "offline", connecting: "connecting", needs_key: "needs a key", needs_sign_in: "needs a sign-in", failed: "set up wrong", disabled: "turned off", closed: "closed" };
 
 function mcpFields(o: McpOptions): Record<string, unknown> {
 	const out: Record<string, unknown> = {};

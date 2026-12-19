@@ -61,6 +61,21 @@ export type BotConfig = {
 	desktop?: { display?: string };
 };
 
+/** An MCP server's OAuth sign-in (docs/MCP-OAUTH.md). Everything is optional: the gateway registers itself unless a client id is given. */
+export type McpAuthConfig = {
+	type: "oauth";
+	clientId?: string;
+	/** Only a `{{secret:NAME}}` reference, like a credential header. */
+	clientSecret?: string;
+	/** Scopes to ask for; without it, what the server advertises (and `offline_access`, see src/mcp/oauth.ts). */
+	scope?: string;
+	/** For a client registered with a fixed redirect address. */
+	callbackPort?: number;
+	callbackUrl?: string;
+	/** For a server that names the wrong authorization server, or none. */
+	authServerMetadataUrl?: string;
+};
+
 /** An MCP server (`mcp.servers.<name>`), reached over Streamable HTTP. Bots get it as tool group `mcp:<name>`. */
 export type McpServerConfig = {
 	name: string;
@@ -82,6 +97,8 @@ export type McpServerConfig = {
 	tools: { include: string[]; exclude: string[]; readOnly: string[] };
 	/** Also count the server's own readOnlyHint (the spec says hints are untrusted unless the server is). */
 	trustReadOnlyHint: boolean;
+	/** Sign in with OAuth: the gateway holds and renews the token, so no Authorization header is allowed. */
+	auth?: McpAuthConfig;
 };
 
 export const MCP_SERVER_NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;
@@ -339,6 +356,46 @@ function parseSpaces(raw: unknown): SpacesConfig {
 	};
 }
 
+const AUTH_KEYS = new Set(["type", "clientId", "clientSecret", "scope", "callbackPort", "callbackUrl", "authServerMetadataUrl"]);
+
+function parseMcpAuth(raw: unknown, where: string): McpAuthConfig | undefined {
+	if (raw === undefined || raw === null) return undefined;
+	const w = `${where}.auth`;
+	const r = asRecord(raw, w);
+	for (const k of Object.keys(r)) if (!AUTH_KEYS.has(k)) throw new ConfigError(`${w}.${k} is not a setting (${[...AUTH_KEYS].join(", ")})`);
+	if (r.type !== "oauth") throw new ConfigError(`${w}.type must be oauth`);
+	const clientId = str(r.clientId, `${w}.clientId`);
+	const clientSecret = str(r.clientSecret, `${w}.clientSecret`);
+	if (clientSecret !== undefined) {
+		if (!/^\{\{secret:[A-Za-z_][A-Za-z0-9_]*\}\}$/.test(clientSecret)) throw new ConfigError(`${w}.clientSecret must be a {{secret:NAME}} reference: put the value in Keys`);
+		if (!clientId) throw new ConfigError(`${w}.clientSecret needs a clientId`);
+	}
+	const url = (v: unknown, key: string): string | undefined => {
+		const text = str(v, `${w}.${key}`);
+		if (text === undefined) return undefined;
+		try {
+			const u = new URL(text);
+			if (u.protocol === "http:" || u.protocol === "https:") return text;
+		} catch {
+			// falls through to the error below
+		}
+		throw new ConfigError(`${w}.${key} must be an http:// or https:// address`);
+	};
+	const scope = str(r.scope, `${w}.scope`)?.trim();
+	const callbackPort = r.callbackPort === undefined || r.callbackPort === null ? undefined : wholeNumber(r.callbackPort, `${w}.callbackPort`, 0, 1, 65_535);
+	const callbackUrl = url(r.callbackUrl, "callbackUrl");
+	const authServerMetadataUrl = url(r.authServerMetadataUrl, "authServerMetadataUrl");
+	return {
+		type: "oauth",
+		...(clientId ? { clientId } : {}),
+		...(clientSecret ? { clientSecret } : {}),
+		...(scope ? { scope } : {}),
+		...(callbackPort !== undefined ? { callbackPort } : {}),
+		...(callbackUrl ? { callbackUrl } : {}),
+		...(authServerMetadataUrl ? { authServerMetadataUrl } : {}),
+	};
+}
+
 function parseMcpServer(name: string, raw: unknown): McpServerConfig {
 	const where = `mcp server "${name}"`;
 	if (!MCP_SERVER_NAME.test(name)) throw new ConfigError(`${where}: the name must match ${MCP_SERVER_NAME}`);
@@ -360,6 +417,8 @@ function parseMcpServer(name: string, raw: unknown): McpServerConfig {
 		if (!/^[A-Za-z0-9-]+$/.test(k)) throw new ConfigError(`${where}.headers: "${k}" is not a header name`);
 		headers[k] = v;
 	}
+	const auth = parseMcpAuth(r.auth, where);
+	if (auth && Object.keys(headers).some((k) => k.toLowerCase() === "authorization")) throw new ConfigError(`${where}: remove the Authorization header, because with auth the gateway sends the sign-in token itself`);
 	const exposure = str(r.exposure, `${where}.exposure`) ?? "direct";
 	if (exposure !== "direct" && exposure !== "deferred") throw new ConfigError(`${where}.exposure must be direct or deferred`);
 	const tools = asRecord(r.tools, `${where}.tools`);
@@ -383,6 +442,7 @@ function parseMcpServer(name: string, raw: unknown): McpServerConfig {
 			readOnly: strList(tools.readOnly, `${where}.tools.readOnly`) ?? [],
 		},
 		trustReadOnlyHint: r.trustReadOnlyHint === true,
+		...(auth ? { auth } : {}),
 	};
 }
 

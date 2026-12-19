@@ -12,6 +12,7 @@ const STATE = {
 	connecting: ["connecting", ""],
 	offline: ["offline", "warn"],
 	needs_key: ["needs a key", "bad"],
+	needs_sign_in: ["needs a sign-in", "bad"],
 	failed: ["set up wrong", "bad"],
 	disabled: ["turned off", ""],
 	closed: ["closed", ""],
