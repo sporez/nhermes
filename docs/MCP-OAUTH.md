@@ -203,7 +203,7 @@ tool, wait out an expiry to see a renewal, sign out. Record what was verified in
   server's own refusal as a normal result; the model sees it, and the owner can sign in again. The gateway does
   not try to read meaning into result text.
 
-## Later: one server, shared by several machines (proposal, not scheduled)
+## Later: one server, shared by several machines (proposal; now planned in `docs/MCP-SHARED.md`)
 
 Today a server belongs to the gateway that configures it, and other machines reach it only by delegating to a
 bot there (`docs/MCP.md`, decision 8). A simpler model for the owner: **a server lives on one machine (its
