@@ -67,6 +67,10 @@ export async function startServer(core: Core, opts: { host: string; port: number
 		const url = new URL(req.url ?? "/", "http://localhost");
 		const method = req.method ?? "GET";
 		const encrypted = psk !== undefined;
+		const gone = new AbortController();
+		res.on("close", () => {
+			if (!res.writableFinished) gone.abort();
+		});
 		const view = viewCaller(url.pathname, psk);
 		if (view === null) return sendJson(res, 401, { detail: "Unauthorized" });
 		if (view) return core.viewer.serve(req, res, url.pathname, url.search, view);
@@ -110,7 +114,7 @@ export async function startServer(core: Core, opts: { host: string; port: number
 			if (matched === undefined) throw new HttpError(404, "Not Found");
 			if (matched === "method") throw new HttpError(405, "Method Not Allowed");
 			const body = await readJson(req);
-			const result = await matched.handler({ method, path: url.pathname, query: url.searchParams, params: matched.params, body, raw: req, member, psk });
+			const result = await matched.handler({ method, path: url.pathname, query: url.searchParams, params: matched.params, body, raw: req, member, psk, signal: gone.signal });
 			if (result instanceof RawBody) return sendRaw(res, result);
 			sendJson(res, 200, result ?? {});
 		} catch (error) {

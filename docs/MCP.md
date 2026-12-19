@@ -360,6 +360,12 @@ another, and a call waits only on its own server.
   error or a 401/403/429 is the server refusing the request. A 404 on a session is spec-defined. A
   network error before any byte was sent is definite. Everything after sending without a result is
   unknown.
+- **A call to a server another machine shares** (`docs/MCP-SHARED.md`) goes to its home, which makes it and answers
+  with the same outcome, passed through unchanged. Two outcomes are the link's own: the home cannot be reached before
+  the request was written (`not_sent`, "alpha is offline; nothing was sent"), and the link breaks, or the home does
+  not answer within the server's longest call plus 15 s, after it was written (`lost` or `timeout`: it may have run).
+  A refusal by the home (not shared with this machine, no such tool) is `rejected`. A result over 1 MiB is not sent;
+  the answer is a `tool_error` saying so. The home logs `mcp call for <member>`, never the arguments.
 
 ## Retries, timeouts and recovery
 

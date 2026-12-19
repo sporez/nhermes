@@ -3,8 +3,10 @@
 // when that changes. The published view never carries a URL, header, key, token or sign-in setting.
 import type { McpServerConfig } from "../config.ts";
 import type { Members } from "../federation/members.ts";
+import { HttpError } from "../http.ts";
 import { logger } from "../log.ts";
 import { exposed, isReadOnly } from "../tools/mcp.ts";
+import type { CallResult } from "./connection.ts";
 import type { McpServers } from "./servers.ts";
 
 const log = logger("mcp");
@@ -14,6 +16,8 @@ const MAX_DESCRIPTION = 2000;
 /** Default gap between nudges to one member; changes in between are folded into one. */
 const NUDGE_GAP_MS = 1000;
 const NUDGE_TIMEOUT_MS = 3000;
+/** The most a call's answer may weigh between machines. */
+export const MAX_ANSWER_BYTES = 1024 * 1024;
 
 export type SharedTool = { name: string; title?: string; description: string; inputSchema: Record<string, unknown>; readOnly: boolean };
 
@@ -70,6 +74,26 @@ export class SharedMcp {
 	/** The published list for a member. */
 	view(member: string): { servers: SharedServer[] } {
 		return { servers: this.sharedWith(member).map((c) => this.publish(c)) };
+	}
+
+	/**
+	 * A member's call to one of its shared servers (POST /federation/mcp/call). Refused, with nothing sent to the
+	 * server, unless the server is shared with that member and the tool is one it exposes. Approvals were decided on
+	 * the member (docs/MCP-SHARED.md, decision 5). `signal` is the request's: it ends when the member goes away.
+	 * Answers what `McpServers.call` answers, with a result too large for the link turned into an outcome.
+	 */
+	async call(member: string, server: string, tool: string, args: Record<string, unknown>, signal: AbortSignal | undefined): Promise<CallResult> {
+		const c = this.sharedWith(member).find((x) => x.name === server);
+		if (!c) throw new HttpError(403, `the MCP server "${server}" is not shared with ${member}`);
+		const known = this.d.servers.snapshot(server)?.tools.find((t) => t.name === tool);
+		if (!known || !exposed(c, tool)) throw new HttpError(404, `the MCP server "${server}" has no tool "${tool}" for ${member}`);
+		const r = await this.d.servers.call(server, tool, args, { signal, readOnly: isReadOnly(c, known) });
+		log.info(`mcp call for ${member}`, { server, tool, outcome: r.ok ? (r.result.isError ? "tool_error" : "ok") : r.outcome.kind, ms: r.ms });
+		if (r.ok) {
+			const size = Buffer.byteLength(JSON.stringify(r.result));
+			if (size > MAX_ANSWER_BYTES) return { ok: false, ms: r.ms, outcome: { kind: "tool_error", sent: "yes", message: `the result was too large to send between machines (${Math.ceil(size / 1024)} KB; the limit is ${MAX_ANSWER_BYTES / 1024} KB)` } };
+		}
+		return r;
 	}
 
 	private publish(c: McpServerConfig): SharedServer {

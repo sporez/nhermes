@@ -63,6 +63,8 @@ export type MemberTarget = { url: string; tls: ConnectionOptions };
 
 export class FederationError extends Error {
 	readonly status: number;
+	/** For a failure to reach a member: whether the request had been written before it failed (undefined when not known). */
+	requestSent: boolean | undefined;
 	constructor(status: number, message: string) {
 		super(message);
 		this.status = status;
@@ -431,18 +433,18 @@ export class Members {
 		return { url: pskBase(m.url, m.psk_port), tls: this.tlsFor(m) };
 	}
 
-	/** Calls a member's federation API over TLS-PSK. */
-	async call<T = unknown>(m: MemberRow, path: string, body?: unknown, method = "POST", timeoutMs?: number): Promise<T> {
+	/** Calls a member's federation API over TLS-PSK. `signal` closes the request. */
+	async call<T = unknown>(m: MemberRow, path: string, body?: unknown, method = "POST", timeoutMs?: number, signal?: AbortSignal): Promise<T> {
 		try {
 			if (!m.psk_port) throw new FederationError(502, noLink(m.name));
-			const r = await this.answer<T>(m.url, () => pskRequest(pskBase(m.url, m.psk_port!), this.tlsFor(m), method, path, body, timeoutMs ?? 10_000));
+			const r = await this.answer<T>(m.url, () => pskRequest(pskBase(m.url, m.psk_port!), this.tlsFor(m), method, path, body, timeoutMs ?? 10_000, signal));
 			this.seen(m.node_id);
 			return r;
 		} catch (error) {
 			// A refusal (400, 403, 409…) is an answer; only an unreachable member or a lost pairing is a link problem.
 			const answered = error instanceof FederationError && error.status !== 502 && error.status !== 401;
 			if (answered) this.seen(m.node_id);
-			else this.db.run("UPDATE members SET last_error = ? WHERE node_id = ?", error instanceof Error ? error.message : String(error), m.node_id);
+			else if (!signal?.aborted) this.db.run("UPDATE members SET last_error = ? WHERE node_id = ?", error instanceof Error ? error.message : String(error), m.node_id);
 			throw error;
 		}
 	}
@@ -576,7 +578,9 @@ export class Members {
 			if (error instanceof FederationError) throw error;
 			// The member refused our key: the pairing is gone on its side.
 			if (keyRefused(error)) throw new FederationError(401, `${base} no longer accepts this machine's key`);
-			throw new FederationError(502, `${base} is not reachable encrypted (${error instanceof Error ? error.message : String(error)})`);
+			const failed = new FederationError(502, `${base} is not reachable encrypted (${error instanceof Error ? error.message : String(error)})`);
+			failed.requestSent = (error as { requestSent?: boolean }).requestSent;
+			throw failed;
 		}
 		const detail = typeof r.json.detail === "string" ? r.json.detail : undefined;
 		if (r.status < 200 || r.status >= 300) throw new FederationError(r.status === 401 ? 401 : r.status >= 500 ? 502 : r.status, detail ?? `${base} answered ${r.status}`);

@@ -64,11 +64,24 @@ export function pskBase(url: string, port: number): string {
 	return `https://${u.hostname.includes(":") ? `[${u.hostname}]` : u.hostname}:${port}`;
 }
 
-/** One JSON request over PSK. Answers the status and the parsed body (an empty object when it is not JSON). */
-export function pskRequest(base: string, tls: ConnectionOptions, method: string, path: string, body: unknown, timeoutMs: number): Promise<{ status: number; json: Record<string, unknown> }> {
+/** How long a request may take to leave this machine (connect and handshake) before it is given up as never sent. */
+const SEND_BUDGET_MS = 10_000;
+
+/**
+ * One JSON request over PSK. Answers the status and the parsed body (an empty object when it is not JSON). A failure
+ * carries `requestSent`: true once the whole request had been written to the connection (so the other side may have
+ * acted on it), false when it failed while connecting or in the handshake. `signal` closes the request.
+ */
+export function pskRequest(base: string, tls: ConnectionOptions, method: string, path: string, body: unknown, timeoutMs: number, signal?: AbortSignal): Promise<{ status: number; json: Record<string, unknown> }> {
 	const url = new URL(path, base);
 	const payload = body === undefined ? undefined : JSON.stringify(body);
 	return new Promise((resolve, reject) => {
+		let sent = false;
+		let sendTimer: ReturnType<typeof setTimeout> | undefined;
+		const fail = (error: unknown) => {
+			clearTimeout(sendTimer);
+			reject(Object.assign(error instanceof Error ? error : new Error(String(error)), { requestSent: sent }));
+		};
 		const req = https.request(
 			{
 				...tls,
@@ -79,11 +92,13 @@ export function pskRequest(base: string, tls: ConnectionOptions, method: string,
 				agent: false,
 				headers: payload === undefined ? {} : { "content-type": "application/json", "content-length": Buffer.byteLength(payload) },
 				timeout: timeoutMs,
+				...(signal ? { signal } : {}),
 			},
 			(res) => {
 				let text = "";
 				res.setEncoding("utf8");
 				res.on("data", (c: string) => (text += c));
+				res.on("error", fail);
 				res.on("end", () => {
 					let json: Record<string, unknown> = {};
 					try {
@@ -95,8 +110,16 @@ export function pskRequest(base: string, tls: ConnectionOptions, method: string,
 				});
 			},
 		);
+		req.on("finish", () => {
+			sent = true;
+			clearTimeout(sendTimer);
+		});
+		if (timeoutMs > SEND_BUDGET_MS) {
+			sendTimer = setTimeout(() => req.destroy(new Error(`could not connect within ${SEND_BUDGET_MS} ms`)), SEND_BUDGET_MS);
+			sendTimer.unref();
+		}
 		req.on("timeout", () => req.destroy(new Error(`no answer within ${timeoutMs} ms`)));
-		req.on("error", reject);
+		req.on("error", fail);
 		req.end(payload);
 	});
 }

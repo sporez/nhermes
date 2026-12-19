@@ -21,6 +21,8 @@ export type Req = {
 	member?: MemberRow;
 	/** The TLS-PSK handshake identity when the request came over the encrypted port (src/federation/psk.ts). */
 	psk?: string;
+	/** Aborted when the client closes the connection before the answer was sent (a cancelled call). */
+	signal?: AbortSignal;
 };
 
 export type Handler = (req: Req) => unknown | Promise<unknown>;
