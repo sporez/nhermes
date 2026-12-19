@@ -117,6 +117,10 @@ Each phase lands as tested commits and updates `docs/STATUS.md`, `docs/OPERATION
   - `list()` gives providers with login methods and status (decision 6).
   - `start(provider)` gives a session.
   - `answer(id, value)`, `cancel(id)`, `get(id)` and `logout(provider)`.
+  - The session bookkeeping (states, events, one prompt, the limit of four open, the timeout, cancel, the
+    pasted-address fix `callbackAddress`) is `src/core/sign-in-session.ts`, shared with MCP server sign-ins
+    (`docs/MCP-OAUTH.md`); each kind has its own instance and so its own limit. `logins.ts` keeps what is about
+    providers: Pi's flows, status, failures and key checks.
 - Admin API under `/admin/logins` (token). CLI `nhermes auth list | login | logout`.
 - Redaction:
   - A `secret` prompt's answer is registered with the scrubber and never stored in the session.

@@ -1,15 +1,20 @@
 // Provider login sessions on this machine: drives Pi's own OAuth flows (Models.login) in the background so
 // the CLI, the panel and members can show a device code or link, answer a prompt, and cancel. The gateway
 // is the only writer of the credential store (ModelRuntime.login persists it and refreshes the model lists).
-// Sessions live in memory only. A prompt's answer is never stored; a secret answer is also registered for
-// log redaction. Every string that comes from Pi is redacted before it is kept.
+// The session bookkeeping (states, limits, prompts, timeout, cancel) is `sign-in-session.ts`, shared with MCP
+// sign-ins; this file is what is specific to providers: Pi's flows, status, failures and the key checks.
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import type { AuthEvent, AuthInteraction, AuthPrompt, Models } from "@earendil-works/pi-ai";
-import { logger, redact, registerSecret } from "../log.ts";
+import type { AuthInteraction, Models } from "@earendil-works/pi-ai";
+import { logger, redact } from "../log.ts";
 import { declaredProviders, type KeyEnvSources, keyEnvLookup } from "../models/key-env.ts";
 import type { AppDb } from "../store/db.ts";
 import type { ReadKey } from "./secrets.ts";
+import { callbackAddress, type SessionBase, SignInError as LoginError, type SignInEvent, SignInSessions, type SignInPrompt, type SignInState } from "./sign-in-session.ts";
+
+export { callbackAddress };
+/** Kept under its old name: routes map it to an HTTP status. */
+export { LoginError };
 
 const log = logger("logins");
 
@@ -31,38 +36,10 @@ export type LoginProvider = {
  * and for a provider that is not here at all.
  */
 export type SignInNeed = { provider: string; name: string; reason: string; kind: "oauth" | "key" };
-export type LoginPrompt = {
-	type: "text" | "secret" | "select" | "manual_code";
-	message: string;
-	placeholder?: string;
-	options?: { id: string; label: string; description?: string }[];
-};
-export type LoginEvent = { at: number } & (
-	| { type: "info"; message: string; links?: { url: string; label?: string }[] }
-	| { type: "auth_url"; url: string; instructions?: string }
-	| { type: "device_code"; userCode: string; verificationUri: string; expiresInSeconds?: number }
-	| { type: "progress"; message: string }
-);
-export type LoginState = "waiting" | "prompt" | "done" | "failed" | "cancelled";
-export type LoginSession = {
-	id: string;
-	provider: string;
-	state: LoginState;
-	events: LoginEvent[];
-	prompt?: LoginPrompt;
-	startedAt: number;
-	finishedAt?: number;
-	message?: string;
-};
-
-/**
- * A pasted callback address as Pi's flows read it (`new URL()`). Safari copies a local address without its scheme
- * (`127.0.0.1:1455/auth/callback?code=…`), which `new URL()` refuses, so a local one gets `http://`.
- */
-export function callbackAddress(value: string): string {
-	const v = value.trim();
-	return /^(?:127\.0\.0\.1|localhost|\[::1\]):\d+\//i.test(v) ? `http://${v}` : value;
-}
+export type LoginPrompt = SignInPrompt;
+export type LoginEvent = SignInEvent;
+export type LoginState = SignInState;
+export type LoginSession = SessionBase & { provider: string };
 
 /** Pi's wording for a failed sign-in, where it is about the pasted address, in words that say what to do. */
 function plainFailure(message: string): string {
@@ -70,14 +47,6 @@ function plainFailure(message: string): string {
 		return "The address from the browser has no client_id, so the sign-in cannot finish. Start again, and when the browser shows the page that could not load, copy its whole address.";
 	if (/Paste the full callback URL/i.test(message)) return "That is not a whole web address. Copy the address of the page the browser ended on, from the address bar, and paste all of it.";
 	return message;
-}
-
-export class LoginError extends Error {
-	readonly status: number;
-	constructor(status: number, message: string) {
-		super(message);
-		this.status = status;
-	}
 }
 
 /** What ModelRuntime adds over Pi's Models for side-effect-free status (absent on a plain Models). */
@@ -125,20 +94,6 @@ export type ModelOutcome = { provider?: string; stopReason?: string; errorMessag
 
 const NOTIFIED_KEY = "logins.notified.";
 
-const MAX_OPEN = 4;
-const DEFAULT_TIMEOUT_MS = 10 * 60_000;
-const DEVICE_CODE_MARGIN_MS = 30_000;
-const DEFAULT_KEEP_MS = 10 * 60_000;
-
-type Entry = {
-	session: LoginSession;
-	controller: AbortController;
-	pending?: { prompt: LoginPrompt; resolve: (value: string) => void; reject: (reason: unknown) => void };
-	timer?: unknown;
-	/** Why the flow was stopped from here, so the abort is reported as that and not as a Pi error. */
-	stopped?: { state: "cancelled" | "failed"; message: string };
-};
-
 const text = (s: string): string => redact(s);
 
 export class Logins {
@@ -148,17 +103,12 @@ export class Logins {
 	private readonly keySources: KeyEnvSources;
 	private readonly usedProviders: () => ReadonlySet<string>;
 	private readonly listPending?: (providerId: string) => boolean;
-	private readonly now: () => number;
-	private readonly setTimer: (fn: () => void, ms: number) => unknown;
-	private readonly clearTimer: (handle: unknown) => void;
-	private readonly timeoutMs: number;
-	private readonly keepMs: number;
+	private readonly sessions: SignInSessions<{ provider: string }>;
 	private readonly onNeedsSignIn?: (provider: { id: string; name: string }) => void;
 	private readonly onChange?: (providerId: string) => void;
 	private readonly onNeedChange?: (providerIds: string[]) => void;
 	/** Done once the statuses reflect every key change so far. */
 	private rechecked: Promise<void> = Promise.resolve();
-	private readonly entries = new Map<string, Entry>();
 	private readonly lastErrors = new Map<string, string>();
 
 	constructor(o: LoginsOptions) {
@@ -168,15 +118,7 @@ export class Logins {
 		this.keySources = o.keySources ?? {};
 		this.usedProviders = o.usedProviders ?? (() => new Set());
 		this.listPending = o.listPending;
-		this.now = o.now ?? (() => Date.now());
-		this.setTimer = o.setTimer ?? ((fn, ms) => {
-			const t = setTimeout(fn, ms);
-			t.unref();
-			return t;
-		});
-		this.clearTimer = o.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
-		this.timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-		this.keepMs = o.keepMs ?? DEFAULT_KEEP_MS;
+		this.sessions = new SignInSessions({ keyOf: (x) => x.provider, noun: "login", now: o.now, setTimer: o.setTimer, clearTimer: o.clearTimer, timeoutMs: o.timeoutMs, keepMs: o.keepMs });
 		this.onNeedsSignIn = o.onNeedsSignIn;
 		this.onChange = o.onChange;
 		this.onNeedChange = o.onNeedChange;
@@ -335,7 +277,7 @@ export class Logins {
 	 */
 	async list(): Promise<LoginProvider[]> {
 		await this.settled();
-		this.sweep();
+		this.sessions.sweep();
 		const out: LoginProvider[] = [];
 		const keyEnv = keyEnvLookup(this.keySources);
 		for (const p of this.models.getProviders()) {
@@ -347,7 +289,7 @@ export class Logins {
 			if (name) entry.keyEnv = name;
 			const err = this.lastErrors.get(p.id);
 			if (err) entry.lastError = err;
-			const open = this.openFor(p.id);
+			const open = this.sessions.openFor(p.id);
 			if (open) entry.open = open.session.id;
 			out.push(entry);
 		}
@@ -403,106 +345,67 @@ export class Logins {
 		return this.db.get<{ value: string }>("SELECT value FROM settings WHERE key = ?", key)?.value ?? id;
 	}
 
-	private isOpen(e: Entry): boolean {
-		return e.session.state === "waiting" || e.session.state === "prompt";
-	}
-
-	private openFor(provider: string): Entry | undefined {
-		for (const e of this.entries.values()) if (e.session.provider === provider && this.isOpen(e)) return e;
-		return undefined;
-	}
-
-	private sweep(): void {
-		const cutoff = this.now() - this.keepMs;
-		for (const [id, e] of this.entries) if (e.session.finishedAt !== undefined && e.session.finishedAt <= cutoff) this.entries.delete(id);
-	}
-
 	/** Starts a login in the background. `by`: "app", "panel", "cli" or "member:<name>". */
 	start(provider: string, by: string): LoginSession {
-		this.sweep();
 		const p = this.models.getProviders().find((x) => x.id === provider);
 		// A catalog's provider takes only a key, also while it is not here.
 		const catalog = this.keySources.catalogs?.find((c) => c.provider === provider);
 		if (!p && !catalog) throw new LoginError(404, `unknown provider "${provider}"`);
 		if (!p?.auth.oauth?.login) throw new LoginError(400, `${p?.name ?? catalog?.providerName ?? provider} has no sign-in; set its key under Keys instead`);
-		if (this.openFor(provider)) throw new LoginError(409, `a login for ${p.name} is already open`);
-		if ([...this.entries.values()].filter((e) => this.isOpen(e)).length >= MAX_OPEN) throw new LoginError(429, "too many logins are open; finish or cancel one first");
-
-		const entry: Entry = { session: { id: randomUUID(), provider, state: "waiting", events: [], startedAt: this.now() }, controller: new AbortController() };
-		this.entries.set(entry.session.id, entry);
-		this.armTimer(entry, this.timeoutMs);
+		this.sessions.sweep();
+		if (this.sessions.openFor(provider)) throw new LoginError(409, `a login for ${p.name} is already open`);
+		const entry = this.sessions.open({ provider });
 		log.info("login started", { provider, by });
 
 		const interaction: AuthInteraction = {
 			signal: entry.controller.signal,
-			notify: (event) => this.notify(entry, event),
-			prompt: (prompt) => this.ask(entry, prompt),
+			notify: (event) => this.sessions.notify(entry, event),
+			prompt: (prompt) => this.sessions.ask(entry, prompt),
 		};
 		void this.models.login(provider, "oauth", interaction, { getDeviceId: () => this.deviceId() }).then(
 			() => {
 				this.clearFailure(provider);
-				this.finish(entry, "done", `Signed in to ${text(p.name)}`);
+				this.sessions.finish(entry, "done", `Signed in to ${text(p.name)}`);
 				this.changed(provider);
 				log.info("login finished", { provider, by, outcome: "done" });
 			},
 			(error: unknown) => {
 				if (entry.stopped) {
-					this.finish(entry, entry.stopped.state, entry.stopped.message);
+					this.sessions.finish(entry, entry.stopped.state, entry.stopped.message);
 					log.info("login finished", { provider, by, outcome: entry.stopped.state });
 					return;
 				}
 				// The attempt's own failure: a stored sign-in may well still work, so the provider is not marked.
 				const message = plainFailure(text(error instanceof Error ? error.message : String(error))) || "sign-in failed";
-				this.finish(entry, "failed", message);
+				this.sessions.finish(entry, "failed", message);
 				this.changed(provider);
 				log.warn("login finished", { provider, by, outcome: "failed", error: message });
 			},
 		);
-		return this.view(entry);
+		return this.sessions.view(entry);
 	}
 
 	get(id: string): LoginSession {
-		this.sweep();
-		const e = this.entries.get(id);
-		if (!e) throw new LoginError(404, "unknown login");
-		return this.view(e);
+		return this.sessions.get(id);
 	}
 
 	/** Answers the pending prompt. A secret answer is registered for redaction and kept nowhere. */
 	answer(id: string, value: string): LoginSession {
-		const e = this.entries.get(id);
-		if (!e) throw new LoginError(404, "unknown login");
-		const pending = e.pending;
-		if (!pending || e.session.state !== "prompt") throw new LoginError(409, "this login is not waiting for an answer");
-		if (pending.prompt.type === "select" && !pending.prompt.options?.some((o) => o.id === value)) throw new LoginError(400, "choose one of the offered options");
-		const given = pending.prompt.type === "manual_code" ? callbackAddress(value) : value;
-		if (pending.prompt.type === "secret" || pending.prompt.type === "manual_code") {
-			registerSecret(value);
-			registerSecret(given);
-		}
-		e.pending = undefined;
-		e.session.state = "waiting";
-		e.session.prompt = undefined;
-		pending.resolve(given);
-		return this.view(e);
+		return this.sessions.answer(id, value);
 	}
 
 	cancel(id: string, by = "panel"): LoginSession {
-		const e = this.entries.get(id);
-		if (!e) throw new LoginError(404, "unknown login");
-		if (this.isOpen(e)) {
-			this.stop(e, "cancelled", "Cancelled");
-			log.info("login cancelled", { provider: e.session.provider, by });
-		}
-		return this.view(e);
+		const e = this.sessions.entry(id);
+		if (this.sessions.cancel(e)) log.info("login cancelled", { provider: e.session.provider, by });
+		return this.sessions.view(e);
 	}
 
 	/** Removes the stored login for a provider (and stops an open login for it). */
 	async logout(provider: string, by = "panel"): Promise<{ ok: true }> {
 		const p = this.models.getProviders().find((x) => x.id === provider);
 		if (!p) throw new LoginError(404, `unknown provider "${provider}"`);
-		const open = this.openFor(provider);
-		if (open) this.stop(open, "cancelled", "Cancelled");
+		const open = this.sessions.openFor(provider);
+		if (open) this.sessions.cancel(open);
 		await this.models.logout(provider);
 		this.clearFailure(provider);
 		this.changed(provider);
@@ -512,89 +415,6 @@ export class Logins {
 
 	/** Cancels every open login (shutdown). */
 	close(): void {
-		for (const e of this.entries.values()) if (this.isOpen(e)) this.stop(e, "cancelled", "Cancelled");
-	}
-
-	private view(e: Entry): LoginSession {
-		const s = e.session;
-		return { ...s, events: s.events.map((x) => ({ ...x })), prompt: s.prompt ? { ...s.prompt, options: s.prompt.options?.map((o) => ({ ...o })) } : undefined };
-	}
-
-	private armTimer(e: Entry, ms: number): void {
-		if (e.timer !== undefined) this.clearTimer(e.timer);
-		e.timer = this.setTimer(() => {
-			if (this.isOpen(e)) this.stop(e, "failed", "Timed out waiting for the sign-in to finish");
-		}, ms);
-	}
-
-	/** Ends the flow from this side: the abort makes Pi's login reject, which then reports `stopped`. */
-	private stop(e: Entry, state: "cancelled" | "failed", message: string): void {
-		e.stopped = { state, message };
-		const pending = e.pending;
-		e.pending = undefined;
-		pending?.reject(new Error(message));
-		e.controller.abort(new Error(message));
-		// Mark it at once: a flow that ignores the abort must not stay open.
-		this.finish(e, state, message);
-	}
-
-	private finish(e: Entry, state: LoginState, message: string): void {
-		if (e.timer !== undefined) this.clearTimer(e.timer);
-		e.timer = undefined;
-		if (e.session.finishedAt !== undefined) return;
-		e.session.state = state;
-		e.session.message = message;
-		e.session.prompt = undefined;
-		e.session.finishedAt = this.now();
-	}
-
-	private notify(e: Entry, event: AuthEvent): void {
-		if (!this.isOpen(e)) return;
-		const at = this.now();
-		switch (event.type) {
-			case "info":
-				e.session.events.push({ at, type: "info", message: text(event.message), ...(event.links ? { links: event.links.map((l) => ({ url: text(l.url), ...(l.label ? { label: text(l.label) } : {}) })) } : {}) });
-				break;
-			case "auth_url":
-				e.session.events.push({ at, type: "auth_url", url: text(event.url), ...(event.instructions ? { instructions: text(event.instructions) } : {}) });
-				break;
-			case "device_code":
-				e.session.events.push({ at, type: "device_code", userCode: text(event.userCode), verificationUri: text(event.verificationUri), ...(event.expiresInSeconds ? { expiresInSeconds: event.expiresInSeconds } : {}) });
-				if (event.expiresInSeconds) this.armTimer(e, event.expiresInSeconds * 1000 + DEVICE_CODE_MARGIN_MS);
-				break;
-			case "progress":
-				e.session.events.push({ at, type: "progress", message: text(event.message) });
-				break;
-		}
-	}
-
-	private ask(e: Entry, prompt: AuthPrompt): Promise<string> {
-		if (!this.isOpen(e)) return Promise.reject(new Error("login is over"));
-		const shown: LoginPrompt = {
-			type: prompt.type,
-			message: text(prompt.message),
-			...("placeholder" in prompt && prompt.placeholder ? { placeholder: text(prompt.placeholder) } : {}),
-			...(prompt.type === "select" ? { options: prompt.options.map((o) => ({ id: o.id, label: text(o.label), ...(o.description ? { description: text(o.description) } : {}) })) } : {}),
-		};
-		return new Promise<string>((resolve, reject) => {
-			const pending = { prompt: shown, resolve, reject };
-			e.pending = pending;
-			e.session.state = "prompt";
-			e.session.prompt = shown;
-			// The flow withdraws a prompt it no longer needs (a callback won the race against a pasted code).
-			prompt.signal?.addEventListener(
-				"abort",
-				() => {
-					if (e.pending !== pending) return;
-					e.pending = undefined;
-					if (this.isOpen(e)) {
-						e.session.state = "waiting";
-						e.session.prompt = undefined;
-					}
-					reject(new Error("prompt withdrawn"));
-				},
-				{ once: true },
-			);
-		});
+		this.sessions.close();
 	}
 }
