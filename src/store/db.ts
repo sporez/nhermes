@@ -379,6 +379,16 @@ const MIGRATIONS: readonly string[] = [
 	ALTER TABLE sessions ADD COLUMN ephemeral INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE sessions ADD COLUMN context INTEGER NOT NULL DEFAULT 1;
 	`,
+	// 24: the MCP servers each member shares with this machine, as it last published them (kept while it is offline)
+	`
+	CREATE TABLE remote_mcp (
+		node_id TEXT NOT NULL,
+		server TEXT NOT NULL,
+		view TEXT NOT NULL,
+		updated_at REAL NOT NULL,
+		PRIMARY KEY (node_id, server)
+	);
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

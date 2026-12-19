@@ -26,6 +26,7 @@ import { WakeUps } from "./core/wakeups.ts";
 import { Settings } from "./core/settings.ts";
 import { Members, type MembersOptions } from "./federation/members.ts";
 import { MemberChats } from "./federation/chats.ts";
+import { McpRoster } from "./federation/mcp-roster.ts";
 import { Roster } from "./federation/roster.ts";
 import { type AgentChange, Engine } from "./engine/engine.ts";
 import { logger } from "./log.ts";
@@ -109,6 +110,8 @@ export type Core = {
 	settings: Settings;
 	members: Members;
 	roster: Roster;
+	/** The MCP servers members share with this machine, last known (docs/MCP-SHARED.md). */
+	mcpRoster: McpRoster;
 	/** The owner's chats with members' bots on the client API. */
 	memberChats: MemberChats;
 	secrets: Secrets;
@@ -205,6 +208,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	const bots = new Bots(config, db);
 	const members = new Members(db, config, options.members);
 	const roster = new Roster(db, members);
+	const mcpRoster = new McpRoster(db, members, () => config.mcp.servers.map((s) => s.name));
+	roster.also(() => mcpRoster.sync());
 	const reviewer = new JevReviewer(config, { fetch: options.reviewFetch });
 	const reviewLog = new ReviewLog(db);
 	const updates = new Updates(db, options.updates);
@@ -303,6 +308,10 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		onChange: (name) => hub.publishGlobal({ type: "mcp.changed", name }),
 	});
 	mcp.onStateChanged((name) => hub.publishGlobal({ type: "mcp.changed", name }));
+	// Clients follow the shared servers under their local names, as they follow a local server.
+	mcpRoster.onChange((names) => {
+		for (const name of names) hub.publishGlobal({ type: "mcp.changed", name });
+	});
 	sharedMcp = new SharedMcp({ servers: mcp, configs: () => config.mcp.servers, members });
 	mcpTools = new McpTools({ servers: mcp, toolGroups, configs: () => config.mcp.servers });
 	mcp.onToolsChanged(() => mcpTools?.republish());
@@ -543,6 +552,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		settings,
 		members,
 		roster,
+		mcpRoster,
 		memberChats,
 		secrets,
 		catalogs,

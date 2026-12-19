@@ -9,6 +9,7 @@ import { tempDir } from "../helpers.ts";
 function upgradeFrom(path: string, version: number, prepare: (db: AppDb) => void): AppDb {
 	const db = new AppDb(path);
 	// Recreate the older schema before replaying migrations that add columns.
+	if (version < 24) db.db.exec("DROP TABLE remote_mcp");
 	if (version < 23) db.db.exec(`
 		ALTER TABLE sessions DROP COLUMN ephemeral;
 		ALTER TABLE sessions DROP COLUMN context;

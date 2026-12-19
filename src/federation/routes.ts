@@ -44,7 +44,7 @@ export function federationRoutes(core: Core): Router {
 	// What this machine shares with the caller, and the caller's nudge that the list it holds of ours is stale.
 	// They read and refresh; neither changes a setting, so a connection on a replaced key may use them.
 	r.on("GET", "/federation/mcp/shared", (q) => core.sharedMcp.view(member(q).name));
-	r.on("POST", "/federation/mcp/changed", (q) => (member(q), { ok: true }));
+	r.on("POST", "/federation/mcp/changed", (q) => (void core.mcpRoster.refresh(member(q).node_id).catch(() => {}), { ok: true }));
 	r.on("POST", "/federation/introduce", (q) => federationCall(() => (m.introduce(member(q), obj(q.body)), { ok: true })));
 	r.on("POST", "/federation/forget", (q) => federationCall(() => (m.forget(member(q), obj(q.body)), { ok: true })));
 	r.on("POST", "/federation/removed", (q) => (m.removed(member(q)), { ok: true }));

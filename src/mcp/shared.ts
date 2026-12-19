@@ -53,6 +53,7 @@ export class SharedMcp {
 	private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
 	private readonly lastNudge = new Map<string, number>();
 	private readonly warned = new Set<string>();
+	private closed = false;
 
 	constructor(deps: SharedMcpDeps) {
 		this.d = deps;
@@ -109,6 +110,7 @@ export class SharedMcp {
 
 	/** Call after a signal that may change what a member sees: a server's tools or state, the configuration, or the members. */
 	changed(): void {
+		if (this.closed) return;
 		const members = this.d.members.list();
 		const ids = new Set(members.map((m) => m.node_id));
 		for (const id of this.told.keys()) if (!ids.has(id)) this.told.delete(id);
@@ -142,6 +144,7 @@ export class SharedMcp {
 	}
 
 	close(): void {
+		this.closed = true;
 		for (const t of this.timers.values()) clearTimeout(t);
 		this.timers.clear();
 	}

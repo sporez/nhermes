@@ -16,7 +16,7 @@ export type RemoteBot = { nodeId: string; node: string; bot: string; displayName
 type Published = { name: string; display_name: string; description: string; model: string; thinking: string };
 
 /** Text from another machine that ends up in prompts: one line, printable, bounded. */
-function clean(text: unknown, max: number): string {
+export function clean(text: unknown, max: number): string {
 	return String(text ?? "")
 		.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
 		.replace(/\s+/g, " ")
@@ -42,10 +42,16 @@ export class Roster {
 	private readonly db: AppDb;
 	private readonly members: Members;
 	private syncing: Promise<void> | undefined;
+	private readonly alongside: (() => Promise<void>)[] = [];
 
 	constructor(db: AppDb, members: Members) {
 		this.db = db;
 		this.members = members;
+	}
+
+	/** Something else fetched from every member in the same rounds (the MCP servers they share, src/federation/mcp-roster.ts). */
+	also(fetch: () => Promise<void>): void {
+		this.alongside.push(fetch);
 	}
 
 	list(): RemoteBot[] {
@@ -68,7 +74,7 @@ export class Roster {
 
 	private async fetchAll(): Promise<void> {
 		this.db.run("DELETE FROM remote_bots WHERE node_id NOT IN (SELECT node_id FROM members)");
-		await Promise.allSettled(this.members.list().map((view) => this.fetchOne(view.node_id)));
+		await Promise.allSettled([...this.members.list().map((view) => this.fetchOne(view.node_id)), ...this.alongside.map((f) => f())]);
 	}
 
 	private async fetchOne(nodeId: string): Promise<void> {
