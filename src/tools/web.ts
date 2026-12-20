@@ -1,9 +1,11 @@
 // Web and HTTP tools. Credentials never pass through the model: a request names `{{secret:NAME}}` and
 // the gateway substitutes the value of environment variable NAME if the bot's config lists it under
-// `secrets:`. Known secret values are scrubbed from what the tool returns.
+// `secrets:` (src/core/bot-keys.ts; the owner is asked first to give a bot a key from Keys it lacks).
+// Known secret values are scrubbed from what the tool returns.
 import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
+import { SECRET_REF } from "../core/bot-keys.ts";
 import { cardableResult } from "../core/cards.ts";
 import { pageMeta } from "../core/page-meta.ts";
 import { redact, registerSecret } from "../log.ts";
@@ -114,12 +116,12 @@ export function webFeature(late: LateServices): Feature {
 		for (const n of names) registerSecret(process.env[n]);
 		return new Set(names);
 	};
-	const hasSecret = (value: string): boolean => /\{\{secret:[A-Z0-9_]+\}\}/.test(value);
+	const hasSecret = (value: string): boolean => new RegExp(SECRET_REF.source).test(value);
 	const substitute = (value: string, allowed: Set<string>): string =>
-		value.replace(/\{\{secret:([A-Z0-9_]+)\}\}/g, (_m, name: string) => {
-			if (!allowed.has(name)) throw new Error(`secret ${name} is not available to this bot (add it to the bot's secrets list)`);
+		value.replace(SECRET_REF, (_m, name: string) => {
+			if (!allowed.has(name)) throw new Error(`secret ${name} is not available to this bot: the owner can give it to this bot in Keys or in the bot's settings`);
 			const v = process.env[name];
-			if (!v) throw new Error(`secret ${name} is not set on the gateway`);
+			if (!v) throw new Error(`secret ${name} is not set on the gateway: the owner can add it in Keys`);
 			return v;
 		});
 

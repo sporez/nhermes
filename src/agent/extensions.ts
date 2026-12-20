@@ -5,9 +5,10 @@ import type { Context } from "@earendil-works/chord/context";
 import { defineExtension, type Extension, hook, section, ToolTask } from "@earendil-works/pi-durable";
 import type { ApprovalMode, Config } from "../config.ts";
 import type { Approvals } from "../core/approvals.ts";
+import { type BotKeys, listOf } from "../core/bot-keys.ts";
 import type { Bot } from "../core/bots.ts";
 import { isConfigCall, managesGateway } from "../core/classify.ts";
-import { decide, describeCall, NOT_APPROVED, strictest } from "../core/policy.ts";
+import { type Choice, decide, describeCall, NOT_APPROVED, strictest } from "../core/policy.ts";
 import type { JevReviewer, ReviewLog, ReviewRequest } from "../core/review.ts";
 import type { Sessions } from "../core/sessions.ts";
 import type { TranscriptRow } from "../core/transcript.ts";
@@ -48,6 +49,8 @@ export type AgentDeps = {
 	machine?: () => string;
 	/** An MCP server's tool by its tool name, for the policy (src/tools/mcp.ts). */
 	mcpTool?: (name: string) => { server: string; tool: string; readOnly: boolean } | undefined;
+	/** Which bots may use which keys: a web request naming a key its bot lacks asks the owner to give it (src/core/bot-keys.ts). */
+	botKeys?: () => BotKeys;
 };
 
 /** Messages in a chat that the gateway wrote, not the owner (delegation reports, scheduled prompts, wake-ups). */
@@ -224,6 +227,45 @@ export function guardExtension(deps: AgentDeps): Extension {
 					if ((config || managesGateway(call.name, args, bot.name)) && fromMember && deps.managed?.() !== true) {
 						return { block: `${call.name} is not available to work another machine started: this machine does not let other machines manage it` };
 					}
+					// Made only when something is asked, so calls that run at once leave no listener on the run's signal.
+					const cancelled = () => {
+						const controller = new AbortController();
+						context.abortSignal?.addEventListener("abort", () => controller.abort(), { once: true });
+						return controller.signal;
+					};
+					const delegated = (text: string) => (attention === row.id ? text : `${text} (asked by ${bot.displayName} in a delegated task)`);
+					const askOwner = (card: { command: string; description: string; keys: string[]; choices: Choice[]; chatLabel?: string; allowLabel?: string }, signal: AbortSignal) =>
+						approvals.ask(
+							{
+								sessionId: attention,
+								toolCallId: call.id,
+								callSessionId: row.id,
+								bot: bot.name,
+								toolName: call.name,
+								...card,
+								// Nobody watches a scheduled run: its card waits (and notifies) until the task comes due again.
+								...(job ? { unattended: { until: deps.deadline?.(attention) } } : {}),
+							},
+							signal,
+						);
+					// A key from Keys the bot has not been given: giving it changes this machine's settings, so only the owner
+					// answers, in every mode, and the bot keeps it. The request itself is then decided like any other.
+					const wanted = (await deps.botKeys?.().wanted(bot, call.name, args)) ?? [];
+					if (wanted.length > 0) {
+						const names = listOf(wanted);
+						const what = `give ${bot.displayName} the key${wanted.length === 1 ? "" : "s"} ${names} for its web requests`;
+						if (fromMember && deps.managed?.() !== true) return { block: `${bot.displayName} has not been given ${names}, and work another machine started cannot give it keys: this machine does not let other machines manage it` };
+						const choice = await askOwner({
+							command: describeCall(call.name, args),
+							description: delegated(`${what} (it keeps ${wanted.length === 1 ? "it" : "them"}; you can take ${wanted.length === 1 ? "it" : "them"} away in Keys or in its settings)`),
+							keys: [],
+							choices: ["once", "deny"],
+							allowLabel: `Let ${bot.displayName} use ${names}`,
+						}, cancelled());
+						log.info("key request", { session: row.id, bot: bot.name, keys: wanted, choice });
+						if (choice === "deny") return { block: `${NOT_APPROVED} (${what})` };
+						deps.botKeys!().grant(bot.name, wanted);
+					}
 					const reviewer = deps.reviewer?.active() ? deps.reviewer : undefined;
 					const decision = decide(
 						{ name: call.name, arguments: args },
@@ -231,8 +273,7 @@ export function guardExtension(deps: AgentDeps): Extension {
 					);
 					if (decision.action === "allow") return undefined;
 					if (decision.action === "deny") return { block: decision.description };
-					const controller = new AbortController();
-					context.abortSignal?.addEventListener("abort", () => controller.abort(), { once: true });
+					const signal = cancelled();
 					// In Smart mode Jev answers ordinary changes, a scheduled run's too (judged against the task the
 					// owner wrote); the owner still gets the always-ask list, Ask mode, and work another machine's bot
 					// started (its human is not here). The owner's own chat relayed from a member is reviewed like a
@@ -249,30 +290,20 @@ export function guardExtension(deps: AgentDeps): Extension {
 								command: decision.command,
 								...ctx,
 							},
-							controller.signal,
+							signal,
 						);
 						reviewId = deps.reviewLog?.record({ sessionId: row.id, attentionId: attention, bot: bot.name, tool: call.name, command: decision.command, reasons: decision.description, outcome });
 						log.info("review", { session: row.id, tool: call.name, keys: decision.keys, outcome: outcome.kind, reason: outcome.reason });
 						if (outcome.kind === "allow") return undefined;
 						note = ` · ${outcome.reason}`;
 					}
-					const choice = await approvals.ask(
-						{
-							sessionId: attention,
-							toolCallId: call.id,
-							callSessionId: row.id,
-							bot: bot.name,
-							toolName: call.name,
-							command: config ? (deps.describeConfig?.(bot, call.name, args) ?? decision.command) : decision.command,
-							description: `${attention === row.id ? decision.description : `${decision.description} (asked by ${bot.displayName} in a delegated task)`}${note}`,
-							keys: decision.keys,
-							choices: decision.choices,
-							// Nobody watches a scheduled run: its card waits (and notifies) until the task comes due again.
-							...(job ? { unattended: { until: deps.deadline?.(attention) } } : {}),
-							...(decision.chatLabel ? { chatLabel: decision.chatLabel } : {}),
-						},
-						controller.signal,
-					);
+					const choice = await askOwner({
+						command: config ? (deps.describeConfig?.(bot, call.name, args) ?? decision.command) : decision.command,
+						description: `${delegated(decision.description)}${note}`,
+						keys: decision.keys,
+						choices: decision.choices,
+						...(decision.chatLabel ? { chatLabel: decision.chatLabel } : {}),
+					}, signal);
 					log.info("approval", { session: row.id, tool: call.name, keys: decision.keys, choice });
 					if (reviewId !== undefined) deps.reviewLog?.ownerAnswered(reviewId, choice);
 					if (choice === "deny") return { block: `${NOT_APPROVED} (${decision.description})` };

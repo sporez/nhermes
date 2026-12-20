@@ -60,7 +60,7 @@ export function manageRoutes(core: Core): Router {
 
 	r.on("GET", "/federation/manage", async (q) => {
 		allowed(q);
-		const view = await editorView(core);
+		const { keys: _keys, ...view } = await editorView(core);
 		// The member's editor gets the settings it can change; hosts, workspaces and key names stay here.
 		const bots = view.bots.map((b) => ({ ...b, config: Object.fromEntries(Object.entries(b.config).filter(([k]) => k === "name" || MEMBER_BOT_KEYS.has(k))) }));
 		return { node: core.members.self().name, ...view, bots };

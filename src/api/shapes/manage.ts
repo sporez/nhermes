@@ -35,7 +35,7 @@ export function keyJson(core: Core, k: SecretInfo) {
 			// Set in the file but not in this process's environment yet.
 		}
 	}
-	return { name: k.name, set: k.set, source: k.source, description: k.description, usedBy: k.usedBy, hint };
+	return { name: k.name, set: k.set, source: k.source, description: k.description, usedBy: k.usedBy, hint, botIds: core.botKeys.botsWith(k.name), forBots: k.forBots };
 }
 
 export function softwareJson(core: Core, s: SoftwareStatus) {

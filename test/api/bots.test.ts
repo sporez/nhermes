@@ -211,6 +211,11 @@ test("a member's bot is edited on its own machine, once that machine allows it",
 		await fails(a.api("POST /bots", { name: "newbie", node: "beta" }), "not_allowed");
 
 		b.core.members.setManaged(true);
+		// A member's bot's settings name none of its machine's keys: those are given on that machine.
+		const theirs = await a.api<{ choices: Record<string, unknown>; editableKeys: string[] }>(`GET /bots/${id}/settings`);
+		assert.equal(theirs.choices.keys, undefined);
+		assert.ok(!theirs.editableKeys.includes("secrets"));
+		await fails(a.api(`PATCH /bots/${id}`, { secrets: ["X_KEY"] }), "invalid_params", /only on beta/);
 		// Beta's gateway settings, read and changed from here; this gateway's own name is this gateway.
 		assert.equal((await a.api<{ node: string }>("GET /gateway/settings", { node: "beta" })).node, "beta");
 		assert.equal((await a.api<{ node: string }>("GET /gateway/settings", { node: "alpha" })).node, "alpha");

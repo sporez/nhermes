@@ -48,7 +48,7 @@ async function statusScreen() {
 		a.description && h("div", { class: "muted small" }, a.description),
 		h("div", { class: "field" }),
 		h("div", { class: "row" },
-			h("button", { class: "primary", on: { click: answer(a, "once") } }, "Allow once"),
+			h("button", { class: "primary", on: { click: answer(a, "once") } }, a.allowLabel || "Allow once"),
 			a.choices.includes("chat") && h("button", { on: { click: answer(a, "chat") } }, a.chatLabel || "Allow for this chat"),
 			h("button", { class: "danger", on: { click: answer(a, "deny") } }, "Deny"))));
 

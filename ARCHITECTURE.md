@@ -181,7 +181,7 @@ work to such a bot gains nothing a card would not show. Work another machine sta
 | Group | Tools | Notes |
 |---|---|---|
 | `files`, `shell` | `read`, `write`, `edit`, `bash` | Pi Durable's own, run in the bot's env (local or SSH) |
-| `web` | `web_fetch`, `http_request` | `fetch` with size/time limits; credentials as `{{secret:NAME}}` for env vars the bot lists under `secrets:`, scrubbed from results |
+| `web` | `web_fetch`, `http_request` | `fetch` with size/time limits; credentials as `{{secret:NAME}}` for env vars the bot lists under `secrets:`, scrubbed from results. `core/bot-keys.ts` owns those lists: the owner gives keys from Keys or a bot's settings, or allows the guard's card when a bot names a key it lacks; nHermes's own keys are never given |
 | `memory` | `remember`, `recall`, `forget`, `memory_list`, `memory_update`, `chat_search`, `chat_read` | Scoped to the bot; shared spaces only when granted; chats are the bot's own with the owner |
 | `skills` | `skill` (load a SKILL.md by name) | The prompt lists names + descriptions only |
 | `schedule` | `schedule_create/list/update/delete/run/history`, `wake_me`, `wake_cancel` | Same service the app's Scheduled section uses. `wake_me` (`src/tools/wake.ts`) wakes the bot later in the same chat: a background `nh.wake` task owned by the chat's conversation sleeps (Durable's task `sleep`), then posts the bot's note as a follow-up. The task is the only record; `core/wakeups.ts` lists the ones sleeping for clients, so a restart refills it as Durable resumes them, and Stop aborts them with the chat's other background work |

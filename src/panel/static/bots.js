@@ -176,7 +176,42 @@ function botEditor(bot, ctx) {
 		field("Instructions", instr, `Currently from ${sourceNote}. Saving writes them to the bot's config entry${ctx.node ? ` on ${ctx.node}` : ""}.`),
 		h("div", { class: "row between" }, h("button", { class: "primary", on: { click: save } }, "Save"), h("button", { class: "danger", on: { click: remove } }, "Remove bot")),
 		skillsCard(bot, ctx),
+		!ctx.node && keysCard(bot),
 		promptCard(bot, ctx));
+}
+
+/** The keys from Keys this bot may use in its web requests ({{secret:NAME}}), each switched on or off on the spot. Local bots only: a member's bots get keys in its own panel. */
+function keysCard(bot) {
+	const body = h("div");
+	const load = () => run(async () => {
+		const data = await api("GET", "/secrets");
+		const keys = data.secrets.filter((k) => k.forBots);
+		const row = (k) => {
+			const box = h("input", { type: "checkbox", checked: k.bots.includes(bot.name) });
+			box.addEventListener("change", () => run(async () => {
+				const others = k.bots.filter((n) => n !== bot.name);
+				try {
+					const r = await api("PUT", `/secrets/${encodeURIComponent(k.name)}/bots`, { bots: box.checked ? [...others, bot.name] : others });
+					k.bots = r.bots;
+					toast(`${bot.name} ${box.checked ? "can use" : "can no longer use"} ${k.name}`);
+				} catch (e) {
+					box.checked = !box.checked;
+					throw e;
+				}
+			}));
+			return h("label", { class: "skill" }, box,
+				h("div", { class: "grow" },
+					h("div", { class: "row" }, h("strong", { class: "mono" }, k.name), !k.set && badge("not set", "warn")),
+					k.description && h("div", { class: "muted small" }, k.description)));
+		};
+		body.replaceChildren(h("div", {},
+			!bot.effective.tools.includes("web") && h("div", { class: "notice warn small" }, "The web tool group is off for this bot, so it cannot make web requests with these."),
+			keys.length ? keys.map(row) : h("div", { class: "muted small" }, "No keys yet. Add them in the Keys tab."),
+			h("div", { class: "hint" }, "The bot puts a key in its web requests as {{secret:NAME}} and never sees the value, but it can send it to any address. When it needs a key it doesn't have, you're asked. nHermes's own keys (the gateway token, notification, review and model provider keys) can't be given to bots."),
+		));
+	});
+	const details = h("details", { class: "card", on: { toggle: () => details.open && load() } }, h("summary", {}, "Keys"), body);
+	return details;
 }
 
 /** Every skill this bot could use, its own and the global ones, each switched on or off on the spot. */

@@ -43,6 +43,8 @@ export type CommandApproval = RequestBase & {
 	choices: Choice[];
 	/** The "chat" choice as the card shows it ("Allow all git commands in this chat"). */
 	chatLabel?: string;
+	/** The "once" choice as the card shows it, when allowing does more than run this call ("Let ops use UNIFI_API_KEY"). */
+	allowLabel?: string;
 };
 
 /** A bot's `ask` waiting for the owner's answer (src/core/questions.ts). */

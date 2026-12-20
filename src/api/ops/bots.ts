@@ -102,6 +102,7 @@ async function create(p: Params, cx: OpContext) {
 	const fields = fieldsOf(p, LOCAL_KEYS);
 	for (const [k, v] of Object.entries(fields)) if (v === null) delete fields[k];
 	checkModel(cx, fields);
+	await cx.core.botKeys.checkEdit(undefined, fields.secrets);
 	cx.core.settings.addBot({ ...entry, ...fields, name } as BotConfig);
 	return { bot: botJson(cx.core, cx.core.bots.get(name)!) };
 }
@@ -119,6 +120,7 @@ async function update(p: Params, cx: OpContext) {
 	const fields = fieldsOf(p, LOCAL_KEYS);
 	if (Object.keys(fields).length === 0) throw new ApiError("invalid_params", "Nothing to change.");
 	checkModel(cx, fields);
+	await cx.core.botKeys.checkEdit(bot.name, fields.secrets);
 	cx.core.settings.editBot(bot.name, fields as BotPatch);
 	return { bot: refreshed(cx, bot) };
 }

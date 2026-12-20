@@ -309,6 +309,20 @@ test("panel: keys are write-only, review settings and the review log", async () 
 		assert.equal(JSON.stringify(listed.json).includes("sk-or-panel"), false, "no value comes back");
 		assert.ok((listed.json.secrets as { name: string; set: boolean }[]).some((s) => s.name === "OPENROUTER_API_KEY" && s.set));
 		assert.deepEqual((await panel("POST", "/secrets/OPENROUTER_API_KEY/hint")).json, { hint: "…cdef" });
+		// Bots that may use a key: given from Keys, listed on the key, never the review key or another of nHermes's own.
+		assert.equal((await panel("PUT", "/secrets/PANEL_SITE_KEY_T", { value: "site-key-0123456789" })).status, 200);
+		assert.deepEqual((await panel("PUT", "/secrets/PANEL_SITE_KEY_T/bots", { bots: ["ops"] })).json, { bots: ["ops"] });
+		const keys = (await panel("GET", "/secrets")).json as { secrets: { name: string; bots: string[]; forBots: boolean }[]; bots: { name: string }[] };
+		const site = keys.secrets.find((k) => k.name === "PANEL_SITE_KEY_T")!;
+		assert.deepEqual([site.bots, site.forBots], [["ops"], true]);
+		assert.equal(keys.secrets.find((k) => k.name === "OPENROUTER_API_KEY")!.forBots, false);
+		assert.ok(keys.bots.some((b) => b.name === "ops"));
+		const refused = await panel("PUT", "/secrets/OPENROUTER_API_KEY/bots", { bots: ["ops"] });
+		assert.equal(refused.status, 400);
+		assert.match(String(refused.json.detail), /nHermes's own keys/);
+		assert.equal((await panel("PATCH", "/bots/ops", { secrets: ["PANEL_SITE_KEY_T", "OPENROUTER_API_KEY"] })).status, 400);
+		assert.equal((await panel("PUT", "/secrets/PANEL_SITE_KEY_T/bots", { bots: [] })).status, 200);
+		assert.equal(core.config.bots.find((b) => b.name === "ops")!.secrets, undefined);
 		const state = (await panel("GET", "/state")).json as { review: { active: boolean; keySet: boolean; allowThreshold: number } };
 		assert.deepEqual([state.review.keySet, state.review.active, state.review.allowThreshold], [true, true, 0.8]);
 		assert.equal((await panel("PATCH", "/gateway", { review: { allowThreshold: 0.9 } })).status, 200);

@@ -8,6 +8,7 @@ import { type AgentDeps, fullGroundRules, guardExtension, personaExtension, type
 import { type Config, scrubbedShellEnv } from "./config.ts";
 import { Approvals } from "./core/approvals.ts";
 import { Attachments, type PdfRenderer } from "./core/attachments.ts";
+import { BotKeys } from "./core/bot-keys.ts";
 import { type Bot, Bots } from "./core/bots.ts";
 import { Hub } from "./core/events.ts";
 import { Logins } from "./core/logins.ts";
@@ -116,6 +117,8 @@ export type Core = {
 	/** The owner's chats with members' bots on the client API. */
 	memberChats: MemberChats;
 	secrets: Secrets;
+	/** Which bots may use which keys (their `secrets:` lists). */
+	botKeys: BotKeys;
 	/** Providers whose model list is fetched once their key is set. */
 	catalogs: ProviderCatalogs;
 	reviewer: JevReviewer;
@@ -438,6 +441,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		machine: () => members.self().name,
 		roomOwnerMessages: (id) => rooms?.ownerMessages(id),
 		mcpTool: (name) => mcpTools?.lookup(name),
+		botKeys: () => botKeys,
 	};
 	// MCP tools live in their own extension, which is re-installed when a server's tool list changes.
 	const allTools: ToolRegistration[] = [...new Map([...[...toolGroups.entries()].filter(([g]) => !g.startsWith("mcp:")).flatMap(([, tools]) => tools), ...alwaysTools, ...contextTools].map((t) => [t.name, t])).values()];
@@ -503,6 +507,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			sharedMcp?.changed();
 		},
 	});
+	const botKeys = new BotKeys(config, secrets, () => settings);
 	// Before folding: an edit is refused while config.yaml still names a tool group this version lacks.
 	const retired = settings.withBackup(() => settings.dropRetired());
 	if (retired.length > 0) log.info("removed retired tool groups and settings from config.yaml", { bots: retired });
@@ -557,6 +562,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		mcpRoster,
 		memberChats,
 		secrets,
+		botKeys,
 		catalogs,
 		reviewer,
 		reviewLog,

@@ -13,7 +13,7 @@ export type EditorEntry = Editor["bots"][number];
 const ms = (seconds: number | null | undefined): number | null => (seconds ? Math.round(seconds * 1000) : null);
 
 /** What an editor needs for one bot: its settings, what they come to, and the choices it picks from. */
-export function settingsJson(botId: string, entry: EditorEntry, choices: Pick<Editor, "models" | "toolGroups" | "spaces">, editableKeys: string[]) {
+export function settingsJson(botId: string, entry: EditorEntry, choices: Pick<Editor, "models" | "toolGroups" | "spaces"> & Partial<Pick<Editor, "keys">>, editableKeys: string[]) {
 	const { instructionsFrom, ...effective } = entry.effective;
 	const { peer: _peer, ...rest } = effective;
 	return {
@@ -21,7 +21,8 @@ export function settingsJson(botId: string, entry: EditorEntry, choices: Pick<Ed
 		config: entry.config,
 		effective: { ...rest, instructionsFrom },
 		editableKeys,
-		choices: { models: choices.models, toolGroups: choices.toolGroups, spaces: choices.spaces },
+		// A member's choices have no keys: its bots get keys in its own settings.
+		choices: { models: choices.models, toolGroups: choices.toolGroups, spaces: choices.spaces, ...(choices.keys ? { keys: choices.keys } : {}) },
 	};
 }
 

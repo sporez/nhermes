@@ -42,8 +42,9 @@
 // `network-invite.json` (its code replaced by a stand-in), `network-preview.json` (gamma looking at alpha's
 // code) and `network-offline.json` (beta switched off). Keys: `keys.json`, `key-set.json` (set here and on
 // beta), `key-send-refused.json` (beta not accepting keys), `key-send.json` (one machine unknown),
-// `key-set-member.json` (set on beta only), `error-key-member-refused.json` (that refused) and
-// `key-hint.json`. Every bot's spaces: `spaces-all.json`, `spaces-all-view.json` and `spaces-close.json`;
+// `key-set-member.json` (set on beta only), `error-key-member-refused.json` (that refused), `key-hint.json`,
+// `key-set-bots.json` (the bots that may use a key) and `approvals-key.json` (a bot's card for a key it lacks,
+// with `allowLabel`). Every bot's spaces: `spaces-all.json`, `spaces-all-view.json` and `spaces-close.json`;
 // permission reviews: `reviews.json`. Upkeep, from a gateway running from files on disk with a throwaway
 // checkout: `gateway-connect.json`, `gateway-token.json`, `gateway-new-token.json` (the token replaced by a
 // stand-in), `gateway-token-pending.json` (one waiting for the restart), `gateway-reload.json`,
@@ -447,6 +448,20 @@ try {
 	save("key-set.json", await a.api("PUT /keys/WEATHER_API_KEY", { value: "sk-fixture-weather-000000001234", alsoOn: ["beta"] }));
 	save("key-send.json", await a.api("POST /keys/WEATHER_API_KEY/send", { to: ["beta", "delta"] }));
 	save("key-hint.json", await a.api("POST /keys/WEATHER_API_KEY/hint"));
+	// No config.yaml to edit here: main is given the key in memory, and the answer is what `keys.setBots` gives back.
+	a.core.config.bots.find((x) => x.name === "main")!.secrets = ["WEATHER_API_KEY"];
+	save("key-set-bots.json", { key: (await a.api<{ items: { name: string }[] }>("GET /keys")).items.find((k) => k.name === "WEATHER_API_KEY") });
+	// A bot naming a key it has not been given: the owner's card, with the allow button's own words (denied here).
+	const keyChat = await app.call<{ session: { id: string } }>("sessions.create", { botId: "ops" });
+	a.faux.setResponses([
+		fauxAssistantMessage([fauxToolCall("http_request", { method: "GET", url: "http://127.0.0.1:9/forecast", headers: { "X-API-KEY": "{{secret:WEATHER_API_KEY}}" } })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxText("I wasn't given the weather key.")]),
+	]);
+	await app.call("sessions.submit", { id: keyChat.session.id, text: "What's the forecast?" });
+	const keyAsk = await app.waitEvent((e) => e.event === "approval.requested" && (e.data.approval as { sessionId: string }).sessionId === keyChat.session.id, 10000);
+	save("approvals-key.json", await a.api("GET /approvals"));
+	await app.call("approvals.answer", { id: (keyAsk.data.approval as { id: string }).id, choice: "deny" });
+	await app.waitEvent((e) => e.event === "turn.finished" && e.sessionId === keyChat.session.id, 15000);
 	save("keys.json", await a.api("GET /keys"));
 	save("tool-groups.json", await a.api("GET /tool-groups"));
 	save("bot-settings.json", await a.api("GET /bots/main/settings"));

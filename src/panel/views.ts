@@ -31,6 +31,8 @@ export async function editorView(c: Core) {
 		models: (await modelChoices(c)).models,
 		bots: view.bots.filter((b) => own.has(b.name)),
 		spaces: [...new Set(c.config.bots.flatMap((b) => b.sharedMemory ?? []))].sort(),
+		/** The keys in Keys a bot can be given for its web requests (its `secrets:` list); never a value. */
+		keys: (await c.secrets.list()).filter((k) => k.forBots).map((k) => ({ name: k.name, set: k.set, description: k.description })),
 		/** What a new bot gets for the settings it leaves out. */
 		defaults: { model: c.config.defaults.model, thinking: c.config.defaults.thinking, approvals: c.config.defaults.approvals, tools: DEFAULT_TOOL_GROUPS, recentChats: 5 },
 	};

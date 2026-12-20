@@ -35,7 +35,12 @@ export type SecretInfo = {
 	/** A change applies only after a restart. */
 	restartOnly: boolean;
 	updatedAt: number | null;
+	/** Whether bots can be given it: not one the gateway reads itself (src/core/bot-keys.ts). */
+	forBots: boolean;
 };
+
+/** What a key is used for when the gateway itself reads it; bots and MCP servers are the other uses. */
+const ownUse = (usedBy: string) => !usedBy.startsWith("bot ") && !usedBy.startsWith("mcp:");
 
 type Line = { raw: string; name?: string };
 
@@ -151,12 +156,24 @@ export class Secrets {
 		const file = this.inFile();
 		for (const k of providers) if (k.awaited || this.source(k.name, file) !== "unset") add(k.name, `API key for the ${k.providerName} models`, `models: ${k.provider}`);
 		for (const b of c.bots) {
-			for (const n of b.secrets ?? []) add(n, "A key the bot may use in web requests ({{secret:NAME}})", `bot ${b.name}`);
+			for (const n of b.secrets ?? []) add(n, "A key bots use in their web requests ({{secret:NAME}})", `bot ${b.name}`);
 		}
 		for (const s of c.mcp.servers) {
 			for (const n of new Set(Object.values(s.headers).flatMap(secretRefs))) add(n, `Key for the MCP server ${s.name} (sent in its request headers)`, `mcp:${s.name}`);
 		}
 		return out;
+	}
+
+	/** The keys the gateway reads itself: its token, the notification, push and review keys, and every model provider's, set or not. */
+	private own(providers: ReadKey[]): Set<string> {
+		const out = new Set([...providers.map((k) => k.name), ...this.providerKeys.map((k) => k.name)]);
+		for (const [name, e] of this.catalogue(providers)) if ([...e.usedBy].some(ownUse)) out.add(name);
+		return out;
+	}
+
+	/** Whether a bot can be given this key: any name but the gateway's own keys. */
+	async forBots(name: string): Promise<boolean> {
+		return !this.own(await this.keysRead()).has(name);
 	}
 
 	/** Redacts the keys the service environment supplies (not only the ones in secrets.env) for every name the gateway knows. */
@@ -174,18 +191,20 @@ export class Secrets {
 		const providers = await this.keysRead();
 		const file = this.inFile();
 		const cat = this.catalogue(providers);
+		const own = this.own(providers);
 		const names = [...new Set([...cat.keys(), ...file.keys()])].sort();
 		return names.map((name) => {
 			const known = cat.get(name);
 			const source = this.source(name, file);
 			return {
 				name,
-				description: known?.description ?? "Not used by anything this gateway knows of",
+				description: known?.description ?? (own.has(name) ? "Not used by anything this gateway knows of" : "Not used yet: give it to a bot to use in its web requests"),
 				usedBy: [...(known?.usedBy ?? [])],
 				set: source !== "unset",
 				source,
 				restartOnly: known?.restartOnly ?? false,
 				updatedAt: this.updatedAt(name),
+				forBots: !own.has(name),
 			};
 		});
 	}

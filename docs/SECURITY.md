@@ -65,6 +65,18 @@ work, not a reboot.
 Bots cannot read or change nHermes's own configuration, secrets or databases. They can still run the
 programs inside skill folders.
 
+## Keys a bot may use
+
+A key you put in Keys stays on the machine until you give it to a bot. A bot then puts it in its web requests
+by name (`{{secret:NAME}}`) and never sees the value, but it can send the key to any address. So:
+
+- You give a key to bots in Keys ("Bots that can use it") or in a bot's settings (Keys).
+- When a bot names a key from Keys it hasn't been given, you get a card, in every mode, never Jev: **Let Ops
+  use WEATHER_API_KEY**. Allowing gives the bot that key for good; take it away in Keys or in its settings.
+  Work another machine started asks only when this machine lets other machines manage it.
+- nHermes's own keys (the gateway token, the notification, push and review keys, and every model provider's key)
+  are never given to a bot, and no card offers them. A name that isn't in Keys isn't offered either.
+
 ## Answering a card
 
 A card names the bot, the command, and why it asked. You can choose:

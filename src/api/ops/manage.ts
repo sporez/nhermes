@@ -9,6 +9,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { APPROVAL_MODES, type ApprovalMode, THINKING_LEVELS, type ThinkingLevel } from "../../config.ts";
 import { loadAction, pruneActions, runCheck, runRestart, runRollback, runUpdate, startDoctor, startPiUpdate } from "../../core/actions.ts";
 import { clientAddresses, gatewayToken } from "../../core/connect.ts";
+import { SECRET_NAME } from "../../core/secrets.ts";
 import type { GatewayPatch } from "../../core/settings.ts";
 import { jobJson, ms, runJson } from "../../core/job-shapes.ts";
 import { type JobInput, type NotifyPolicy } from "../../core/scheduler.ts";
@@ -106,7 +107,7 @@ function keyName(cx: OpContext, p: Params): string {
 
 async function keyOf(cx: OpContext, name: string) {
 	const k = (await cx.core.secrets.list()).find((s) => s.name === name);
-	return k ? keyJson(cx.core, k) : { name, set: false, source: "unset", description: "", usedBy: [], hint: null };
+	return k ? keyJson(cx.core, k) : { name, set: false, source: "unset", description: "", usedBy: [], hint: null, botIds: [], forBots: await cx.core.secrets.forBots(name) };
 }
 
 // ---- Scheduled tasks ----
@@ -273,6 +274,22 @@ export const manageOps: Op[] = [
 			await cx.core.logins.settled();
 			const key = await keyOf(cx, name);
 			return { key, restartNeeded, members: await sendKey(cx.core, name, value, alsoOn) };
+		}),
+	},
+	{
+		// Which of this machine's bots may use the key in web requests (their `secrets:` lists).
+		name: "keys.setBots",
+		http: "PUT /keys/:name/bots",
+		handle: owner(async (p, cx) => {
+			const name = p.str("name");
+			if (!SECRET_NAME.test(name)) throw new ApiError("invalid_params", "A key's name uses letters, digits and _, starting with a letter or _.");
+			const ids = p.optList("botIds");
+			if (ids === undefined) throw new ApiError("invalid_params", "botIds is required (an empty list takes the key from every bot).");
+			const bots = ids.map((id) => botOf(cx, id));
+			const remote = bots.filter((b) => b.remote);
+			if (remote.length > 0) throw new ApiError("invalid_params", `${remote.map((b) => b.displayName).join(", ")} ${remote.length === 1 ? "is" : "are"} on another machine; give keys there, in that machine's own settings.`);
+			await cx.core.botKeys.setBots(name, bots.map((b) => b.name));
+			return { key: await keyOf(cx, name) };
 		}),
 	},
 	{

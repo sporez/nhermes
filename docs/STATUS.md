@@ -530,6 +530,18 @@ memory off leaves out pinned memories, recap and all seven memory tools (Durable
 work a quick chat delegates is not kept, has memory off too, and is kept with it. The migration test covers
 existing chats. No live model or deployed gateway was used.
 
+## Keys for bots
+
+Automated with temporary gateways and faux models (2026-12-19). `test/api/bot-keys.test.ts`: a key is given to
+bots from Keys (`keys.setBots`) and from a bot's settings (`bots.update` `secrets`), listed on the key (`botIds`)
+and offered in the bot's editor (`choices.keys`), and written to `config.yaml`; the gateway token, a catalog
+provider's key and a `models.json` provider's key are refused everywhere, while a list that already names one keeps
+it. A bot naming a key from Keys it lacks gets the owner's card even in YOLO (`allowLabel`, `once` and `deny`):
+denied, nothing is sent; allowed, the key is in the bot's list and the next request asks nothing. nHermes's own keys
+and names not in Keys get no card. Work another machine started gets no card, and no key, until this machine
+lets other machines manage it. `test/panel/panel.test.ts` covers the panel's route and refusal, and
+`test/api/bots.test.ts` that a member's bot settings carry no key names. No live model or deployed gateway was used.
+
 ## Pi 1.10.0
 
 The six Pi packages moved from 1.2.0 to 1.10.0 together (2026-12-17). Automated: `npm run test:upstream`, with a new

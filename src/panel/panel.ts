@@ -17,6 +17,7 @@ import { clientAddresses, gatewayToken } from "../core/connect.ts";
 import { describeSpec } from "../core/schedule.ts";
 import { specOf } from "../core/scheduler.ts";
 import type { SessionSpend } from "../core/sessions.ts";
+import { BotKeyError } from "../core/bot-keys.ts";
 import { SecretError } from "../core/secrets.ts";
 import { UpdateError } from "../core/updates.ts";
 import type { BotPatch, GatewayPatch } from "../core/settings.ts";
@@ -218,11 +219,16 @@ export class Panel {
 			};
 		});
 		r.on("POST", "/panel/api/reload", () => c.settings.reload());
-		r.on("POST", "/panel/api/bots", (q) => {
+		r.on("POST", "/panel/api/bots", async (q) => {
 			const b = obj(q.body);
+			await c.botKeys.checkEdit(undefined, b.secrets);
 			return c.settings.addBot({ ...(b as BotConfig), name: str(b.name, "name") });
 		});
-		r.on("PATCH", "/panel/api/bots/:name", (q) => c.settings.editBot(q.params.name!, obj(q.body) as BotPatch));
+		r.on("PATCH", "/panel/api/bots/:name", async (q) => {
+			const b = obj(q.body);
+			await c.botKeys.checkEdit(q.params.name!, b.secrets);
+			return c.settings.editBot(q.params.name!, b as BotPatch);
+		});
 		r.on("DELETE", "/panel/api/bots/:name", (q) => c.settings.removeBot(q.params.name!));
 		r.on("GET", "/panel/api/bots/:name/prompt", (q) => promptView(c, this.localBot(q.params.name!)));
 		r.on("GET", "/panel/api/bots/:name/skills", (q) => skillsView(c, this.localBot(q.params.name!)));
@@ -338,7 +344,12 @@ export class Panel {
 		});
 
 		// Keys (secrets.env): names, status and where they are used; values go in, never come back out.
-		r.on("GET", "/panel/api/secrets", async () => ({ secrets: await c.secrets.list(), acceptsFromMembers: c.members.managed(), members: c.members.list().map((m) => ({ name: m.name, reachable: m.reachable })) }));
+		r.on("GET", "/panel/api/secrets", async () => ({
+			secrets: (await c.secrets.list()).map((k) => ({ ...k, bots: c.botKeys.botsWith(k.name) })),
+			bots: c.config.bots.map((b) => ({ name: b.name, displayName: c.bots.get(b.name)?.displayName ?? b.name })),
+			acceptsFromMembers: c.members.managed(),
+			members: c.members.list().map((m) => ({ name: m.name, reachable: m.reachable })),
+		}));
 		const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 		r.on("PUT", "/panel/api/secrets/:name", async (q) => {
 			const b = obj(q.body);
@@ -358,6 +369,13 @@ export class Panel {
 			return result;
 		});
 		r.on("POST", "/panel/api/secrets/:name/hint", (q) => ({ hint: c.secrets.hint(q.params.name!) }));
+		// Which of this machine's bots may use the key in web requests.
+		r.on("PUT", "/panel/api/secrets/:name/bots", async (q) => {
+			const bots = obj(q.body).bots;
+			if (!Array.isArray(bots) || !bots.every((x) => typeof x === "string")) throw new HttpError(400, "bots must be a list of bot names");
+			await c.botKeys.setBots(q.params.name!, bots);
+			return { bots: c.botKeys.botsWith(q.params.name!) };
+		});
 		r.on("POST", "/panel/api/token/new", () => c.secrets.newToken());
 		r.on("PATCH", "/panel/api/network/settings", (q) => {
 			const { managed } = obj(q.body);
@@ -471,7 +489,7 @@ export class Panel {
 		r.on("GET", "/panel/api/status", () => ({
 			running: c.sessions.runningCount(),
 			// Questions are answered in the app; the panel lists the approvals.
-			approvals: c.approvals.allPending().flatMap((a) => (a.kind !== "approval" ? [] : [{ id: a.requestId, sessionId: a.sessionId, bot: a.bot, tool: a.toolName, command: a.command, description: a.description, choices: a.choices, chatLabel: a.chatLabel ?? null, createdAt: a.createdAt }])),
+			approvals: c.approvals.allPending().flatMap((a) => (a.kind !== "approval" ? [] : [{ id: a.requestId, sessionId: a.sessionId, bot: a.bot, tool: a.toolName, command: a.command, description: a.description, choices: a.choices, chatLabel: a.chatLabel ?? null, allowLabel: a.allowLabel ?? null, createdAt: a.createdAt }])),
 			// Running spaces (times in seconds, like everything else here); the owner can delete one below.
 			spaces: c.spaces.list().map((x) => ({ id: x.id, bot: x.bot, createdAt: x.createdAt / 1000, lastUsed: x.lastUsed / 1000, watching: x.watching, controlling: x.controlling, idleMinutes: c.config.spaces.idleMinutes })),
 			jobs: c.scheduler.list().map((j) => {
@@ -521,7 +539,7 @@ export class Panel {
 
 function translate(error: unknown): { status: number; message: string } {
 	if (error instanceof HttpError) return { status: error.status, message: error.message };
-	if (error instanceof ConfigError) return { status: 400, message: error.message };
+	if (error instanceof ConfigError || error instanceof BotKeyError) return { status: 400, message: error.message };
 	if (error instanceof FederationError) return { status: error.status, message: error.message };
 	if (error instanceof RemoteError) return { status: 502, message: error.message };
 	if (error instanceof MemoryAccessError) return { status: 403, message: error.message };

@@ -11,7 +11,7 @@ import type { Choice } from "./policy.ts";
 import { type Answers, checkAnswers, checkQuestions, type Question, type QuestionOutcome, replyAnswers } from "./questions.ts";
 
 /** A request another machine raised (docs/API.md "Approvals"), as this gateway asks it again with the choices it offered. */
-export type ForwardedRequest = { toolName: string; command: string; description: string; choices: Choice[]; chatLabel?: string; question?: { caption: string; questions: Question[] } };
+export type ForwardedRequest = { toolName: string; command: string; description: string; choices: Choice[]; chatLabel?: string; allowLabel?: string; question?: { caption: string; questions: Question[] } };
 /** What goes back to `approvals.answer` there. */
 export type ForwardedAnswer = { choice: string; values?: Answers };
 
@@ -27,6 +27,7 @@ export function forwardedRequest(a: Record<string, unknown>): ForwardedRequest {
 		description: str(a.description, "needs approval"),
 		choices: choices.includes("deny") ? choices : ["once", "deny"],
 		...(typeof a.chatLabel === "string" ? { chatLabel: a.chatLabel } : {}),
+		...(typeof a.allowLabel === "string" ? { allowLabel: a.allowLabel } : {}),
 		...(question ? { question } : {}),
 	};
 }
@@ -158,7 +159,7 @@ export class Approvals {
 			return o.answered ? { choice: "answer", values: o.values } : { choice: "dismiss" };
 		}
 		// "Allow for this chat" is kept by the machine that asked, so nothing is stored here.
-		const choice = await this.ask({ sessionId: here.sessionId, bot: here.bot, toolName: r.toolName, command: r.command, description: here.description, keys: [], choices: r.choices, ...(r.chatLabel ? { chatLabel: r.chatLabel } : {}) }, signal);
+		const choice = await this.ask({ sessionId: here.sessionId, bot: here.bot, toolName: r.toolName, command: r.command, description: here.description, keys: [], choices: r.choices, ...(r.chatLabel ? { chatLabel: r.chatLabel } : {}), ...(r.allowLabel ? { allowLabel: r.allowLabel } : {}) }, signal);
 		return { choice };
 	}
 

@@ -235,6 +235,12 @@ also be set on other machines in the network, on those that allow "Let my other 
 default, under Network). From the nHermes app a key can also be set on one member only, without saving it on
 this gateway.
 
+A bot can use a key in its web requests only once you give it to that bot: tick it under "Bots that can use
+it" on the key (Keys tab, or when adding the key), or in the bot's own Keys section (Bots tab; in the app, the
+bot's settings). Both edit the bot's `secrets:` list in `config.yaml`. When a bot asks for a key it hasn't been
+given, you get a card ("Let ops use UNIFI_API_KEY"); allowing it adds the key to the bot's list. The gateway
+token, the notification, push and review keys and the model providers' keys are never given to bots.
+
 ## Signing in to model providers
 
 For providers that use a subscription or account login (xAI/Grok, ChatGPT, OpenAI Codex, GitHub Copilot,

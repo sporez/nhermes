@@ -83,7 +83,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick", "mcp.oauth", "mcp.shared"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick", "mcp.oauth", "mcp.shared", "keys.bots"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -97,7 +97,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
   Every bot's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
   Sessions), `sessions.updateWaiting` (see Chat operations), `projects` (see Projects), `pi.updates` (see Pi updates), `push.apns` (see Push notifications),
-  `sessions.quick` (see Quick chats), `mcp.oauth` (see MCP server sign-ins), `mcp.shared` (see Shared MCP servers).
+  `sessions.quick` (see Quick chats), `mcp.oauth` (see MCP server sign-ins), `mcp.shared` (see Shared MCP servers), `keys.bots` (see Keys for bots).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -190,11 +190,12 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `gateway.newToken` | `POST /gateway/token/new` | | `{token, tokenEnv, restartNeeded: true}`: a new token, in force after the next restart |
 | `gateway.logs` | `GET /gateway/logs` | | `lines?` (200, at most 500). `{lines}`: what this process logged |
 | `gateway.usage` | `GET /gateway/usage` | | `days?` (30, at most 366), `botId?`. See Usage analytics |
-| `keys.list` | `GET /keys` | | `{items: [{name, set, source, description, usedBy, hint}]}`. Never a value. See Keys |
+| `keys.list` | `GET /keys` | | `{items: [{name, set, source, description, usedBy, hint, botIds, forBots}]}`. Never a value. See Keys |
 | `keys.set` | `PUT /keys/:name` | | `value`, `alsoOn?` (member names). `{key, restartNeeded, members: [{name, ok, error?}]}`. With `node` (a member's name), that member only: `{node, restartNeeded}`. The gateway's own token answers `not_allowed`. See Keys |
 | `keys.delete` | `DELETE /keys/:name` | | `{key, restartNeeded}` |
 | `keys.send` | `POST /keys/:name/send` | | `to` (member names). `{members: [{name, ok, error?}]}` |
 | `keys.hint` | `POST /keys/:name/hint` | | `{hint}` |
+| `keys.setBots` | `PUT /keys/:name/bots` | | `botIds` (this gateway's bots; `[]` takes the key from all). `{key}`. See Keys for bots |
 | `projects.list` | `GET /projects` | | `cursor?`. Returns `{items: [Project], nextCursor}`, including archived projects |
 | `projects.create` | `POST /projects` | | `name` and optional settings (see Projects). Returns `{project}` |
 | `projects.update` | `PATCH /projects/:id` | | One or more settings. Returns `{project}` |
@@ -779,7 +780,7 @@ reads the log from any `seq`.
 gateway keeps it, `effective` what is in force (`displayName`, `description`, `model` as `provider/id`,
 `thinking`, `tools`, `approvals`, `recentChats`, `audience`, `default`, `instructions`,
 `instructionsFrom`), `editableKeys` what may be changed from here, and `choices` the models, tool groups and
-shared memory spaces to pick from. For a member's bot it comes from that machine, which shows only what members
+shared memory spaces to pick from, and for this gateway's bots the keys it can be given (`keys`, see Keys for bots). For a member's bot it comes from that machine, which shows only what members
 may change (never its host, workspace or keys), and changes need its "Let my other machines manage this
 one" switch (`not_allowed` until it is on). Without the switch a client can still read a shared bot's skills
 (`bots.skills`) and prompt (`bots.prompt`), list that machine's MCP servers and test one.
@@ -974,6 +975,30 @@ comes out: only whether it is set, where from, and its last characters.
   when it refuses the name or value, and `not_found` for a name that is not in the network. `node` together
   with `alsoOn` is `invalid_params`. Without `node`, or with this gateway's own name, it is this gateway, as
   above. A member's keys are not listed here.
+
+### Keys for bots
+
+A key in Keys is only on the machine. A bot puts one in its web requests as `{{secret:NAME}}` (the
+`http_request` tool) once the owner has given it to that bot: the bot's `secrets` list in its config. The bot never
+sees the value, but it can send it to any address, so nHermes's own keys (the gateway token, the notification,
+push and review keys, and every model provider's key, set or not) are never given to a bot. With feature
+`keys.bots`:
+
+- `keys.list` gives each key `botIds`, this gateway's bots that may use it, and `forBots`, false for nHermes's own
+  keys.
+- `keys.setBots` gives the key to exactly the bots in `botIds` and takes it from the others. A key not set yet can
+  be given (the bots use it once it is). `invalid_params` for one of nHermes's own keys, a bad name or a member's bot
+  (its machine gives it keys in its own settings), `bot_not_found` for an unknown bot.
+- A bot's settings: `config.secrets` is its list, `choices.keys` (`[{name, set, description}]`) the keys it can be
+  given, and `bots.update` and `bots.create` take `secrets`. Adding one of nHermes's own keys is `invalid_params`;
+  a list that already names one keeps it. A member's bot has neither, and `secrets` is not among its
+  `editableKeys`.
+- A bot that names a key from Keys it has not been given (set, and not one of nHermes's own) asks the owner first,
+  in every mode, never Jev: an approval with `choices: ["once", "deny"]`, `keys: []` and `allowLabel` ("Let Ops use
+  WEATHER_API_KEY"). Allowing it adds the key to the bot's list for good, and the request then runs as any other
+  (a change still asks in Ask mode). Denying refuses the request. Work another machine started asks only when this
+  machine lets other machines manage it (`managed`, see Network); otherwise the request is refused. A name not in
+  Keys, or one of nHermes's own, is not asked about: the tool fails and says why.
 
 ## Projects
 
@@ -1243,21 +1268,22 @@ rather than doubled. A chat another network member started here is that member's
   "id": "a1b2c3d4e5f6", "sessionId": "…", "botId": "main", "kind": "approval", "toolName": "bash",
   "command": "rm -rf ./tmpdir; echo cleaned", "description": "run rm (it may change something)",
   "choices": ["once", "chat", "deny"], "keys": ["rm"], "chatLabel": "Allow all rm commands in this chat",
-  "createdAt": 1761139200000, "toolCallId": "call_7", "callSessionId": "…"
+  "allowLabel": null, "createdAt": 1761139200000, "toolCallId": "call_7", "callSessionId": "…"
 }
 ```
 
 `sessionId` is where the owner answers: the chat the work started in. `callSessionId` is the session the
 call runs in (a delegated task's own session) and `toolCallId` the tool item it holds. `once` lets this call
 run, `chat` allows every later call with the same `keys` for the rest of the chat (a client labels that button
-with `chatLabel`), `deny` refuses it. `choices` lists what the card offers: the always-ask list (wiping disks,
+with `chatLabel`), `deny` refuses it. `allowLabel`, when not `null`, is how the client labels the `once` button
+because allowing does more than run this call: a bot's request for a key (see Keys for bots) gives it the key. `choices` lists what the card offers: the always-ask list (wiping disks,
 rebooting, SSH access) offers only `once` and `deny`. A request no one answers is denied when the gateway's approval timeout passes.
 `kind` is `approval`, or `question` for a bot's question (see Questions), which carries `caption` and
 `questions` instead of `command`, `keys` and `chatLabel`.
 
 When an approval is asked depends on the work's mode (`docs/SECURITY.md`): reading never asks; a change asks
-in `ask` mode, goes to the permission review first in `smart` mode, and runs in `yolo`; the always-ask list
-and changes to the gateway ask in every mode; the gateway's own files are refused. Delegated work runs in the
+in `ask` mode, goes to the permission review first in `smart` mode, and runs in `yolo`; the always-ask list,
+changes to the gateway and a bot's request for a key ask in every mode; the gateway's own files are refused. Delegated work runs in the
 strictest mode of its chat and every bot it passed through.
 
 ## Usage

@@ -5,7 +5,9 @@ Status: implemented (S1–S6); decisions recorded at the end.
 Since then (2026-12-16) the permission model this plan worked within was replaced (`docs/PERMISSIONS.md`, in
 plain words `docs/SECURITY.md`): in Smart mode the review answers every change, not a pattern list; `trusted`
 bots, configured peers (and their `tokenEnv`) and "accept keys from network members" are gone, the last folded
-into the one switch "Let my other machines manage this one". The sections below keep their history.
+into the one switch "Let my other machines manage this one". Since 2026-12-19 a key is given to bots from Keys or a
+bot's settings, or by allowing a bot's request for one (`docs/API.md` "Keys for bots"); before, a bot's `secrets:`
+list could only be edited in `config.yaml`. The sections below keep their history.
 
 ## Goal
 

@@ -7,6 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Core } from "./app.ts";
 import { type BotConfig, ConfigError } from "./config.ts";
+import { BotKeyError } from "./core/bot-keys.ts";
 import { SecretError } from "./core/secrets.ts";
 import { UpdateError } from "./core/updates.ts";
 import type { BotPatch, GatewayPatch } from "./core/settings.ts";
@@ -152,9 +153,18 @@ export function adminRoutes(core: Core): Router {
 		const b = obj(q.body);
 		if (typeof b.name !== "string") throw new HttpError(400, "name required");
 		const fields = botFields(b, true) as BotConfig;
-		return settingsCall(() => core.settings.addBot({ ...fields, name: b.name as string }));
+		return settingsCall(async () => {
+			await core.botKeys.checkEdit(undefined, fields.secrets);
+			return core.settings.addBot({ ...fields, name: b.name as string });
+		});
 	});
-	r.on("PATCH", "/admin/bots/:name", (q) => settingsCall(() => core.settings.editBot(q.params.name!, botFields(obj(q.body), false))));
+	r.on("PATCH", "/admin/bots/:name", (q) =>
+		settingsCall(async () => {
+			const fields = botFields(obj(q.body), false);
+			await core.botKeys.checkEdit(q.params.name!, fields.secrets);
+			return core.settings.editBot(q.params.name!, fields);
+		}),
+	);
 	r.on("DELETE", "/admin/bots/:name", (q) => settingsCall(() => core.settings.removeBot(q.params.name!)));
 	r.on("PATCH", "/admin/gateway", (q) => settingsCall(() => core.settings.editGateway(obj(q.body) as GatewayPatch, core.models)));
 	r.on("GET", "/admin/software", () => core.updates.status());
@@ -258,7 +268,7 @@ async function settingsCall<T>(fn: () => T | Promise<T>): Promise<T> {
 	try {
 		return await fn();
 	} catch (error) {
-		if (error instanceof ConfigError) throw new HttpError(400, error.message);
+		if (error instanceof ConfigError || error instanceof BotKeyError) throw new HttpError(400, error.message);
 		throw error;
 	}
 }
