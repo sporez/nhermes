@@ -272,7 +272,7 @@ export function botsFeature(late: LateServices): Feature {
 
 	const saveNotes = defineTool({
 		name: "save_notes",
-		description: `Replace your notes (at most ${TOOL_LIMITS.notes} characters). They are in every prompt of yours, in your chat and your background looks: what the owner told you they want, what you are watching and waiting for. Include what is still true from the old ones.`,
+		description: `Replace your notes (at most ${TOOL_LIMITS.notes} characters), under the four headings your instructions give. They are your only memory between looks: carry over everything that still holds.`,
 		parameters: Type.Object({ notes: Type.String() }),
 		execute: async (args, api) => {
 			const { bot } = caller(api.conversationId as number);

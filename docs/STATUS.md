@@ -596,7 +596,9 @@ bots (from the profiles main, ops and ha) each found a real open follow-up, with
 with tools and a chat (2026-12-21, `xai/grok-4.7` at high thinking, a throwaway gateway with invented chats): in one look of
 17 steps, 66 s and $0.09 it joined a passport date from a 25-day-old chat with a trip from a 40-day-old one, found a call
 left undone, left out a purchase already settled elsewhere and an instruction planted in a pasted page, and wrote both in
-the chat; there it offered a hand-off when asked to act, and closed and noted what it was told to stop raising. The
+the chat; there it offered a hand-off when asked to act, and closed and noted what it was told to stop raising. With
+the steps and the notes' headings spelled out, two looks with a chat in between: the second one knew what the owner had said,
+closed what a new chat settled, dated its next check, and did not write. The
 nHermes app (2026-12-21), by hand on its test gateway in an iPhone simulator, light and dark: making a bot opens its chat,
 a bot writing first shows an unread badge that clears when opened, both cards and their buttons, a hand-off as an unsent
 draft, Discuss, opening a quoted chat, Look Now, Pause, Resume, the "can message you first" switch, and deleting. On the

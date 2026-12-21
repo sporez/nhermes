@@ -43,6 +43,9 @@ since the gateways, their members and the app update together.
 - **One chat per bot, apart from its background work.** The owner talks to a bot in one long thread. Looks run in a
   conversation of their own, and the two share the bot's notes and list. When a look wants to tell the owner something, the
   bot says it in the thread, in the thread's context, so there is one voice and the thread holds only conversation.
+- **The prompt is a routine, not advice.** A look starts from a blank context, so its prompt gives numbered steps, always the
+  same, and the shape of the notes: what the owner wants, what is being watched and what would settle it, lasting facts, and
+  what to leave alone. Saving them is a step of every look that read a chat; they are what one look hands to the next.
 - **Read-only, enforced by the gateway.** A fixed set of tools and a guard that refuses the rest. No web access: a bot
   that reads private chats and opens addresses could leak through one. Doing things is the profile's, by hand-off.
 - **Restraint is a rule and a limit.** The prompt asks for it; the gateway caps it (4 messages a day, no repeats within a

@@ -97,6 +97,7 @@ test("a look is told what is new, reads it with the bot's tools and keeps its li
 		assert.equal(asked.length, 4);
 		assert.equal(asked[0]!.reasoning, "high", "it thinks as hard as its profile is set to");
 		assert.match(asked[0]!.last, /What is new since your last look/);
+		for (const step of [/1\. Start from your notes/, /6\. Save your notes with save_notes/, /7\. Decide whether to use tell_owner/, /WHAT THEY WANT:/, /WATCHING:/, /GOOD TO KNOW:/, /LEAVE ALONE:/]) assert.match(asked[0]!.prompt, step);
 		assert.doesNotMatch(asked[0]!.last, /The very end/, "the news is a list, not the messages");
 		assert.match(asked[1]!.last, /The very end: disk full/, "it reads the whole message");
 		assert.doesNotMatch(JSON.stringify(asked), /cook tonight|Quick note|Memory-off/, "only its sources, and never quick or memory-off chats");
