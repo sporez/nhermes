@@ -245,7 +245,7 @@ The panel gets the same list and detail later; it is not needed for the first ve
 Each lands as a tested commit with its docs.
 
 - [x] **R1 Gateway rename:** code, API, federation, panel, CLI, prompts, migration 25, config rewrite, docs.
-- [ ] **R2 App rename:** NHermesKit, views, fixtures.
+- [x] **R2 App rename:** NHermesKit, views, fixtures.
 - [x] **B1 Store:** migration 26, `src/bots/store.ts` (bots, opportunities, cycles, activity, cursors),
   lifecycle rules. Tests: cascade delete, caps.
 - [x] **B2 Sources:** `ObservationSource`, the chats source with cursors, access rules and bounds. Tests:
