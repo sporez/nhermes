@@ -593,7 +593,11 @@ redaction and deletion: `test/core/chat-index.test.ts`. The client API: `test/ap
 
 Live (2026-12-21, the owner's main gateway, `xai/grok-4.7`), with the first version, one tool-free completion per look: three
 bots (from the profiles main, ops and ha) each found a real open follow-up, with evidence quoted from the chats. The version
-with tools and a chat is not yet run live.
+with tools and a chat (2026-12-21, `xai/grok-4.7` at high thinking, a throwaway gateway with invented chats): in one look of
+17 steps, 66 s and $0.09 it joined a passport date from a 25-day-old chat with a trip from a 40-day-old one, found a call
+left undone, left out a purchase already settled elsewhere and an instruction planted in a pasted page, and wrote both in
+the chat; there it offered a hand-off when asked to act, and closed and noted what it was told to stop raising. Not yet on
+a deployed gateway.
 
 ## Open items
 

@@ -314,7 +314,7 @@ export function botsFeature(late: LateServices): Feature {
 
 	const handoff = defineTool({
 		name: "suggest_handoff",
-		description: "Offer to hand something to one of the profiles, which can act: the owner gets a card that opens a new chat with that profile and your message ready to send. Write the message as the owner would, with everything the profile needs; it knows nothing of this chat.",
+		description: "Offer to hand something to one of the profiles, which can act: the owner gets a card that opens a new chat with that profile and your message ready to send. Write the message as the owner would, with everything the profile needs; it knows nothing of this chat. Only facts you know: where something is missing, say so rather than assume it.",
 		parameters: Type.Object({ profile: Type.String({ description: "The profile's id" }), message: Type.String() }),
 		replay: "safe",
 		execute: async (args, api) => {
