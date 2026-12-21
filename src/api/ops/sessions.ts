@@ -10,8 +10,8 @@ import { modeParam, type Params } from "../params.ts";
 import { profileJson, sessionJson } from "../shapes/chat.ts";
 
 /** Kinds a chat list leaves out unless asked: a profile's own session for a group chat and a delegated task. */
-const UNLISTED: SessionKind[] = ["room", "delegate"];
-const KINDS: SessionKind[] = ["chat", "job", "delegate", "room"];
+const UNLISTED: SessionKind[] = ["room", "delegate", "bot", "bot-work"];
+const KINDS: SessionKind[] = ["chat", "job", "delegate", "room", "bot", "bot-work"];
 
 function ownerOnly(cx: OpContext, what: string): void {
 	if (cx.caller.kind === "member") throw new ApiError("not_allowed", `A network member cannot ${what}.`);

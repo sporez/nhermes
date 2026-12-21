@@ -582,20 +582,18 @@ app's side is step R2 of `docs/PERSISTENT-BOTS.md`.
 
 ## Persistent bots
 
-Automated (2026-12-21, faux model): a bot made from a profile reads only its sources and never quick or memory-off
-chats, finds an opportunity with evidence naming the chat, reads only new messages next time and resolves rather than
-duplicates; nothing new costs no model call; a failed answer backs off (5, 10, 20 min), shows an error after three and
-leaves the messages unread; pausing cancels a cycle in progress with nothing applied; a cycle running at a stop is
-marked interrupted at start; the daily budget and a removed profile stop cycles; owner feedback, dismiss, reopen and
-expiry (`test/bots/bots.test.ts`). The answer checks: evidence must cite what was shown, made-up quotes replaced, only
-the bot's own open ids, limits, redaction, fenced observations (`test/bots/reflect.test.ts`). The client API and its
-events (`test/api/bots.test.ts`), and `scripts/api-fixtures.ts` records them. Live (2026-12-21, the owner's main gateway, `xai/grok-4.7`): the first cycle read 81 messages in 8 chats and
-timed out at 90 s; with low reasoning and 180 s, three bots on that gateway (from the
-profiles main, ops and ha) each found a real open follow-up in their first cycles, with evidence quoted from the chats, at
-about 5,000-10,000 input and 1,000 output tokens a cycle; a later cycle that saw the same subject again left it as it was; at the profile's own `high` thinking,
-with no output or time limit of ours, the same 81 messages took 65 s and 3,510 output tokens; in the nHermes app (2026-12-21) the Bots section lists those three bots and their
-opportunities from that gateway; the app's views were checked against its test gateway on the Mac and the iPhone
-simulator, but Reflect Now, Pause, feedback and opening a quoted chat were not yet tried by hand.
+Automated (2026-12-21, faux model), `test/bots/bots.test.ts`: a background look is told what is new as a list, reads it with
+the bot's tools, keeps its list and notes, and costs no model call without news; a bot is refused every other tool and every
+chat outside its sources, and evidence is what was really said; a look tells the owner once, through the bot's one chat, in a
+reply of its own, with a notification in the bot's name, and is refused repeats; the owner's words there reach the next look;
+a hand-off sends nothing by itself; failures back off with the news still new and no provider text kept; pausing stops a look;
+a look cut off by a restart is carried on; the budget holds before and between steps. The search index, its access rules,
+redaction and deletion: `test/core/chat-index.test.ts`. The client API: `test/api/bots.test.ts`, recorded by
+`scripts/api-fixtures.ts`.
+
+Live (2026-12-21, the owner's main gateway, `xai/grok-4.7`), with the first version, one tool-free completion per look: three
+bots (from the profiles main, ops and ha) each found a real open follow-up, with evidence quoted from the chats. The version
+with tools and a chat is not yet run live.
 
 ## Open items
 

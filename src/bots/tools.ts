@@ -1,0 +1,351 @@
+// The tools a persistent bot has, and all of them (ARCHITECTURE.md "Persistent bots"): reading the owner's chats and the
+// profile's memories within the bot's sources, keeping its own list and notes, and speaking to the owner. No tool here
+// runs, fetches, sends or changes anything outside the bot's own rows and its chat. They are never offered to profiles,
+// and each checks that a bot's conversation is calling. The guard (src/agent/extensions.ts) refuses a bot any other tool.
+import { Type } from "typebox";
+import { defineExtension, defineTool, section, type ToolRegistration } from "@earendil-works/pi-durable";
+import type { Feature, LateServices } from "../app.ts";
+import type { BotCard } from "../core/cards.ts";
+import type { IndexedMessage } from "../core/chat-index.ts";
+import type { SessionRow } from "../core/sessions.ts";
+import { parseLocal } from "../core/schedule.ts";
+import { redact } from "../log.ts";
+import { formatItem } from "../memory/memory.ts";
+import { when } from "./prompts.ts";
+import { chatRef, parseChatRef } from "./sources.ts";
+import { type BotRow, type Evidence, OpportunityError, type OpportunityPatch, type OpportunityRow, PRIORITIES, type Priority } from "./store.ts";
+
+export const TOOL_LIMITS = { title: 120, description: 1500, relevance: 600, nextAction: 400, reason: 300, quote: 300, notes: 8000, note: 1500, handoff: 4000, page: 24_000, message: 6000, createsPerLook: 8 };
+
+const READ = ["list_chats", "find_messages", "read_chat", "find_memories", "list_opportunities"];
+const KEEP = ["add_opportunity", "update_opportunity", "close_opportunity", "save_notes"];
+
+/** The tools of a bot's chat, and of its background looks. */
+export function botToolNames(kind: "chat" | "work", reachOut: boolean): string[] {
+	return kind === "chat" ? [...READ, ...KEEP, "show_opportunity", "suggest_handoff"] : [...READ, ...KEEP, ...(reachOut ? ["tell_owner"] : [])];
+}
+
+const out = (text: string) => ({ output: [{ type: "text" as const, text }] });
+const squash = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** What the model wrote for the owner's eyes: redacted, without control characters, at most `n` characters. */
+function clean(v: string | undefined, n: number): string | undefined {
+	if (v === undefined) return undefined;
+	return cut(redact(v).replace(/[\p{Cc}\p{Bidi_Control}]/gu, (c) => (c === "\n" ? "\n" : " ")).trim(), n);
+}
+
+export function botsFeature(late: LateServices): Feature {
+	const tz = late.config.timezone;
+
+	/** The bot calling, the conversation it calls from, and the look going on there. */
+	const caller = (conversationId: number): { bot: BotRow; row: SessionRow; cycle: number | null; work: boolean } => {
+		const row = late.sessions().byConversation(conversationId);
+		const bot = row?.bot_id ? late.bots().store.get(row.bot_id) : undefined;
+		if (!row || !bot) throw new Error("only a bot has this tool");
+		const work = row.kind === "bot-work";
+		return { bot, row, work, cycle: work ? (late.bots().store.runningCycle(bot.id)?.id ?? null) : null };
+	};
+
+	const day = (v: string | undefined, end = false): number | undefined => {
+		if (!v?.trim()) return undefined;
+		const text = v.trim();
+		const t = parseLocal(/^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T${end ? "23:59" : "00:00"}` : text, tz);
+		if (Number.isNaN(t)) throw new Error(`cannot read the date "${v}"; use YYYY-MM-DD`);
+		return t / 1000;
+	};
+
+	const access = (bot: BotRow, profile?: string) => {
+		const a = late.bots().chatAccess(bot);
+		if (!profile) return a;
+		const name = a.profiles.find((p) => p === profile || late.profiles().get(p)?.displayName.toLowerCase() === profile.toLowerCase());
+		if (!name) throw new Error(`you cannot read chats with "${profile}"; you can read those with: ${a.profiles.join(", ") || "none"}`);
+		return { ...a, profiles: [name] };
+	};
+	const profileName = (id: string) => late.profiles().get(id)?.displayName ?? id;
+	const speaker = (m: IndexedMessage, profile: string) => (m.role === "owner" ? "owner" : m.role === "note" ? "gateway note" : profileName(profile));
+
+	const listChats = defineTool({
+		name: "list_chats",
+		description: "List the owner's chats you may read, latest first: title, profile, date and id.",
+		parameters: Type.Object({ profile: Type.Optional(Type.String({ description: "Only chats with this profile" })), before: Type.Optional(Type.String({ description: "Only chats last active before this date (YYYY-MM-DD)" })), limit: Type.Optional(Type.Number({ description: "Default 20, at most 50" })) }),
+		replay: "safe",
+		execute: async (args, api) => {
+			const { bot } = caller(api.conversationId as number);
+			const chats = late.chatIndex().chats(access(bot, args.profile), { limit: Math.min(Math.max(1, args.limit ?? 20), 50), before: day(args.before) });
+			return out(chats.map((c) => `- ${c.id} ${JSON.stringify(c.title || "Untitled chat")} with ${profileName(c.profile)}, last active ${when(c.last_active, tz)}, ${c.message_count} messages`).join("\n") || "No chats.");
+		},
+	});
+
+	const findMessages = defineTool({
+		name: "find_messages",
+		description:
+			"Search every message in the chats you may read, however old, by words. It matches words, not meaning: try several wordings (a product's name, not only its kind). " +
+			"Returns the best matches with a ref each; read_chat with the ref shows what was around it.",
+		parameters: Type.Object({
+			query: Type.String(),
+			profile: Type.Optional(Type.String({ description: "Only chats with this profile" })),
+			after: Type.Optional(Type.String({ description: "Only messages from this date on (YYYY-MM-DD)" })),
+			before: Type.Optional(Type.String({ description: "Only messages up to this date (YYYY-MM-DD)" })),
+			limit: Type.Optional(Type.Number({ description: "Default 12, at most 40" })),
+		}),
+		replay: "safe",
+		execute: async (args, api) => {
+			const { bot } = caller(api.conversationId as number);
+			const hits = await late.chatIndex().search(access(bot, args.profile), args.query, { limit: Math.min(args.limit ?? 12, 40), after: day(args.after), before: day(args.before, true) });
+			return out(hits.map((h) => `- ${chatRef(h.session_id, h.row)} ${JSON.stringify(h.title || "Untitled chat")} (${speaker(h, h.profile)}, ${when(h.at, tz)}): ${JSON.stringify(h.snippet)}`).join("\n") || "Nothing matches. Try other words for the same thing.");
+		},
+	});
+
+	/** As many messages as fit a page, kept from the start or from the end. */
+	const page = (messages: IndexedMessage[], fromEnd: boolean): IndexedMessage[] => {
+		const kept: IndexedMessage[] = [];
+		let size = 0;
+		for (const m of fromEnd ? [...messages].reverse() : messages) {
+			size += Math.min(m.text.length, TOOL_LIMITS.message);
+			if (size > TOOL_LIMITS.page && kept.length > 0) break;
+			kept.push(m);
+		}
+		return fromEnd ? kept.reverse() : kept;
+	};
+
+	const readChat = defineTool({
+		name: "read_chat",
+		description:
+			"Read one of the owner's chats. `chat` is a chat's id, for its latest messages, or a message's ref (chat:<id>#<n>), for the messages from just before it on. " +
+			`"own" is your own chat with the owner. For more, give \`before\` or \`after\` a message number. A very long message is cut; \`whole\` with its number gives all of it. Cite messages as chat:<id>#<n>.`,
+		parameters: Type.Object({ chat: Type.String(), before: Type.Optional(Type.Number()), after: Type.Optional(Type.Number()), whole: Type.Optional(Type.Number({ description: "One message in full, by its number" })) }),
+		replay: "safe",
+		execute: async (args, api) => {
+			const { bot } = caller(api.conversationId as number);
+			const index = late.chatIndex();
+			if (args.chat === "own") {
+				const own = await late.bots().thread(bot, 60);
+				return out(own.map((m) => `[${m.from}, ${when(m.at, tz)}] ${cut(m.text, TOOL_LIMITS.message)}`).join("\n\n") || "You two have not talked yet.");
+			}
+			const ref = parseChatRef(args.chat);
+			const id = ref?.sessionId ?? args.chat.replace(/^chat:/, "").replace(/#.*$/, "").trim();
+			const chat = index.chat(access(bot), id);
+			if (!chat) return out(`There is no chat ${id} you can read.`);
+			await index.update(id);
+			if (args.whole !== undefined) {
+				const m = index.message(access(bot), id, args.whole);
+				return out(m ? `[#${m.row} ${speaker(m, chat.profile)}, ${when(m.at, tz)}]\n${m.text}` : `There is no message #${args.whole} in this chat.`);
+			}
+			const around = ref && args.before === undefined && args.after === undefined;
+			const lead = around ? index.messages(id, { before: ref.row, limit: 3, newest: true }) : [];
+			const forward = around || args.after !== undefined;
+			const found = around ? [...lead, ...index.messages(id, { after: ref.row - 1, limit: 400 })] : index.messages(id, { after: args.after, before: args.before, limit: 400, newest: !forward });
+			const shown = page(found, !forward);
+			const first = shown[0];
+			const last = shown.at(-1);
+			if (!first || !last || !index.chat(access(bot), id)) return out("No messages there.");
+			const more = [index.messages(id, { before: first.row, limit: 1 }).length ? `earlier: before ${first.row}` : "", index.messages(id, { after: last.row, limit: 1 }).length ? `later: after ${last.row}` : ""].filter(Boolean);
+			const lines = shown.map((m) => `[#${m.row} ${speaker(m, chat.profile)}, ${when(m.at, tz)}] ${m.text.length > TOOL_LIMITS.message ? `${m.text.slice(0, TOOL_LIMITS.message)}… (cut; whole: ${m.row} for all of it)` : m.text}`);
+			return out(`Chat ${JSON.stringify(chat.title || "Untitled chat")} with ${profileName(chat.profile)}, chat:${id}${more.length ? ` (more: ${more.join(", ")})` : ""}\n\n${lines.join("\n\n")}`);
+		},
+	});
+
+	const findMemories = defineTool({
+		name: "find_memories",
+		description: "Search what the profile you were made from was told to remember (facts and notes), by words.",
+		parameters: Type.Object({ query: Type.String(), limit: Type.Optional(Type.Number()) }),
+		replay: "safe",
+		execute: async (args, api) => {
+			const { bot } = caller(api.conversationId as number);
+			const profile = late.profiles().get(bot.profile);
+			const items = profile ? late.memory().search(profile, args.query, { limit: Math.min(args.limit ?? 8, 20) }) : [];
+			return out(items.map((m) => `- ${formatItem(m)}`).join("\n") || "No memories match.");
+		},
+	});
+
+	const evidenceSchema = Type.Array(Type.Object({ ref: Type.String({ description: "chat:<id>#<n>, a message you read" }), quote: Type.Optional(Type.String({ description: "A short exact excerpt of it" })) }));
+
+	/**
+	 * Evidence as the owner will see it. Every ref must be a message the bot may read, and a quote is kept only when it is
+	 * really in that message: otherwise the message's own opening stands in, so it always shows what was said.
+	 */
+	const evidence = (bot: BotRow, raw: { ref: string; quote?: string }[] | undefined): Evidence[] => {
+		const list: Evidence[] = [];
+		for (const e of (raw ?? []).slice(0, 6)) {
+			const found = late.bots().resolve(bot, e.ref);
+			if (!found) throw new Error(`${e.ref} is not a message you can read; cite messages as read_chat and find_messages name them (chat:<id>#<n>)`);
+			if (list.some((x) => x.ref === found.evidence.ref)) continue;
+			const quote = clean(e.quote, TOOL_LIMITS.quote);
+			const genuine = quote && squash(found.text).includes(squash(quote).replace(/…$/, ""));
+			list.push({ ...found.evidence, quote: genuine ? quote : cut(found.text.replace(/\s+/g, " ").trim(), 240) });
+		}
+		return list;
+	};
+
+	const days = (v: number | undefined, max: number): number | undefined => (v !== undefined && Number.isFinite(v) && v > 0 ? Date.now() / 1000 + Math.min(v, max) * 86400 : undefined);
+	const priority = Type.Optional(Type.Union(PRIORITIES.map((p) => Type.Literal(p))));
+	const told = (o: OpportunityRow) => `${o.id} [${o.status}, ${o.priority}] ${o.title}`;
+
+	const fields = {
+		description: Type.Optional(Type.String({ description: "What it is, with the facts that matter" })),
+		relevance: Type.Optional(Type.String({ description: "Why it may matter to them" })),
+		nextAction: Type.Optional(Type.String({ description: "What you would suggest doing" })),
+		priority,
+		reviewInDays: Type.Optional(Type.Number({ description: "When to look at it again (default 7)" })),
+		expiresInDays: Type.Optional(Type.Number({ description: "When it stops mattering by itself" })),
+	};
+
+	const add = defineTool({
+		name: "add_opportunity",
+		description: "Add something you could help with to your list. The owner sees the list, so write it to them (\"you\"), with evidence from messages you read.",
+		parameters: Type.Object({ title: Type.String({ description: "Short and specific" }), ...fields, evidence: evidenceSchema }),
+		execute: async (args, api) => {
+			const { bot, cycle } = caller(api.conversationId as number);
+			const { store } = late.bots();
+			const title = clean(args.title, TOOL_LIMITS.title);
+			if (!title) throw new Error("give it a title");
+			const known = [...store.opportunities(bot.id, "open"), ...store.recentlyClosed(bot.id)].find((o) => squash(o.title) === squash(title));
+			if (known) throw new Error(`that is already on your list: ${told(known)}`);
+			if (cycle !== null && (store.cycle(cycle)?.created ?? 0) >= TOOL_LIMITS.createsPerLook) throw new Error(`you added ${TOOL_LIMITS.createsPerLook} in this look already; keep the best ones, and stop`);
+			const proof = evidence(bot, args.evidence);
+			if (proof.length === 0) throw new Error("evidence is needed: at least one message you read");
+			const o = store.create(bot.id, cycle, {
+				title,
+				description: clean(args.description, TOOL_LIMITS.description) ?? "",
+				relevance: clean(args.relevance, TOOL_LIMITS.relevance) ?? "",
+				nextAction: clean(args.nextAction, TOOL_LIMITS.nextAction) ?? "",
+				priority: args.priority ?? "medium",
+				evidence: proof,
+				reviewAt: days(args.reviewInDays, 90),
+				expiresAt: days(args.expiresInDays, 365),
+			});
+			late.bots().changed(bot.id);
+			return out(`Added ${told(o)}`);
+		},
+	});
+
+	const update = defineTool({
+		name: "update_opportunity",
+		description: "Change one on your list: its text, priority or review time, more evidence, or confirmed: true once new evidence bears it out.",
+		parameters: Type.Object({ id: Type.String(), title: Type.Optional(Type.String()), ...fields, confirmed: Type.Optional(Type.Boolean()), evidence: Type.Optional(evidenceSchema) }),
+		execute: async (args, api) => {
+			const { bot, cycle } = caller(api.conversationId as number);
+			const { store } = late.bots();
+			const patch: OpportunityPatch = {
+				title: clean(args.title, TOOL_LIMITS.title) || undefined,
+				description: clean(args.description, TOOL_LIMITS.description),
+				relevance: clean(args.relevance, TOOL_LIMITS.relevance),
+				nextAction: clean(args.nextAction, TOOL_LIMITS.nextAction),
+				priority: args.priority as Priority | undefined,
+				status: args.confirmed ? "active" : undefined,
+				evidence: evidence(bot, args.evidence),
+				reviewAt: days(args.reviewInDays, 90),
+				expiresAt: days(args.expiresInDays, 365),
+			};
+			const o = store.revise(bot.id, cycle, args.id, patch);
+			late.bots().changed(bot.id);
+			return out(`Updated ${told(o)}`);
+		},
+	});
+
+	const close = defineTool({
+		name: "close_opportunity",
+		description: "Take one off your list: resolved (it was dealt with), expired (it no longer matters), dismissed (the owner does not want it) or merged (into another, by id).",
+		parameters: Type.Object({ id: Type.String(), outcome: Type.Union([Type.Literal("resolved"), Type.Literal("expired"), Type.Literal("dismissed"), Type.Literal("merged")]), reason: Type.String({ description: "In a sentence" }), into: Type.Optional(Type.String({ description: "For merged: the one that stays" })) }),
+		execute: async (args, api) => {
+			const { bot, cycle, work } = caller(api.conversationId as number);
+			// Only the owner dismisses: in the chat they can say so; a background look cannot decide it for them.
+			if (args.outcome === "dismissed" && work) throw new OpportunityError("only the owner dismisses something; use resolved or expired");
+			const o = late.bots().store.close(bot.id, cycle, args.id, args.outcome, clean(args.reason, TOOL_LIMITS.reason) ?? "", args.into);
+			late.bots().changed(bot.id);
+			return out(`Closed ${told(o)}`);
+		},
+	});
+
+	const list = defineTool({
+		name: "list_opportunities",
+		description: "Your list, with everything about each one. The open ones are in your prompt already in short; this also reaches the closed ones.",
+		parameters: Type.Object({ which: Type.Optional(Type.Union([Type.Literal("open"), Type.Literal("closed"), Type.Literal("all")])) }),
+		replay: "safe",
+		execute: async (args, api) => {
+			const { bot } = caller(api.conversationId as number);
+			const rows = late.bots().store.opportunities(bot.id, args.which ?? "open", 60);
+			return out(rows.map((o) => `- ${told(o)}: ${o.description}${o.relevance ? `\n  Why: ${o.relevance}` : ""}${o.next_action ? `\n  Next: ${o.next_action}` : ""}${o.closed_reason ? `\n  Closed: ${o.closed_reason}` : ""}\n  Evidence: ${o.evidence}`).join("\n") || "Nothing.");
+		},
+	});
+
+	const saveNotes = defineTool({
+		name: "save_notes",
+		description: `Replace your notes (at most ${TOOL_LIMITS.notes} characters). They are in every prompt of yours, in your chat and your background looks: what the owner told you they want, what you are watching and waiting for. Include what is still true from the old ones.`,
+		parameters: Type.Object({ notes: Type.String() }),
+		execute: async (args, api) => {
+			const { bot } = caller(api.conversationId as number);
+			if (args.notes.length > TOOL_LIMITS.notes) throw new Error(`that is ${args.notes.length} characters; keep your notes under ${TOOL_LIMITS.notes}`);
+			late.bots().store.update(bot.id, { notes: clean(args.notes, TOOL_LIMITS.notes) ?? "" });
+			late.bots().changed(bot.id);
+			return out("Saved.");
+		},
+	});
+
+	const tell = defineTool({
+		name: "tell_owner",
+		description: "Tell the owner something now: you write to them in your chat, and their phone buzzes. Once per look, so put everything worth saying in it. Write what they should know and why now, with the facts; you phrase it in the chat itself.",
+		parameters: Type.Object({ note: Type.String({ description: "What to tell them, for yourself" }), opportunities: Type.Optional(Type.Array(Type.String(), { description: "The ids on your list it is about" })) }),
+		execute: async (args, api) => {
+			const { bot, cycle } = caller(api.conversationId as number);
+			if (cycle === null) throw new Error("this look is over");
+			const note = clean(args.note, TOOL_LIMITS.note);
+			if (!note) throw new Error("say what to tell them");
+			await late.bots().tell(bot, cycle, note, [...new Set(args.opportunities ?? [])]);
+			return out("It goes to your chat now. Do not send it again; finish your look.");
+		},
+	});
+
+	const card = (c: BotCard, text: string) => ({ output: [{ type: "text" as const, text }], details: { card: c } as never });
+
+	const show = defineTool({
+		name: "show_opportunity",
+		description: "Show one from your list in the chat as a card, with its evidence and buttons (useful, resolve, dismiss). Your words around it should not repeat it.",
+		parameters: Type.Object({ id: Type.String() }),
+		replay: "safe",
+		execute: async (args, api) => {
+			const { bot } = caller(api.conversationId as number);
+			const o = late.bots().store.opportunity(bot.id, args.id);
+			if (!o) throw new Error(`no opportunity ${args.id} on your list`);
+			return card({ kind: "opportunity", caption: o.title, data: { botId: bot.id, opportunityId: o.id, title: o.title, description: o.description, nextAction: o.next_action, priority: o.priority } }, `Shown: ${o.title}`);
+		},
+	});
+
+	const handoff = defineTool({
+		name: "suggest_handoff",
+		description: "Offer to hand something to one of the profiles, which can act: the owner gets a card that opens a new chat with that profile and your message ready to send. Write the message as the owner would, with everything the profile needs; it knows nothing of this chat.",
+		parameters: Type.Object({ profile: Type.String({ description: "The profile's id" }), message: Type.String() }),
+		replay: "safe",
+		execute: async (args, api) => {
+			const { bot } = caller(api.conversationId as number);
+			const allowed = late.bots().handoffProfiles(bot);
+			const target = allowed.find((p) => p.name === args.profile || p.displayName.toLowerCase() === args.profile.toLowerCase());
+			if (!target) throw new Error(`you can hand things to: ${allowed.map((p) => p.name).join(", ")}`);
+			const message = clean(args.message, TOOL_LIMITS.handoff);
+			if (!message) throw new Error("write the message for the profile");
+			return card({ kind: "handoff", caption: `Ask ${target.displayName}`, data: { botId: bot.id, profileId: target.name, profileName: target.displayName, message } }, `Offered to ask ${target.displayName}. Nothing is sent unless the owner sends it.`);
+		},
+	});
+
+	const tools = [listChats, findMessages, readChat, findMemories, add, update, close, list, saveNotes, tell, show, handoff] as ToolRegistration[];
+	return {
+		bots: tools,
+		extensions: [
+			defineExtension({
+				name: "bots",
+				tools,
+				sections: [
+					section(
+						"bot-state",
+						async (input) => {
+							const row = late.sessions().byConversation(input.conversationId as number);
+							return row?.bot_id ? late.bots().statePrompt(row) : undefined;
+						},
+						{ tag: false },
+					),
+				],
+			}),
+		],
+	};
+}

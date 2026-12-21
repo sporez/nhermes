@@ -23,6 +23,8 @@ export type PushMessage = {
 	/** The chat it is about (tapping it opens that chat), its profile, and the approval it asks for. */
 	sessionId?: string;
 	profileId?: string;
+	/** The persistent bot whose chat it is. */
+	botId?: string;
 	approvalId?: string;
 	/** A provider that needs signing in again, and the machine it needs it on (tapping it opens that sign-in). */
 	provider?: string;
@@ -48,6 +50,8 @@ export type PushOptions = {
 	profiles: Profiles;
 	sessions: () => Sessions | undefined;
 	transports: PushTransport[];
+	/** A persistent bot's name: its chat's notifications come from the bot, not its profile. */
+	botName?: (id: string) => string | undefined;
 	/** How long after an approval is settled its banners are replaced (the answering device acts first). */
 	settleDelayMs?: number;
 };
@@ -134,6 +138,8 @@ export class Push implements OptionalNotifier {
 	private about(sessionId: string, fallbackProfile = "") {
 		const row = this.o.sessions()?.get(sessionId);
 		const profileId = row?.profile ?? fallbackProfile;
+		const bot = row?.bot_id ? this.o.botName?.(row.bot_id) : undefined;
+		if (bot) return { row, profileId, profile: bot, title: "" };
 		return { row, profileId, profile: this.o.profiles.get(profileId)?.displayName ?? (profileId || "nHermes"), title: row?.title ?? "" };
 	}
 
@@ -178,7 +184,7 @@ export class Push implements OptionalNotifier {
 
 	private async turnFinished(sid: string, e: { text: string; status: string; error?: string }): Promise<void> {
 		const { row, profileId, profile, title } = this.about(sid);
-		if (!row || row.kind !== "chat" || drivenElsewhere(row)) return;
+		if (!row || (row.kind !== "chat" && row.kind !== "bot") || drivenElsewhere(row)) return;
 		if (e.status === "interrupted") return;
 		const failed = e.status === "error";
 		const text = redact(failed ? e.error?.trim() || "The turn failed." : e.text.trim() || "Done");
@@ -189,6 +195,7 @@ export class Push implements OptionalNotifier {
 			text: text.slice(0, 1200),
 			sessionId: sid,
 			profileId,
+			...(row.bot_id ? { botId: row.bot_id } : {}),
 			collapse: `turn-${sid}`,
 		});
 	}

@@ -86,6 +86,7 @@ export class ApnsTransport implements PushTransport {
 				gateway: this.o.gatewayId(),
 				...(m.sessionId ? { sessionId: m.sessionId } : {}),
 				...(m.profileId ? { profileId: m.profileId } : {}),
+				...(m.botId ? { botId: m.botId } : {}),
 				...(m.approvalId ? { approvalId: m.approvalId } : {}),
 				...(m.provider ? { provider: m.provider } : {}),
 				...(m.mcpServer ? { mcpServer: m.mcpServer } : {}),

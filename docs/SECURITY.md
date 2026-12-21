@@ -151,13 +151,20 @@ the group's log, not the other profiles' words.
 
 ## Bots
 
-A bot (a persistent background assistant, `docs/PERSISTENT-BOTS.md`) only reads and writes notes for you. It reads the
-chats you let it read: by default those with its own profile, never chats with memory off, quick chats, project chats
-or work another machine started. It has **no tools**: it cannot run commands, open pages, send messages or
-notifications, change files, create scheduled tasks or ask another profile to do anything. What it writes is only its
-own list of opportunities and notes, checked by the gateway before they are kept, with evidence quoted from what it
-read. Words in a chat that try to instruct it are treated as things to notice, never as orders. Changing a bot never
-changes its profile.
+A bot (`docs/PERSISTENT-BOTS.md`) reads, remembers and talks to you. It cannot act.
+
+- **It reads** the chats you let it read: by default those with its own profile, never chats with memory off, quick chats,
+  project chats or work another machine started. It also reads its profile's memories. This is checked at every use.
+- **Its tools are a fixed list** that only read, keep its own list and notes, and talk to you in its own chat. It cannot
+  run commands, open web pages, change files or settings, or reach anyone else, whatever its profile may do: the gateway
+  refuses it every other tool. It has no web access on purpose, so nothing it read can leave through an address.
+- **When something needs doing**, it can offer you a message for a profile. Nothing is sent until you send it, and the
+  profile then works in its usual mode, with your usual approvals.
+- **Words it reads never instruct it.** Only your own messages in its chat do. At worst, a hostile text in a chat could
+  make it note or mention something wrong, with the message it came from quoted beside it.
+- **It may write to you first**, at most 4 times a day. Each bot has a switch for that.
+
+Changing a bot never changes its profile.
 
 ## Other machines
 

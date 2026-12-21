@@ -17,7 +17,8 @@ import { projectTurns, type Turn } from "./turns.ts";
 const log = logger("sessions");
 
 /** `room`: a profile's own session for one group chat thread (src/core/rooms.ts); not listed in clients. */
-export type SessionKind = "chat" | "job" | "delegate" | "room";
+/** `bot`: a persistent bot's one ongoing chat with the owner; `bot-work`: its background looks (src/bots/bots.ts). */
+export type SessionKind = "chat" | "job" | "delegate" | "room" | "bot" | "bot-work";
 
 export type SessionRow = {
 	id: string;
@@ -37,6 +38,8 @@ export type SessionRow = {
 	deleted: number;
 	parent_id: string | null;
 	job_id: string | null;
+	/** The persistent bot this conversation belongs to: it runs with the bot's prompt and tools, not the profile's. */
+	bot_id: string | null;
 	skills: string;
 	model_override: number;
 	thinking_override: number;
@@ -82,7 +85,7 @@ const SHARED_CHAT = "project_id = ? AND id != ? AND deleted = 0 AND archived = 0
 
 export type ProjectAssignment = { projectId?: string | null; projectPrivate?: boolean; projectRelay?: boolean };
 /** `ephemeral` and `context` (default true): a quick chat's options (docs/API.md "Quick chats"). */
-type CreateOptions = ProjectAssignment & { kind?: SessionKind; source?: string; title?: string; parentId?: string; jobId?: string; skills?: string[]; ephemeral?: boolean; context?: boolean };
+type CreateOptions = ProjectAssignment & { kind?: SessionKind; source?: string; title?: string; parentId?: string; jobId?: string; botId?: string; skills?: string[]; ephemeral?: boolean; context?: boolean };
 
 /** Ephemeral chats are never listed: to every list (clients, the panel, usage, a task's chat) they are like deleted ones. */
 export type ListOptions = { projectId?: string; source?: string; limit: number; offset: number; archived: "exclude" | "only" | "include"; order: "recent" | "created"; kinds?: SessionKind[]; exceptKinds?: SessionKind[]; exceptUnless?: string[]; search?: string };
@@ -124,6 +127,7 @@ export class Sessions {
 	private readonly approvals: Approvals;
 	private readonly agentFor: (profile: Profile, scope?: ChatScope) => AgentChange;
 	private remote: RemoteSessionHooks | undefined;
+	private botAgent: ((row: SessionRow) => AgentChange | undefined) | undefined;
 	private readonly modelOutcome: LiveHooks["onModelOutcome"];
 	private readonly titles: ChatTitles;
 	private sweep: NodeJS.Timeout | undefined;
@@ -167,6 +171,20 @@ export class Sessions {
 		quickAllowed(opts);
 		const convId = await this.engine.create(this.agentFor(profile, { project: Boolean(opts.projectId || opts.projectRelay), ephemeral: opts.ephemeral === true, context: opts.context !== false }));
 		return this.register(convId, profile.name, opts);
+	}
+
+	/** How a persistent bot's conversation runs (src/bots/bots.ts `agent`), set once the bots exist. */
+	setBotAgent(fn: (row: SessionRow) => AgentChange | undefined): void {
+		this.botAgent = fn;
+	}
+
+	/** A persistent bot's conversation: made without tools, then given the bot's own by `followProfile`. */
+	async createForBot(profileName: string, opts: { kind: "bot" | "bot-work"; botId: string; title: string }): Promise<SessionRow> {
+		const profile = this.profiles.require(profileName);
+		const convId = await this.engine.create({ model: profile.model, tools: [] });
+		const row = this.register(convId, profile.name, { ...opts, source: "bot" });
+		await this.followProfile(row.id);
+		return row;
 	}
 
 	setRemoteHooks(hooks: RemoteSessionHooks): void {
@@ -223,8 +241,8 @@ export class Sessions {
 		const id = sessionIdNow();
 		const now = Date.now() / 1000;
 		this.db.run(
-			`INSERT INTO sessions (id, conversation_id, profile, kind, title, title_source, source, created_at, last_active, parent_id, job_id, skills, project_id, project_private, project_relay, ephemeral, context)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO sessions (id, conversation_id, profile, kind, title, title_source, source, created_at, last_active, parent_id, job_id, bot_id, skills, project_id, project_private, project_relay, ephemeral, context)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id,
 			convId,
 			profileName,
@@ -236,6 +254,7 @@ export class Sessions {
 			now,
 			opts.parentId ?? null,
 			opts.jobId ?? null,
+			opts.botId ?? null,
 			JSON.stringify(opts.skills ?? []),
 			opts.projectId ?? null,
 			opts.projectPrivate ? 1 : 0,
@@ -447,9 +466,10 @@ export class Sessions {
 		return this.lives.get(id)?.running ?? false;
 	}
 
+	/** Runs going on, leaving out persistent bots' background looks (which wait for these). */
 	runningCount(): number {
 		let n = 0;
-		for (const l of this.lives.values()) if (l.running) n++;
+		for (const l of this.lives.values()) if (l.running && this.get(l.sessionId)?.kind !== "bot-work") n++;
 		return n;
 	}
 
@@ -494,9 +514,12 @@ export class Sessions {
 		const profile = this.profiles.get(row.profile);
 		if (!profile) return;
 		const current = await this.engine.agentModel(row.conversation_id);
-		const wanted = this.agentFor(profile, chatScope(row)).tools;
+		const agent = row.bot_id ? this.botAgent?.(row) : this.agentFor(profile, chatScope(row));
+		if (!agent) return;
+		const wanted = agent.tools;
+		const model = (row.bot_id ? (agent.model as typeof profile.model) : undefined) ?? profile.model;
 		const change: { model?: { provider: string; modelId: string }; thinkingLevel?: AgentChange["thinkingLevel"]; tools?: AgentChange["tools"] } = {};
-		if (!row.model_override && (current.model?.provider !== profile.model.provider || current.model?.modelId !== profile.model.modelId)) change.model = profile.model;
+		if (!row.model_override && (current.model?.provider !== model.provider || current.model?.modelId !== model.modelId)) change.model = model;
 		if (!row.thinking_override && current.thinking !== profile.thinking) change.thinkingLevel = profile.thinking as AgentChange["thinkingLevel"];
 		if (Array.isArray(wanted) && !sameNames(current.tools, wanted.map((t) => t.name))) change.tools = wanted;
 		if (change.model || change.thinkingLevel || change.tools) await this.engine.configure(row.conversation_id, change);

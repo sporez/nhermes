@@ -38,11 +38,16 @@ export type SpaceCard = { kind: "space"; caption: string; data: { space: string 
 /** The tool that offers the owner a live view of a space. */
 export const SPACE_VIEW_TOOL = "space_view";
 
+/** What a persistent bot shows in its chat (src/bots/tools.ts): something on its list, or a message to hand to a profile. */
+export type BotCard =
+	| { kind: "opportunity"; caption: string; data: { botId: string; opportunityId: string; title: string; description: string; nextAction: string; priority: string } }
+	| { kind: "handoff"; caption: string; data: { botId: string; profileId: string; profileName: string; message: string } };
+
 /** A card a call keeps in its result's details. */
-export type CardDetails = ResultCard | QuestionCard | BuiltCard | SpaceCard;
+export type CardDetails = ResultCard | QuestionCard | BuiltCard | SpaceCard | BotCard;
 
 /** The tools whose successful call is a card item rather than a tool item. */
-export const CARD_TOOLS: ReadonlySet<string> = new Set([SHOW_TOOL, ASK_TOOL, SPACE_VIEW_TOOL]);
+export const CARD_TOOLS: ReadonlySet<string> = new Set([SHOW_TOOL, ASK_TOOL, SPACE_VIEW_TOOL, "show_opportunity", "suggest_handoff"]);
 
 /**
  * The MCP tools whose results the nHermes app draws as their own card (MacBridge's), by the tool's own name on any

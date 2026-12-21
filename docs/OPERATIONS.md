@@ -445,9 +445,10 @@ Every machine runs the same gateway; together they form one network of equals (`
 ## Persistent bots
 
 Bots (`docs/PERSISTENT-BOTS.md`) are made, changed, paused and deleted in the nHermes app's Bots section (or through the
-client API, `docs/API.md` "Bots"); there is nothing to configure in config.yaml. A bot uses its profile's model unless
-it has its own, and spends tokens only when its chats have something new: at most one bounded request per heartbeat,
-within its daily token budget (default 200,000), which the app shows with its usage. Its log lines are under the
+client API, `docs/API.md` "Bots"); there is nothing to configure in config.yaml. Talk to a bot in its chat: what you
+tell it to watch or stop is kept in its notes. A bot uses its profile's model unless it has its own, and its background
+looks spend tokens only when its chats have something new, within its daily token budget (default 1,000,000), which the app
+shows with its usage. Its chat is not limited. A bot can write to you first; its settings have a switch for that. Its log lines are under the
 `bots` scope (a fixed reason when a cycle fails, never the provider's text). Pause a bot to stop it at once.
 
 ## Backup, restore, upgrade

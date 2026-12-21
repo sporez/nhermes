@@ -522,6 +522,28 @@ const MIGRATIONS: readonly string[] = [
 		DELETE FROM chat_index WHERE session_id = new.id;
 	END;
 	`,
+	// 28: a bot has two conversations: its one ongoing chat with the owner, and the background work the chat never shows.
+	// It may write to the owner first (reach_out), and what it wrote is kept, so nothing is told twice.
+	`
+	ALTER TABLE sessions ADD COLUMN bot_id TEXT;
+	ALTER TABLE bots ADD COLUMN chat_session TEXT;
+	ALTER TABLE bots ADD COLUMN work_session TEXT;
+	ALTER TABLE bots ADD COLUMN reach_out INTEGER NOT NULL DEFAULT 1;
+	ALTER TABLE bots ADD COLUMN chat_seen_at REAL;
+	ALTER TABLE bot_cycles ADD COLUMN submission_id INTEGER;
+	ALTER TABLE bot_cycles ADD COLUMN cursors TEXT NOT NULL DEFAULT '[]';
+	ALTER TABLE bot_cycles ADD COLUMN usage_before TEXT NOT NULL DEFAULT '';
+	ALTER TABLE bot_cycles ADD COLUMN steps INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE opportunities ADD COLUMN told_at REAL;
+	CREATE TABLE bot_messages (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+		cycle_id INTEGER NOT NULL UNIQUE,
+		at REAL NOT NULL,
+		note TEXT NOT NULL,
+		opportunities TEXT NOT NULL
+	);
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

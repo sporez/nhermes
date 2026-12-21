@@ -59,13 +59,13 @@ for Mac, iPhone and iPad speaks.
 | Concept | What it is | Where it lives |
 |---|---|---|
 | **Profile** | A persistent agent identity: name, display name, instructions (SOUL), default model + thinking level, tool groups, skills, execution target (local dir or SSH host), approval policy, memory scope, optional peer URL | `config.yaml` (`profiles:`); per-profile skill toggles in `app.sqlite` |
-| **Session** | One conversation belonging to one profile. Kinds: `chat` (the owner's), `job` (scheduled runs), `delegate` (work another profile asked for), `room` (a profile's own session for a group chat thread); the app's chat list leaves out `delegate` and `room` sessions unless one waits for an approval (the panel lists them) | A Pi Durable conversation, plus an `app.sessions` row (profile, title, kind, timestamps, preview, archived/pinned) |
+| **Session** | One conversation belonging to one profile. Kinds: `chat` (the owner's), `job` (scheduled runs), `delegate` (work another profile asked for), `room` (a profile's own session for a group chat thread), `bot` and `bot-work` (a persistent bot's chat and background looks); the app's chat list leaves out `delegate` and `room` sessions unless one waits for an approval (the panel lists them) | A Pi Durable conversation, plus an `app.sessions` row (profile, title, kind, timestamps, preview, archived/pinned) |
 | **Run** | One answered input: a Durable submission and the turns it took | Durable (`pi.inbox`, tasks, entries). We only keep ids |
 | **Job** | A schedule with a prompt, target profile, optional model/skills, notification policy | `app.jobs`, `app.job_runs` |
 | **Memory item** | A fact or Markdown note owned by one profile, or by a named shared space | `app.memories` + FTS5 index |
 | **Project** | Owner instructions, notes and documents shared by selected chats across profiles | `app.projects`, `app.project_items`, membership on `app.sessions` |
 | **Room** | A group chat of 2-6 profiles (this gateway's or members'): its members and one ordered log of typed events | `app.rooms`, `app.room_events`, `app.room_sessions`, `app.room_turns` |
-| **Bot** | A persistent background assistant made from a profile: its role, focus, sources, heartbeat, budget, working notes and history. It inherits the profile's model, instructions and memory, read only | `app.bots`, `app.bot_cursors`, `app.bot_cycles`, `app.bot_activity` |
+| **Bot** | A persistent background assistant made from a profile: its role, focus, sources, heartbeat, budget, working notes and history. It inherits the profile's model, instructions and memory, read only | `app.bots`, `app.bot_cursors`, `app.bot_cycles`, `app.bot_activity`, `app.bot_messages`; its two conversations are sessions |
 | **Opportunity** | Something a bot thinks it could help with, with evidence from what it read, a status and the owner's feedback. Not a memory, task or message | `app.opportunities` |
 
 A profile's identity is separate from all of its sessions. Resetting, compacting, archiving or deleting a
@@ -423,31 +423,33 @@ profile messages bound it.
 
 ## Persistent bots (`src/bots/`, `docs/PERSISTENT-BOTS.md`)
 
-A bot is made from a profile and stores only what is its own (`app.bots`): role, focus, an optional model of its own,
-its heartbeat interval, a daily token budget, its sources and appearance, and working notes its cycles rewrite. The
-profile's model, instructions and memory scope are read live at each cycle; editing a bot never writes config.yaml.
+A bot is made from a profile and stores only what is its own (`app.bots`): role, focus, an optional model of its own, its
+interval, a daily token budget, its sources and appearance, and notes it rewrites. The profile's model, thinking level,
+instructions and memory are read live; editing a bot never writes config.yaml.
 
-- **Heartbeat** (`bots.ts`): one timer in the gateway process (30 s) picks due, enabled bots, one cycle at a time. A
-  due cycle waits while any chat runs (at most 15 minutes); a bot over its rolling-day budget sleeps until it frees.
-- **Sources** (`sources.ts`): an `ObservationSource` reads only what is new since its cursors (`bot_cursors`) and only
-  what the bot may read, rechecked after every read. The chats source reads the owner's chats with the chosen local
-  profiles by `Sessions.ownerChats` (the Recent chats rules), never chats with memory off or a chat that is running,
-  each message once, at most 8 chats and about 16,000 characters per cycle. Cursors move only with a cycle's result.
-- **A cycle**: nothing new and no review due means no model call and no cycle row. Otherwise one `completeSimple`
-  through Pi's model runtime, tool-free, at the profile's own thinking level and the model's own output limit (30 minutes ends only a hung request), with the bot's rules, its open opportunities,
-  recent feedback and closed titles, a few memories found by FTS, and the observations as JSON strings inside fences.
-- **Checking the answer** (`reflect.ts`): JSON with at most 5 creates and 20 operations (`create`, `update`, `merge`,
-  `resolve`, `expire`) on the bot's own open opportunities; evidence must cite a message shown in this cycle, and a
-  quote not found in it is replaced by the message itself; everything is redacted and clipped. The rest is dropped and
-  counted. `store.ts` applies it in one transaction with the cursors, notes, cycle row and activity lines.
-- **Read-only by construction**: a cycle has no tools, so no answer reaches a shell, browser, MCP server, message,
-  notification, job or profile. A hostile excerpt can at worst make a wrong opportunity, shown with its evidence.
-- **Reliability**: an occurrence key per cycle (`bot_cycles.occurrence`, unique); a cycle running at a stop is marked
-  `interrupted` at start and nothing it read was marked read; pausing, deleting or stopping aborts a cycle
-  (`cancelled`); failures back off from 5 minutes to 6 hours and show as an error after three; provider error text is
-  never stored, only a fixed category. Expired opportunities close without a model call.
-- **Clients**: `bots.*` on the client API and `bot.updated`/`bot.deleted` events (`docs/API.md` "Bots"). Bots are per
-  gateway; members do not see them.
+- **Two Durable conversations per bot**, both sessions with `bot_id`: its one ongoing chat with the owner (kind `bot`) and
+  its background looks (kind `bot-work`, reset before each). They share the bot's notes and list, never their transcripts.
+  `Sessions` asks `Bots.agent` instead of `agentFor` for their model and tools; the persona section is `identityPrompt`,
+  and a second section, `bot-state`, carries what changes: focus, notes, the list, and what the owner was last told.
+- **Heartbeat** (`bots.ts`): one timer in the gateway process (30 s) picks due, enabled bots, one look at a time. A due
+  look waits while any chat runs (at most 15 minutes); a bot over its rolling-day budget sleeps until it frees.
+- **What is new** (`sources.ts`): a `BotSource` lists what changed since its cursors, a line per chat and never the
+  content, and resolves the refs evidence cites. No news and no review due means no model call and no cycle row. The bot
+  then reads what it wants with its tools, over the search index, however old. A new source is a new `BotSource` with its
+  own read-only tools; the prompt stays the same size however much data there is.
+- **Tools** (`tools.ts`) are all a bot has: list, search and read the chats it may read, search its profile's memories,
+  keep its list and notes; in a look `tell_owner`, in the chat `show_opportunity` and `suggest_handoff`. They are in no tool
+  group, so no profile gets them, and the guard refuses a bot's conversation any other tool (`Bots.refuse`) before the
+  approval rules are reached. Evidence must name a message the bot may read; a quote not in it is replaced by the message.
+- **Writing first**: `tell_owner` posts a note into the bot's chat as a submission (`user.from` kind `bot`), and the bot
+  answers there with that chat's context, so what the owner reads is one voice. `bot_messages` records it: once per look,
+  at most 4 a day, not the same thing again within a day, and the bot is told whether its last message was seen.
+- **Reliability**: an occurrence key per look (`bot_cycles.occurrence`, unique); Durable carries on a look a restart cut
+  off and the gateway follows it again; its cursors, kept with the cycle, move only when it finishes; pausing or deleting
+  aborts it (`cancelled`); failures back off from 5 minutes to 6 hours and show as an error after three; provider error text
+  is never stored, only a fixed category. The budget is checked at each step, where a look that ran out is told to finish.
+- **Clients**: `bots.*`, `bot.updated`/`bot.deleted`, and the chat as an ordinary session (`docs/API.md` "Bots"). Bots are
+  per gateway; members do not see them.
 
 ## Spaces (`src/spaces/`, `docs/SPACES.md`)
 
@@ -480,5 +482,5 @@ No Postgres, Redis, broker or orchestrator: one owner, one process, two SQLite f
 FTS5 is enough until a concrete recall failure shows otherwise. The web panel (`src/panel/`) is static
 HTML, CSS and JavaScript with no framework or build step. No messaging-platform integrations: the nHermes app
 for conversation and its notifications (straight from Apple, `src/notify/apns.ts`), Pushover as an optional
-second channel. No agent daemon per bot: persistent bots share one timer in the gateway process and make one bounded
-completion only when something is new.
+second channel. No agent daemon per bot: persistent bots share one timer in the gateway process and run only when something
+is new.

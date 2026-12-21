@@ -10,7 +10,7 @@ import type { Profile } from "../core/profiles.ts";
 import { isConfigCall, managesGateway } from "../core/classify.ts";
 import { type Choice, decide, describeCall, NOT_APPROVED, strictest } from "../core/policy.ts";
 import type { JevReviewer, ReviewLog, ReviewRequest } from "../core/review.ts";
-import type { Sessions } from "../core/sessions.ts";
+import type { SessionRow, Sessions } from "../core/sessions.ts";
 import type { TranscriptRow } from "../core/transcript.ts";
 import { logger, redact } from "../log.ts";
 
@@ -51,10 +51,12 @@ export type AgentDeps = {
 	mcpTool?: (name: string) => { server: string; tool: string; readOnly: boolean } | undefined;
 	/** Which profiles may use which keys: a web request naming a key its profile lacks asks the owner to give it (src/core/profile-keys.ts). */
 	profileKeys?: () => ProfileKeys;
+	/** Persistent bots' conversations: who they are told to be, and why they may not make a call (src/bots/bots.ts). */
+	bots?: () => { identity(row: SessionRow, today: string): string | undefined; refuse(row: SessionRow, tool: string): Promise<string | undefined> };
 };
 
 /** Messages in a chat that the gateway wrote, not the owner (delegation reports, scheduled prompts, wake-ups). */
-export const NOT_THE_OWNER = /^\[(Result from (?:profile|bot)|[\w-]+ could not finish|Scheduled task|Wake-up you set)/;
+export const NOT_THE_OWNER = /^\[(Result from (?:profile|bot)|[\w-]+ could not finish|Scheduled task|Wake-up you set|From your background work)/;
 const SCHEDULED = /^\[Scheduled task /;
 
 /** A short answer's meaning is usually near the end of the reply it answers. */
@@ -160,6 +162,7 @@ export function personaExtension(deps: AgentDeps): Extension {
 					const sessions = deps.sessions();
 					const row = sessions.byConversation(input.conversationId as number);
 					const profile = sessions.profileOf(input.conversationId as number);
+					if (row?.bot_id) return deps.bots?.().identity(row, today(deps.timezone));
 					if (!profile || !row) return undefined;
 					return personaText(deps, profile, row.id);
 				},
@@ -208,6 +211,11 @@ export function guardExtension(deps: AgentDeps): Extension {
 					const sessions = deps.sessions();
 					const row = sessions.byConversation(api.conversationId as number);
 					const profile = sessions.profileOf(api.conversationId as number);
+					// A persistent bot has its own few tools and nothing else, whatever its profile may do.
+					if (row?.bot_id) {
+						const why = deps.bots ? await deps.bots().refuse(row, call.name) : "bots are not available";
+						return why ? { block: why } : undefined;
+					}
 					if (!row || !profile) return { block: "this conversation has no profile" };
 					const approvals = deps.approvals();
 					const attention = deps.attentionSession(row.id);

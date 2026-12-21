@@ -35,7 +35,8 @@
 // `mcp-shared-offline.json` (the entry while its home does not answer).
 // Persistent bots: `bot-create.json`, `bot-reflect.json` (a cycle starting), `event-bot-updated.json` (it found one),
 // `bot-opportunities.json` (with evidence naming the chat), `bot-opportunity-update.json` (marked useful), `bot-cycles.json`,
-// `bot-activity.json`, `bot-resumed.json` and `bots.json`.
+// `bot-activity.json`, `bot-resumed.json` and `bots.json`; its chat: `bot-chat.json` (the session), `bot-unread.json` (it wrote
+// first and that is not seen yet), `turns-bot.json` (that, then an answer with an `opportunity` and a `handoff` card), `bot-seen.json`.
 // Projects: `projects.json` (instructions and a shared note), `session-project.json` (assigned chat).
 // Quick chats: `session-quick.json` (not kept, memory off), `session-kept.json` (that chat kept) and
 // `sessions-quick.json` (the list filtered by `source: "quick"`).
@@ -583,17 +584,39 @@ try {
 	const tripRow = (await a.core.sessions.rows(trip.session.id)).find((r) => r.role === "user")!;
 	const made = await a.api<{ bot: { id: string } }>("POST /bots", { profileId: "main", name: "Pip", role: "Personal assistant", focus: "Travel, documents and deadlines", intervalMinutes: 60, enabled: false, appearance: { hue: 200, shape: 1, eyes: "round" } });
 	save("bot-create.json", made);
-	a.faux.setResponses([fauxAssistantMessage([fauxText(JSON.stringify({
-		summary: "The owner travels in June; the passport expires in March.",
-		notes: "Watching the June trip and the passport.",
-		operations: [{ op: "create", title: "Renew the passport before the June trip", description: "The passport expires in March, before the trip.", relevance: "Without it the trip cannot happen.", nextAction: "Book a renewal appointment this month.", priority: "high", evidence: [{ ref: `chat:${trip.session.id}#${tripRow.row_id}`, quote: "I need it for the June trip" }], reviewInDays: 7 }],
-	}))])]);
+	a.faux.setResponses([
+		fauxAssistantMessage([fauxToolCall("add_opportunity", { title: "Renew the passport before the June trip", description: "The passport expires in March, before the trip.", relevance: "Without it the trip cannot happen.", nextAction: "Book a renewal appointment this month.", priority: "high", evidence: [{ ref: `chat:${trip.session.id}#${tripRow.row_id}`, quote: "I need it for the June trip" }], reviewInDays: 7 })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxToolCall("save_notes", { notes: "Watching the June trip and the passport." })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxText("The June trip comes after the passport runs out in March.")]),
+	]);
 	save("bot-reflect.json", await a.api(`POST /bots/${made.bot.id}/reflect`));
 	await a.core.bots.idle();
 	save("event-bot-updated.json", await botSocket.waitEvent((e) => e.event === "bot.updated" && (e.data.bot as { openOpportunities: number }).openOpportunities === 1));
 	const opportunities = await a.api<{ items: { id: string }[] }>(`GET /bots/${made.bot.id}/opportunities`);
 	save("bot-opportunities.json", opportunities);
 	save("bot-opportunity-update.json", await a.api(`PATCH /bots/${made.bot.id}/opportunities/${opportunities.items[0]!.id}`, { feedback: "useful", note: "Good catch" }));
+	// Its one chat: it writes first (as after a background look; `user.from` is `bot`), the owner answers, and it shows a
+	// card of its own list and one that hands a message to a profile.
+	const botRow = a.core.bots.store.get(made.bot.id)!;
+	const botChat = botRow.chat_session!;
+	const talked = async () => {
+		await a.core.engine.waitForIdle(a.core.sessions.require(botChat).conversation_id);
+		for (let i = 0; i < 200 && a.core.sessions.isRunning(botChat); i++) await new Promise((r) => setTimeout(r, 10));
+	};
+	a.faux.setResponses([fauxAssistantMessage([fauxText("Your passport runs out in March, before the June trip. Want to get that going this week?")])]);
+	await a.core.bots.tell(botRow, Number((await a.api<{ items: { id: string }[] }>(`GET /bots/${made.bot.id}/cycles`)).items[0]!.id), "The passport expires in March, before June.", [opportunities.items[0]!.id]);
+	await talked();
+	save("bot-unread.json", await a.api(`GET /bots/${made.bot.id}`));
+	a.faux.setResponses([
+		fauxAssistantMessage([fauxToolCall("show_opportunity", { id: opportunities.items[0]!.id }, { id: "call_opportunity" })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxToolCall("suggest_handoff", { profile: "main", message: "Find out how to renew my passport before June, and remind me on Friday." }, { id: "call_handoff" })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxText("Here it is. Main can look up how it works.")]),
+	]);
+	await a.api(`POST /sessions/${botChat}/submit`, { text: "Yes, what do I need?", requestId: "fixture-bot-chat" });
+	await talked();
+	save("bot-chat.json", await a.api(`POST /bots/${made.bot.id}/chat`));
+	save("turns-bot.json", await a.api(`GET /sessions/${botChat}/turns`));
+	save("bot-seen.json", await a.api(`POST /bots/${made.bot.id}/seen`));
 	save("bot-cycles.json", await a.api(`GET /bots/${made.bot.id}/cycles`));
 	save("bot-activity.json", await a.api(`GET /bots/${made.bot.id}/activity`));
 	save("bot-resumed.json", await a.api(`PATCH /bots/${made.bot.id}`, { enabled: true }));

@@ -80,7 +80,9 @@ export type Turn = {
 export type MessageFrom =
 	| { kind: "delegate"; profile: string; task: string; call?: string; failed?: true }
 	| { kind: "schedule"; job: string; name: string }
-	| { kind: "wake"; id: string; note: string; setAt: number };
+	| { kind: "wake"; id: string; note: string; setAt: number }
+	/** A persistent bot's own background work asking it to tell the owner something, in its chat (src/bots/). */
+	| { kind: "bot"; bot: string };
 
 /**
  * A message submitted with a request id, or posted for someone other than the owner, is this kind of entry
@@ -218,6 +220,8 @@ export const noticeTurn = (item: Extract<TurnItem, { type: "notice" }>): Turn =>
 /** The card item of a successful `show`, `ask` or `space_view` call: its id, the result's time, and the card kept in its details. */
 export function cardItem(callId: string, at: number, card: CardDetails): Extract<TurnItem, { type: "card" }> {
 	if (card.kind === "question") return { type: "card", id: callId, at, kind: card.kind, caption: card.caption, data: card.data };
+	if (card.kind === "opportunity") return { type: "card", id: callId, at, kind: card.kind, caption: card.caption, data: card.data };
+	if (card.kind === "handoff") return { type: "card", id: callId, at, kind: card.kind, caption: card.caption, data: card.data };
 	if (card.kind === "space") return { type: "card", id: callId, at, kind: card.kind, caption: card.caption, data: card.data };
 	if (card.kind !== "result") return { type: "card", id: callId, at, kind: card.kind, caption: card.caption, ...("source" in card && card.source ? { source: card.source } : {}), data: card.data };
 	return { type: "card", id: callId, at, kind: card.kind, caption: card.caption, source: card.source, data: card.data, ...(card.filtered ? { filtered: true as const } : {}) };

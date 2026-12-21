@@ -80,6 +80,8 @@ export async function sessionJson(core: Core, row: SessionRow) {
 		ephemeral: row.ephemeral === 1,
 		context: row.context !== 0,
 		jobId: row.job_id,
+		/** The persistent bot this is the chat (or background work) of. */
+		botId: row.bot_id,
 		wakeUps: row.remote_node ? core.memberChats.wakeUps(row.id) : core.wakeUps.list(row.id).map(wakeUpJson),
 	};
 }

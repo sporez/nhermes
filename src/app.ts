@@ -63,6 +63,7 @@ import { scheduleFeature } from "./tools/schedule.ts";
 import { webFeature } from "./tools/web.ts";
 import { restoreWakeUps, wakeFeature } from "./tools/wake.ts";
 import { Bots } from "./bots/bots.ts";
+import { botsFeature } from "./bots/tools.ts";
 import { Browsers } from "./computer/browser.ts";
 import { browserFeature } from "./tools/browser.ts";
 import { desktopFeature } from "./tools/desktop.ts";
@@ -147,6 +148,8 @@ export type Core = {
 /** A feature module: tool groups, Durable extensions and prompt parts it contributes. */
 export type Feature = {
 	groups?: ToolGroups;
+	/** Tools only persistent bots have (src/bots/tools.ts): in no group, so no profile is ever given one. */
+	bots?: ToolRegistration[];
 	/** Tools every profile has, whatever its tool groups (cards' `show`). */
 	always?: ToolRegistration[];
 	extensions?: Extension[];
@@ -196,7 +199,7 @@ export type CoreOptions = {
 };
 
 /** Services features may reach at call time (they are created after the engine opens). */
-export type LateServices = { sessions: () => Sessions; chatIndex: () => ChatIndex; profiles: () => Profiles; attachments: () => Attachments; agentFor: (profile: Profile, scope?: ChatScope) => AgentChange; config: Config; db: AppDb; hub: Hub; spaces: () => Spaces; /** Ports this gateway's web server answers on (its panel is on them). */ ownPorts: () => number[] };
+export type LateServices = { sessions: () => Sessions; chatIndex: () => ChatIndex; profiles: () => Profiles; attachments: () => Attachments; agentFor: (profile: Profile, scope?: ChatScope) => AgentChange; bots: () => Bots; memory: () => MemoryStore; config: Config; db: AppDb; hub: Hub; spaces: () => Spaces; /** Ports this gateway's web server answers on (its panel is on them). */ ownPorts: () => number[] };
 
 export async function loadModels(config: Config): Promise<Models> {
 	const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
@@ -328,7 +331,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	mcpTools = new McpTools({ servers: mcp, toolGroups, configs: () => config.mcp.servers, shared: { roster: mcpRoster, call: (entry, tool, args, opts) => callShared(members, entry, tool, args, opts) } });
 	mcpRoster.onChange(() => mcpTools?.republish());
 	mcp.onToolsChanged(() => mcpTools?.republish());
-	const late: LateServices = { sessions: () => sessions!, chatIndex: () => chatIndex, profiles: () => profiles, attachments: () => attachments, agentFor, config, db, hub, spaces: () => spaces, ownPorts };
+	const late: LateServices = { sessions: () => sessions!, chatIndex: () => chatIndex, profiles: () => profiles, attachments: () => attachments, agentFor, bots: () => bots!, memory: () => memory, config, db, hub, spaces: () => spaces, ownPorts };
 
 	const delegation = delegateExtension({
 		sessions: late.sessions,
@@ -356,7 +359,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	const browsers = new Browsers(config.dataDir, { headless: options.browserHeadless ?? true, executablePath: options.browserExecutable ?? config.browserExecutable });
 	const devices = new Devices(db);
 	const apns = new ApnsTransport({ config: config.apns, devices, gatewayId: () => members.self().id, hosts: options.apnsHosts });
-	const push = new Push({ hub, profiles, sessions: () => sessions, transports: [apns], settleDelayMs: options.pushSettleMs });
+	const push = new Push({ hub, profiles, sessions: () => sessions, transports: [apns], botName: (id) => bots?.store.get(id)?.name, settleDelayMs: options.pushSettleMs });
 	removeVoryRegistrations(config.dataDir);
 	// What this gateway can deliver itself; /federation/notify uses only this. The gateway's own notifier adds
 	// forwarding to a member as the fallback for when nothing local can deliver.
@@ -365,6 +368,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	tellOwner = (n) => notifier.send(n);
 	let scheduler: Scheduler | undefined;
 	let rooms: Rooms | undefined;
+	let bots: Bots | undefined;
 	const selfServices: SelfServices = {
 		skills,
 		view: { config, toolGroups, profiles },
@@ -386,6 +390,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		},
 	});
 	const desktop = desktopFeature(late);
+	const botFeature = botsFeature(late);
 	const features = [
 		memoryFeature(late, memory, projectContext),
 		skillsFeature(late, skills),
@@ -397,6 +402,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		webFeature(late),
 		browserFeature(late, () => browsers),
 		desktop,
+		botFeature,
 		spacesFeature(late, desktop.groups!.get("desktop")!),
 		...(options.features?.(late) ?? []),
 	];
@@ -451,6 +457,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		roomOwnerMessages: (id) => rooms?.ownerMessages(id),
 		mcpTool: (name) => mcpTools?.lookup(name),
 		profileKeys: () => profileKeys,
+		bots: () => bots!,
 	};
 	// MCP tools live in their own extension, which is re-installed when a server's tool list changes.
 	const allTools: ToolRegistration[] = [...new Map([...[...toolGroups.entries()].filter(([g]) => !g.startsWith("mcp:")).flatMap(([, tools]) => tools), ...alwaysTools, ...contextTools].map((t) => [t.name, t])).values()];
@@ -468,7 +475,10 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			dbPath: options.durablePath ?? join(config.dataDir, "durable.sqlite"),
 			models,
 			env: async (convId, cwd) => {
+				const row = sessions?.byConversation(convId);
 				const profile = sessions?.profileOf(convId);
+				// A bot's tools touch no files or shell: never a reason to connect to its profile's host.
+				if (row?.bot_id) return new NodeExecutionEnv({ cwd: config.dataDir, shellEnv: {} });
 				if (profile && HostEnvs.isRemote(profile)) return hosts.env(profile);
 				return new NodeExecutionEnv({ cwd: cwd ?? profile?.workspace ?? config.dataDir, shellEnv: scrubbedShellEnv() as NodeJS.ProcessEnv });
 			},
@@ -523,6 +533,9 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	const folded = settings.withBackup(() => settings.foldOverrides());
 	if (folded.length > 0) log.info("moved profile overrides into config.yaml", { profiles: folded });
 
+	// Before any run resumes, so a bot's conversation finds its prompt and tools.
+	bots = new Bots({ db, profiles, sessions: late.sessions, engine, chatIndex, tools: botFeature.bots ?? [], models, hub, timezone: config.timezone, modelExists: selfServices.modelExists, tickMs: options.botTickMs });
+	sessions.setBotAgent((row) => bots?.agent(row));
 	push.start();
 	engine.resume();
 	const reattached = await sessions.attachBusy();
@@ -532,7 +545,6 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	chatIndex.start(hub);
 	rooms = new Rooms({ db, engine, sessions, profiles, hub, notifier, approvals, members, memberChats });
 	rooms.start();
-	const bots = new Bots({ db, profiles, sessions: late.sessions, memory, models, hub, timezone: config.timezone, modelExists: selfServices.modelExists, tickMs: options.botTickMs });
 	bots.start();
 	// In the background: a server that is down or slow never holds up the gateway.
 	mcp.start();
@@ -602,7 +614,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			apns.close();
 			memberChats.close();
 			await scheduler!.stop();
-			await bots.stop();
+			bots!.stop();
 			await rooms!.stop();
 			await browsers.close();
 			await engine.close();

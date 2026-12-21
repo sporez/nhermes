@@ -1,5 +1,5 @@
 // The search index over the owner's chats: every message the owner or a profile wrote, by chat and position, in
-// app.sqlite with FTS5 (docs/PERSISTENT-BOTS.md "Search index"). Derived from the Durable transcripts, never the
+// app.sqlite with FTS5 (ARCHITECTURE.md "Search index"). Derived from the Durable transcripts, never the
 // source of truth: a chat is indexed again from where it stopped whenever it is newer than its index, and a deleted
 // chat's messages leave by trigger. Tool output and reasoning are left out, known secrets are redacted before they
 // are stored, and chats that are not kept are never indexed. The index holds every local chat: who may read one is

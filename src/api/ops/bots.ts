@@ -5,6 +5,7 @@ import type { Feedback, OwnerChange, SourceConfig } from "../../bots/store.ts";
 import { ApiError } from "../errors.ts";
 import type { Op } from "../ops.ts";
 import type { Params } from "../params.ts";
+import { sessionJson } from "../shapes/chat.ts";
 import { activityJson, botJson, cycleJson, opportunityJson } from "../shapes/bots.ts";
 
 /** The fields of a create or an update, as the bot service takes them. */
@@ -19,6 +20,7 @@ function input(p: Params): BotInput {
 	if (raw.intervalMinutes !== undefined) out.intervalMinutes = Number(raw.intervalMinutes);
 	if (raw.dailyTokens !== undefined) out.dailyTokens = Number(raw.dailyTokens);
 	if (raw.enabled !== undefined) out.enabled = p.optBool("enabled");
+	if (raw.reachOut !== undefined) out.reachOut = p.optBool("reachOut");
 	if (raw.appearance !== undefined) out.appearance = p.optObject("appearance") as BotInput["appearance"];
 	if (raw.sources !== undefined) {
 		if (!Array.isArray(raw.sources)) throw new ApiError("invalid_params", "sources must be a list.");
@@ -46,7 +48,22 @@ function cursor(p: Params): number | undefined {
 export const botOps: Op[] = [
 	{ name: "bots.list", http: "GET /bots", handle: (_p, cx) => ({ items: cx.core.bots.list().map(botJson) }) },
 	{ name: "bots.get", http: "GET /bots/:id", handle: (p, cx) => ({ bot: botJson(cx.core.bots.view(p.str("id"))) }) },
-	{ name: "bots.create", http: "POST /bots", handle: (p, cx) => ({ bot: botJson(cx.core.bots.create(input(p))) }) },
+	{
+		name: "bots.create",
+		http: "POST /bots",
+		handle: async (p, cx) => {
+			const { row } = cx.core.bots.create(input(p));
+			await cx.core.bots.ensureChat(row.id);
+			return { bot: botJson(cx.core.bots.view(row.id)) };
+		},
+	},
+	{
+		// The bot's one ongoing chat: an ordinary session from here on (sessions.subscribe, sessions.submit, …).
+		name: "bots.chat",
+		http: "POST /bots/:id/chat",
+		handle: async (p, cx) => ({ session: await sessionJson(cx.core, await cx.core.bots.ensureChat(cx.core.bots.require(p.str("id")).id)) }),
+	},
+	{ name: "bots.seen", http: "POST /bots/:id/seen", handle: (p, cx) => ({ bot: botJson(cx.core.bots.seen(p.str("id"))) }) },
 	{ name: "bots.update", http: "PATCH /bots/:id", handle: (p, cx) => ({ bot: botJson(cx.core.bots.update(p.str("id"), input(p))) }) },
 	{
 		name: "bots.delete",

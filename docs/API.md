@@ -167,9 +167,11 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `rooms.disband` | `DELETE /rooms/:id` | | Stops the turn going and closes the room for good; its log and sessions stay. `{room}` |
 | `bots.list` | `GET /bots` | | `{items: [Bot]}`, oldest first. See Bots (feature `bots`) |
 | `bots.get` | `GET /bots/:id` | | `{bot}` |
-| `bots.create` | `POST /bots` | | `profileId`, `name`, `role?`, `focus?`, `model?` (`"provider/id"`; null follows the profile), `intervalMinutes?` (60; 5 to 10080), `sources?` (default: the profile's own chats), `dailyTokens?` (200000), `appearance?`, `enabled?`. `{bot}`. Its first look is at once |
+| `bots.create` | `POST /bots` | | `profileId`, `name`, `role?`, `focus?`, `model?` (`"provider/id"`; null follows the profile), `intervalMinutes?` (60; 5 to 10080), `sources?` (default: the profile's own chats), `dailyTokens?` (1000000), `appearance?`, `reachOut?` (true), `enabled?`. `{bot}`. Its first look is at once |
 | `bots.update` | `PATCH /bots/:id` | | The same fields; `enabled: false` pauses (stopping a cycle going) and `true` resumes. `{bot}` |
-| `bots.delete` | `DELETE /bots/:id` | | `{}`. Its opportunities and history go with it; its profile is untouched |
+| `bots.chat` | `POST /bots/:id/chat` | | The bot's one ongoing chat, made if there is none: `{session}`. From there it is an ordinary chat (`sessions.subscribe`, `sessions.submit`, `sessions.turns`, …) (feature `bots.chat`) |
+| `bots.seen` | `POST /bots/:id/seen` | | The owner has the bot's chat open: `unread` becomes 0. `{bot}` |
+| `bots.delete` | `DELETE /bots/:id` | | `{}`. Its chat, opportunities and history go with it; its profile is untouched |
 | `bots.reflect` | `POST /bots/:id/reflect` | | A cycle now, ignoring the interval and running chats (also while paused). `{bot}`; `conflict` when one is going, its profile is gone or its daily budget is used |
 | `bots.opportunities` | `GET /bots/:id/opportunities` | | `status?` (`open` default, `closed`, `all`), `limit?` (200). `{items: [Opportunity]}`: open ones by priority then latest change, closed ones latest first |
 | `bots.opportunity` | `PATCH /bots/:id/opportunities/:opportunityId` | | `status?` (`active`: confirm, or reopen a closed one; `resolved`; `dismissed`), `feedback?` (`useful`, `not_useful`, null), `note?`. `{opportunity}`. Calling one useful confirms it |
@@ -792,46 +794,64 @@ reads the log from any `seq`.
 
 ## Bots
 
-A bot is a persistent background assistant made from a profile (`docs/PERSISTENT-BOTS.md`). On a heartbeat it reads
-what is new in the chats it may read and keeps a list of **opportunities**: things it thinks it could help with. It
-never acts: it has no tools and cannot send, change or run anything. It inherits its profile's model (unless it has
-its own), instructions and memory, read only; editing a bot never changes its profile. Bots are per gateway.
+A bot is a standing assistant made from a profile (`docs/PERSISTENT-BOTS.md`). It reads along in the chats it may read,
+keeps a list of **opportunities** (things it could help with), and talks with the owner in **one ongoing chat**. That
+chat is how to use a bot; the list and the history are behind it. A bot never acts: its tools only read and keep its
+own list. It inherits its profile's model (unless it has its own), thinking level, instructions and memory, read only.
+Bots are per gateway.
 
 ```json
 {"id": "pip-1b5d46", "name": "Pip", "role": "Personal assistant", "focus": "Travel, documents and deadlines",
  "profileId": "main", "model": null, "effectiveModel": "faux/faux-1", "intervalMinutes": 60, "enabled": true,
  "state": "sleeping", "statusText": "Next look at 14:10.", "sources": [{"kind": "chats", "profileIds": ["main"]}],
- "dailyTokens": 200000, "appearance": {"hue": 200, "shape": 1, "eyes": "round"}, "notes": "Watching the June trip.",
+ "dailyTokens": 1000000, "appearance": {"hue": 200, "shape": 1, "eyes": "round"}, "notes": "Watching the June trip.",
+ "chatId": "20261221_164117_be1975", "reachOut": true, "unread": 1,
  "openOpportunities": 1, "lastActivityAt": 1797876708130, "lastCycleAt": 1797876708130, "lastCheckedAt": 1797876708130,
  "nextRunAt": 1797880308130, "lastError": null, "failures": 0,
  "usage24h": {"inputTokens": 2038, "outputTokens": 124, "costUsd": 0, "cycles": 1}, "createdAt": 1797876707000, "updatedAt": 1797876707000}
 ```
 
-- `state`: `paused`, `sleeping` (waiting for its next look), `observing` (reading new messages), `reflecting` (its model
-  is thinking about them) or `error` (its profile was removed, or three cycles in a row failed); `statusText` says it
-  in words, including a reached daily budget or a wait for running chats. `nextRunAt` is null while paused.
+**The chat** (`chatId`) is a session of `kind: "bot"` with `botId` set, titled with the bot's name and left out of
+`sessions.list`. It never starts over by itself: older messages are compacted like any long chat's. Deleting the session
+clears the conversation, and `bots.chat` makes a new one. Its background looks run in a session of kind `bot-work`, also
+unlisted, which a client has no reason to show. `chatId` is null only until the chat is made: call `bots.chat`.
+
+**When the bot writes first**, its turn has `user.from: {kind: "bot", bot}`. That message is the bot's own note to
+itself, not something anyone said: show the turn without it, so the reply stands as the bot's message. The reply is
+notified like any finished turn, with the bot's name as the title and `botId` beside `sessionId` in the push payload.
+`unread` counts the times it wrote first since `bots.seen`; call that while the chat is on screen. `reachOut: false`
+stops it from writing first.
+
+**Cards** a bot can show, besides text: `opportunity`, `data: {botId, opportunityId, title, description, nextAction,
+priority}` (as it was when shown; read the current one from `bots.opportunities`, and act with `bots.opportunity`), and
+`handoff`, `data: {botId, profileId, profileName, message}`: an offer to give something to a profile, which has the tools.
+Open a new chat with that profile with `message` as the draft; nothing is sent until the owner sends it.
+
+- `state`: `paused`, `sleeping` (waiting for its next look), `observing` (checking what is new), `reflecting` (its model
+  is looking through the chats) or `error` (its profile was removed, or three looks in a row failed); `statusText` says it
+  in words, including a reached daily budget or a wait for running chats. `nextRunAt` is null while paused. The chat works
+  in every state; only the background looks stop.
 - `sources`: today only `{kind: "chats", profileIds}`: the owner's chats with those profiles of this gateway, as Recent
   chats chooses them (no scheduled tasks, delegated work, group chats, archived, quick or project chats, chats with a
-  member's profile or work a member started), never a chat with memory off. Each message is read once, from a week
-  before the bot was made.
-- `appearance`: `hue` 0-359, `shape` 0-3, `eyes` `round`, `sleepy` or `bright`; when not given, a hue far from the other bots'
-  is picked, with a shape and eyes of its own.
-- `notes`: the bot's own working notes, rewritten by its cycles. Shown as they are; they are not the model's reasoning.
-- No model call happens when nothing is new; a cycle uses one bounded completion; `dailyTokens` caps the tokens per
-  rolling 24 hours.
+  member's profile or work a member started), never a chat with memory off.
+- `appearance`: `hue` 0-359, `shape` 0-3, `eyes` `round`, `sleepy` or `bright`; when not given, a hue far from the other
+  bots' is picked, with a shape and eyes of its own.
+- `notes`: the bot's own notes, which it rewrites, also when the owner tells it something in the chat.
+- No model call happens when nothing is new. `dailyTokens` caps the background looks' tokens per rolling 24 hours (cache
+  reads not counted, checked at each step); the chat is not capped.
 
 An opportunity: `{id, botId, title, description, relevance, nextAction, priority: low|medium|high, status, evidence:
-[{ref, sessionId, title, quote, at}], reviewAt, expiresAt, feedback: {rating, note, at} | null, mergedInto,
+[{ref, sessionId, title, quote, at}], reviewAt, expiresAt, feedback: {rating, note, at} | null, mergedInto, toldAt,
 closedReason, createdAt, updatedAt, closedAt}`. `status` is `discovered`, then `active` (confirmed by more evidence or
 by the owner), then `resolved`, `dismissed` or `expired`; one merged into another is `resolved` with `mergedInto`.
-Evidence quotes a message the bot read; `sessionId` opens that chat (null for a source that is not a chat). Only the
-owner dismisses or reopens.
+Evidence quotes a message the bot read; `sessionId` opens that chat (null for a source that is not a chat). `toldAt` is
+when the bot last wrote to the owner about it. Only the owner dismisses or reopens, by hand or by telling the bot.
 
-A cycle: `{id, trigger: schedule|manual, status: running|ok|failed|cancelled|interrupted, startedAt, finishedAt,
-observations, chats, created, updated, closed, ignored, summary, model, usage: {inputTokens, outputTokens, costUsd},
-error}`. `ignored` counts parts of the model's answer that were not accepted. An activity line: `{id, at, kind, text,
+A cycle is one background look: `{id, trigger: schedule|manual, status: running|ok|failed|cancelled|interrupted,
+startedAt, finishedAt, chats, steps, created, updated, closed, summary, model, usage: {inputTokens, outputTokens,
+costUsd}, error}`: `chats` had something new, `steps` are its tool calls. An activity line: `{id, at, kind, text,
 opportunityId, cycleId}`, `kind` one of `created`, `cycle`, `nothing`, `opportunity.created`, `opportunity.updated`,
-`opportunity.closed`, `feedback`, `paused`, `resumed`, `settings`, `error`.
+`opportunity.closed`, `feedback`, `told` (it wrote to the owner), `paused`, `resumed`, `settings`, `error`.
 
 ## Profile settings
 

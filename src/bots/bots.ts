@@ -1,38 +1,45 @@
-// Persistent bots (docs/PERSISTENT-BOTS.md): background assistants made from a profile, their settings, and the
-// heartbeat that runs their reflection cycles inside the gateway process. A cycle reads what is new (no model), and
-// only when something is makes one bounded, tool-free completion whose checked answer changes the bot's own rows.
+// Persistent bots (docs/PERSISTENT-BOTS.md): standing assistants made from a profile. A bot has two conversations,
+// both run by Pi Durable: its one ongoing chat with the owner (a session of kind `bot`), and its background looks (kind
+// `bot-work`), which start from a fresh context each time and never show in the chat. This file owns their settings, the
+// heartbeat that starts looks, and how a look reaches the owner. Tools are src/bots/tools.ts, prompts src/bots/prompts.ts.
 //
 // Guarantees and limits:
-// - Read-only by construction: a cycle has no tools, and its answer is applied only as the operations in reflect.ts.
-// - A cycle runs at most once per occurrence (bot_cycles.occurrence is unique) and one at a time per bot. A cycle left
-//   running by a stopped gateway is marked interrupted at start; its cursors did not move, so nothing is lost.
-// - No model call without news, a token budget per rolling day, a wait while chats run, backoff after failures.
+// - A bot reads and keeps its own list; it cannot act. The guard refuses it every tool but its own (`refuse`).
+// - No model call without news. A look runs at most once per occurrence (bot_cycles.occurrence is unique) and one at a
+//   time per bot. A gateway that stops mid-look continues it at the next start, like any Durable run.
+// - A look's changes to the list apply as it makes them; its cursors move only when it finishes, so an unfinished look's
+//   news is new again.
+// - The daily token budget is checked before a look and at each of its steps: one that runs out is told to finish.
 // - Provider error text can carry private text: only a fixed category is stored or logged.
 import type { Models } from "@earendil-works/pi-ai";
 import { splitModel } from "../config.ts";
-import type { Hub } from "../core/events.ts";
+import type { ChatAccess, ChatIndex } from "../core/chat-index.ts";
+import type { Hub, SessionEvent } from "../core/events.ts";
 import { OAUTH_FAILURE } from "../core/logins.ts";
 import type { Profile, Profiles } from "../core/profiles.ts";
-import type { Sessions } from "../core/sessions.ts";
-import { textOf } from "../core/transcript.ts";
-import { logger } from "../log.ts";
-import type { MemoryStore } from "../memory/memory.ts";
+import type { SessionRow, Sessions } from "../core/sessions.ts";
+import type { AgentChange, Engine } from "../engine/engine.ts";
+import type { ToolRegistration } from "@earendil-works/pi-durable";
+import { logger, redact } from "../log.ts";
 import type { AppDb } from "../store/db.ts";
-import { parseReflection, systemPrompt, userPrompt } from "./reflect.ts";
-import { ChatSource, CHAT_LIMITS, type Collected, type ObservationSource } from "./sources.ts";
+import { identityPrompt, lookPrompt, statePrompt, tellMessage } from "./prompts.ts";
+import { type BotSource, ChatSource, type News } from "./sources.ts";
 import {
 	type Appearance,
 	type BotRow,
 	type BotState,
 	BotStore,
+	type CycleRow,
 	EYES,
 	type OpportunityRow,
 	type OwnerChange,
+	OpportunityError,
 	parseAppearance,
 	parseSources,
 	type SourceConfig,
 	type Usage,
 } from "./store.ts";
+import { botToolNames } from "./tools.ts";
 
 const log = logger("bots");
 
@@ -40,18 +47,25 @@ export const LIMITS = {
 	minIntervalS: 5 * 60,
 	maxIntervalS: 7 * 86400,
 	defaultIntervalS: 3600,
-	defaultDailyTokens: 200_000,
+	defaultDailyTokens: 1_000_000,
 	minDailyTokens: 10_000,
-	maxDailyTokens: 5_000_000,
-	/** A due cycle waits this long at most for running chats to finish. */
+	maxDailyTokens: 20_000_000,
+	/** A due look waits this long at most for running chats to finish. */
 	foregroundWaitS: 15 * 60,
-	/** Only for a request that hangs: a cycle may think as long as it needs, but must not hold up the other bots for good. */
-	completionTimeoutMs: 30 * 60_000,
-	/** Cycles running at once on this gateway. */
+	/** Only for a look that hangs: it must not hold up the other bots for good. */
+	lookMs: 60 * 60_000,
+	/** Tool calls in one look before it is told to finish. */
+	steps: 80,
+	/** Looks running at once on this gateway. */
 	concurrent: 1,
+	/** Times a day a bot may write to the owner first, and how soon it may raise the same thing again. */
+	tellsPerDay: 4,
+	retellS: 20 * 3600,
+	/** Messages from the end of its chat a look is shown. */
+	thread: 12,
 	/** After this many failures in a row the bot shows its error. */
 	errorAfter: 3,
-	/** When a cycle left chats unread, the next one comes this soon. */
+	/** When there was more news than one look lists, the next one comes this soon. */
 	moreS: 120,
 	name: 40,
 	role: 80,
@@ -78,6 +92,8 @@ export type BotInput = {
 	dailyTokens?: number;
 	appearance?: Partial<Appearance>;
 	enabled?: boolean;
+	/** It may write to the owner first, in its chat. */
+	reachOut?: boolean;
 };
 
 /** A bot as clients see it: its row and what is worked out from it. */
@@ -91,13 +107,20 @@ export type BotView = {
 	usage24h: { input: number; output: number; cost: number; cycles: number };
 	sources: SourceConfig[];
 	appearance: Appearance;
+	/** Its ongoing chat, once there is one. */
+	chatId: string | null;
+	/** Times it wrote first since the owner last had its chat open. */
+	unread: number;
 };
 
 export type BotsDeps = {
 	db: AppDb;
 	profiles: Profiles;
 	sessions: () => Sessions;
-	memory: MemoryStore;
+	engine: Engine;
+	chatIndex: ChatIndex;
+	/** Every tool a bot can have (src/bots/tools.ts). */
+	tools: readonly ToolRegistration[];
 	models: Models;
 	hub: Hub;
 	timezone: string;
@@ -107,7 +130,7 @@ export type BotsDeps = {
 	now?: () => number;
 };
 
-type Running = { controller: AbortController; done: Promise<void>; phase: "observing" | "reflecting" };
+type Running = { controller: AbortController; done: Promise<void>; phase: "observing" | "reflecting"; cycleId?: number };
 
 const DAY = 86400;
 
@@ -124,18 +147,12 @@ export function distinctHue(taken: readonly number[], seed: number): number {
 	return ties[seed % ties.length]!;
 }
 
-/** Words of the observations worth a memory search: the longer, more frequent ones. */
-export function searchWords(texts: readonly string[], n = 10): string {
-	const counts = new Map<string, number>();
-	for (const t of texts) for (const w of t.toLowerCase().split(/[^\p{L}\p{N}]+/u)) if (w.length > 4) counts.set(w, (counts.get(w) ?? 0) + 1);
-	return [...counts].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length).slice(0, n).map(([w]) => w).join(" ");
-}
-
 export class Bots {
 	readonly store: BotStore;
 	private readonly d: BotsDeps;
-	private readonly sources: ObservationSource[];
+	private readonly sources: BotSource[];
 	private readonly chats: ChatSource;
+	private readonly opening = new Map<string, Promise<SessionRow>>();
 	private readonly running = new Map<string, Running>();
 	private timer: NodeJS.Timeout | undefined;
 	private ticking = false;
@@ -144,7 +161,7 @@ export class Bots {
 	constructor(deps: BotsDeps) {
 		this.d = deps;
 		this.store = new BotStore(deps.db);
-		this.chats = new ChatSource(deps.sessions, deps.profiles);
+		this.chats = new ChatSource(() => deps.chatIndex, deps.sessions, deps.profiles);
 		this.sources = [this.chats];
 	}
 
@@ -152,29 +169,28 @@ export class Bots {
 		return this.d.now?.() ?? Date.now() / 1000;
 	}
 
-	private changed(botId: string, deleted = false): void {
+	changed(botId: string, deleted = false): void {
 		this.d.hub.publishGlobal({ type: "bot.changed", botId, ...(deleted ? { deleted } : {}) });
 	}
 
 	// ── Lifecycle ───────────────────────────────────────────────────────────────────────────
 
 	start(): void {
-		const n = this.store.markInterrupted();
-		if (n > 0) log.info("marked cycles interrupted by the last stop", { count: n });
+		for (const c of this.store.runningCycles()) this.recover(c);
+		for (const bot of this.store.list()) void this.ensureChat(bot.id).catch((error) => log.warn("could not open a bot's chat", { bot: bot.id, error: String(error) }));
 		if (this.d.tickMs !== 0) {
 			this.timer = setInterval(() => void this.tick(), this.d.tickMs ?? 30_000);
 			this.timer.unref();
 		}
 	}
 
-	async stop(): Promise<void> {
+	/** Looks going on are left to Durable, which continues them at the next start. */
+	stop(): void {
 		this.stopped = true;
 		if (this.timer) clearInterval(this.timer);
-		for (const r of this.running.values()) r.controller.abort();
-		await this.idle();
 	}
 
-	/** Resolves when no cycle is running (tests). */
+	/** Resolves when no look is running (tests). */
 	async idle(): Promise<void> {
 		while (this.running.size > 0) await Promise.all([...this.running.values()].map((r) => r.done));
 	}
@@ -274,10 +290,15 @@ export class Bots {
 			last_checked_at: null,
 			failures: 0,
 			last_error: "",
+			chat_session: null,
+			work_session: null,
+			reach_out: input.reachOut === false ? 0 : 1,
+			chat_seen_at: null,
 			created_at: at,
 			updated_at: at,
 		};
 		this.store.insert(row);
+		if (!row.reach_out) this.store.update(id, { reach_out: 0 });
 		this.store.activity(id, "created", `Made from ${profile.displayName}.`);
 		log.info("bot created", { bot: id, profile: profile.name });
 		this.changed(id);
@@ -305,6 +326,7 @@ export class Bots {
 		if (input.sources !== undefined) fields.sources = JSON.stringify(this.checkSources(input.sources));
 		if (input.dailyTokens !== undefined) fields.daily_tokens = this.budget(input.dailyTokens);
 		if (input.appearance !== undefined) fields.appearance = JSON.stringify(this.appearance(input.appearance, parseAppearance(row)));
+		if (input.reachOut !== undefined) fields.reach_out = input.reachOut ? 1 : 0;
 		const interval = this.interval(input.intervalMinutes);
 		const at = this.now();
 		if (interval !== undefined) {
@@ -318,7 +340,7 @@ export class Bots {
 				fields.next_run_at = at;
 				fields.failures = 0;
 				fields.last_error = "";
-			} else this.running.get(id)?.controller.abort();
+			} else this.abortLook(id);
 			this.store.activity(id, input.enabled ? "resumed" : "paused", input.enabled ? "Resumed." : "Paused.");
 		}
 		// A fixed profile clears its error at once.
@@ -329,19 +351,29 @@ export class Bots {
 		if (Object.keys(fields).length === 0) return this.view(id);
 		fields.updated_at = at;
 		this.store.update(id, fields);
+		for (const sid of [row.chat_session, row.work_session]) {
+			if (!sid) continue;
+			if (fields.profile) this.d.db.run("UPDATE sessions SET profile = ? WHERE id = ?", fields.profile, sid);
+			if (fields.name) this.d.db.run("UPDATE sessions SET title = ? WHERE id = ?", fields.name, sid);
+		}
 		const settingKeys = Object.keys(fields).filter((k) => !["enabled", "next_run_at", "failures", "last_error", "updated_at"].includes(k));
 		if (settingKeys.length) this.store.activity(id, "settings", "Settings changed.");
 		this.changed(id);
 		return this.view(id);
 	}
 
+	private abortLook(id: string): void {
+		this.running.get(id)?.controller.abort();
+	}
+
 	async remove(id: string): Promise<void> {
-		this.require(id);
+		const row = this.require(id);
 		const r = this.running.get(id);
 		if (r) {
 			r.controller.abort();
 			await r.done;
 		}
+		for (const sid of [row.chat_session, row.work_session]) if (sid) await this.d.sessions().delete(sid);
 		this.store.delete(id);
 		log.info("bot deleted", { bot: id });
 		this.changed(id, true);
@@ -385,7 +417,7 @@ export class Bots {
 		let statusText: string;
 		if (run) {
 			state = run.phase;
-			statusText = run.phase === "observing" ? "Reading new messages." : "Thinking about what it read.";
+			statusText = run.phase === "observing" ? "Checking what is new." : "Looking through your chats.";
 		} else if (!row.enabled) {
 			state = "paused";
 			statusText = "Paused.";
@@ -414,6 +446,8 @@ export class Bots {
 			usage24h: this.store.usageSince(id, at - DAY),
 			sources: parseSources(row),
 			appearance: parseAppearance(row),
+			chatId: row.chat_session && this.liveSession(row.chat_session) ? row.chat_session : null,
+			unread: this.store.toldSince(id, row.chat_seen_at ?? 0),
 		};
 	}
 
@@ -476,111 +510,288 @@ export class Bots {
 		return this.view(id);
 	}
 
-	private begin(row: BotRow, trigger: "schedule" | "manual"): void {
-		const controller = new AbortController();
-		const entry: Running = { controller, phase: "observing", done: Promise.resolve() };
-		this.running.set(row.id, entry);
-		entry.done = this.cycle(row, trigger, entry)
-			.catch((error) => log.warn("bot cycle failed unexpectedly", { bot: row.id, error: error instanceof Error ? error.message : String(error) }))
-			.finally(() => {
-				this.running.delete(row.id);
-				if (this.store.get(row.id)) this.changed(row.id);
-			});
-		this.changed(row.id);
+	// ── Conversations ───────────────────────────────────────────────────────────────────────
+
+	private liveSession(id: string | null): SessionRow | undefined {
+		const row = id ? this.d.sessions().get(id) : undefined;
+		return row && !row.deleted ? row : undefined;
 	}
 
-	private async collect(row: BotRow): Promise<Collected> {
-		const all: Collected = { observations: [], advance: [], clipped: [], more: false };
-		let budget = CHAT_LIMITS.budget;
+	/** How a bot's conversation runs: its own model or its profile's, the profile's thinking level, and only its tools. */
+	agent(session: SessionRow): AgentChange | undefined {
+		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
+		const profile = bot && this.d.profiles.get(bot.profile);
+		if (!bot || !profile) return undefined;
+		const names = botToolNames(session.kind === "bot-work" ? "work" : "chat", bot.reach_out === 1);
+		return { model: bot.model ? splitModel(bot.model) : profile.model, thinkingLevel: profile.thinking as AgentChange["thinkingLevel"], cwd: undefined, tools: this.d.tools.filter((t) => names.includes(t.name)) };
+	}
+
+	private async open(id: string, kind: "bot" | "bot-work"): Promise<SessionRow> {
+		const bot = this.require(id);
+		const column = kind === "bot" ? "chat_session" : "work_session";
+		const existing = this.liveSession(bot[column]);
+		if (existing) return existing;
+		const row = await this.d.sessions().createForBot(bot.profile, { kind, botId: id, title: bot.name });
+		this.store.update(id, { [column]: row.id });
+		return row;
+	}
+
+	/** The bot's one ongoing chat, made when there is none (or when the owner deleted it to start over). */
+	ensureChat(id: string): Promise<SessionRow> {
+		const going = this.opening.get(id);
+		if (going) return going;
+		const p = this.open(id, "bot").finally(() => this.opening.delete(id));
+		this.opening.set(id, p);
+		return p;
+	}
+
+	/** The owner has the bot's chat open: what it wrote is seen. */
+	seen(id: string): BotView {
+		const row = this.require(id);
+		const unread = this.store.toldSince(id, row.chat_seen_at ?? 0) > 0;
+		this.store.update(id, { chat_seen_at: this.now() });
+		if (unread) this.changed(id);
+		return this.view(id);
+	}
+
+	/** The end of the bot's chat with the owner, oldest first. */
+	async thread(bot: BotRow, limit: number): Promise<{ from: string; at: number; text: string }[]> {
+		const chat = this.liveSession(bot.chat_session);
+		if (!chat) return [];
+		const { turns } = await this.d.sessions().turns(chat.id);
+		const out: { from: string; at: number; text: string }[] = [];
+		for (const t of turns) {
+			const said = t.user && !t.user.from ? t.user.content.map((b) => (b.type === "text" ? b.text : `(sent ${b.attachment.name})`)).join("\n").trim() : "";
+			if (said) out.push({ from: "owner", at: t.user!.at / 1000, text: said });
+			const answer = t.items.flatMap((i) => (i.type === "text" ? [i.text] : i.type === "card" ? [`(card: ${i.caption})`] : [])).join("\n").trim();
+			if (answer) out.push({ from: "you", at: t.startedAt / 1000, text: answer });
+		}
+		return out.slice(-limit);
+	}
+
+	identity(session: SessionRow, today: string): string | undefined {
+		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
+		return bot && identityPrompt(bot, session.kind === "bot-work" ? "work" : "chat", { today, timezone: this.d.timezone, reachOut: bot.reach_out === 1 });
+	}
+
+	statePrompt(session: SessionRow): string | undefined {
+		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
+		const profile = bot && this.d.profiles.get(bot.profile);
+		if (!bot || !profile) return undefined;
+		return statePrompt({ bot, profile, open: this.store.opportunities(bot.id, "open", 60), closed: this.store.recentlyClosed(bot.id), told: this.store.told(bot.id), timezone: this.d.timezone });
+	}
+
+	// ── What a bot may do ───────────────────────────────────────────────────────────────────
+
+	/** Why a bot may not make a call, or undefined when it may: only its own tools, and a look only within its budget. */
+	async refuse(session: SessionRow, tool: string): Promise<string | undefined> {
+		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
+		if (!bot) return "this bot was deleted";
+		const work = session.kind === "bot-work";
+		if (!botToolNames(work ? "work" : "chat", bot.reach_out === 1).includes(tool)) return `${tool} is not one of your tools: a bot only reads and keeps its own list`;
+		if (!work) return undefined;
+		const cycle = this.store.runningCycle(bot.id);
+		if (!cycle) return "this look is over; reply with one sentence";
+		const steps = this.store.step(cycle.id, await this.used(cycle, session.id));
+		// Saving its notes is always allowed, so a look that must stop leaves itself what it learned.
+		if (tool === "save_notes") return undefined;
+		if (steps > LIMITS.steps) return `you made ${LIMITS.steps} calls in this look, which is the most; save your notes if they changed, and finish`;
+		if (this.store.tokensSince(bot.id, this.now() - DAY).tokens >= bot.daily_tokens) return "today's token budget is used up; save your notes if they changed, and finish";
+		return undefined;
+	}
+
+	/** The chats a bot may read. */
+	chatAccess(bot: BotRow): ChatAccess {
+		const cfg = parseSources(bot).find((s) => s.kind === "chats");
+		return cfg ? this.chats.access(cfg) : { profiles: [], bots: true };
+	}
+
+	/** What a ref names, in any of the bot's sources. */
+	resolve(bot: BotRow, ref: string) {
+		for (const cfg of parseSources(bot)) {
+			const found = this.sources.find((s) => s.kind === cfg.kind)?.resolve(cfg, ref);
+			if (found) return found;
+		}
+		return undefined;
+	}
+
+	/** The profiles a bot can offer to hand something to: its own and those whose chats it reads, on this machine. */
+	handoffProfiles(bot: BotRow): Profile[] {
+		return [...new Set([bot.profile, ...this.chatAccess(bot).profiles])].map((n) => this.d.profiles.get(n)).filter((p): p is Profile => p !== undefined && !p.remote && !p.isPeer);
+	}
+
+	/**
+	 * A look wants to tell the owner something: the bot's chat gets it as a note, and the bot answers there in its own
+	 * words, with the chat's context. That reply is what the owner sees and is notified of (src/notify/push.ts).
+	 */
+	async tell(bot: BotRow, cycleId: number, note: string, ids: readonly string[]): Promise<void> {
+		const at = this.now();
+		if (!bot.reach_out) throw new OpportunityError("the owner does not want you to write first; keep it on your list");
+		if (this.store.toldSince(bot.id, at - DAY) >= LIMITS.tellsPerDay) throw new OpportunityError(`you wrote to the owner ${LIMITS.tellsPerDay} times in the last day, which is the most; keep it on your list`);
+		for (const id of ids) {
+			const o = this.store.opportunity(bot.id, id);
+			if (!o) throw new OpportunityError(`no opportunity ${id} on your list`);
+			if (o.told_at !== null && at - o.told_at < LIMITS.retellS) throw new OpportunityError(`you told them about "${o.title}" less than a day ago; leave it`);
+		}
+		const chat = await this.ensureChat(bot.id);
+		if (!this.store.tell(bot.id, cycleId, note, ids)) throw new OpportunityError("you already wrote to the owner in this look");
+		const about = ids.length ? `\n\n(On your list: ${ids.join(", ")})` : "";
+		const header = tellMessage();
+		await this.d.sessions().submit(chat.id, `${header}${note}${about}`, { requestId: `bot-tell:${bot.id}:${cycleId}`, from: { from: { kind: "bot", bot: bot.id }, header } });
+		this.changed(bot.id);
+	}
+
+	// ── A look ──────────────────────────────────────────────────────────────────────────────
+
+	private track(id: string, entry: Running, work: Promise<void>): void {
+		this.running.set(id, entry);
+		entry.done = work
+			.catch((error) => {
+				if (!this.stopped) log.warn("a bot's look failed unexpectedly", { bot: id, error: error instanceof Error ? error.message : String(error) });
+			})
+			.finally(() => {
+				this.running.delete(id);
+				if (!this.stopped && this.store.get(id)) this.changed(id);
+			});
+		this.changed(id);
+	}
+
+	private begin(row: BotRow, trigger: "schedule" | "manual"): void {
+		const entry: Running = { controller: new AbortController(), phase: "observing", done: Promise.resolve() };
+		this.track(row.id, entry, this.look(row, trigger, entry));
+	}
+
+	/** A look going on when the gateway stopped: Durable carries it on, and it is followed again. */
+	private recover(c: CycleRow): void {
+		const bot = this.store.get(c.bot_id);
+		const work = bot && this.liveSession(bot.work_session);
+		if (!bot || !work || c.submission_id === null) {
+			this.store.endCycle(c.id, "interrupted", { error: "The gateway stopped as this look began." });
+			return;
+		}
+		const entry: Running = { controller: new AbortController(), phase: "reflecting", done: Promise.resolve(), cycleId: c.id };
+		if (!bot.enabled) entry.controller.abort();
+		this.track(bot.id, entry, this.follow(bot, c.id, work, c.submission_id, entry, false));
+	}
+
+	private async news(row: BotRow): Promise<News> {
+		const all: News = { items: [], advance: [], more: false };
 		for (const cfg of parseSources(row)) {
 			const source = this.sources.find((s) => s.kind === cfg.kind);
-			if (!source || budget <= 0) continue;
-			const got = await source.collect(row, cfg, this.store.cursors(row.id, source.kind), budget);
-			all.observations.push(...got.observations);
+			if (!source) continue;
+			const got = await source.news(row, cfg, this.store.cursors(row.id, source.kind));
+			all.items.push(...got.items);
 			all.advance.push(...got.advance);
-			all.clipped.push(...got.clipped);
 			all.more ||= got.more;
-			budget -= got.observations.reduce((n, o) => n + o.text.length, 0);
 		}
 		return all;
 	}
 
-	private async cycle(row: BotRow, trigger: "schedule" | "manual", run: Running): Promise<void> {
-		const signal = run.controller.signal;
+	/** A conversation's tokens and cost so far (cache reads are in the cost, not the tokens). */
+	private async spent(sessionId: string): Promise<Usage> {
+		const s = await this.d.sessions().spend(sessionId);
+		return { input: s.input + s.cacheWrite, output: s.output, cost: s.costUsd };
+	}
+
+	private async used(c: CycleRow, sessionId: string): Promise<Usage> {
+		const total = await this.spent(sessionId);
+		const before = JSON.parse(c.usage_before || '{"input":0,"output":0,"cost":0}') as Usage;
+		return { input: Math.max(0, total.input - before.input), output: Math.max(0, total.output - before.output), cost: Math.max(0, total.cost - before.cost) };
+	}
+
+	private async look(row: BotRow, trigger: "schedule" | "manual", run: Running): Promise<void> {
 		const start = this.now();
-		const collected = await this.collect(row);
+		const news = await this.news(row);
 		const due = this.store.dueReviews(row.id, start);
-		if (signal.aborted) return;
-		const next = (s: number) => this.now() + s;
+		if (run.controller.signal.aborted || this.stopped) return;
 		// Nothing new and nothing to review: no model call, no cycle row.
-		if (collected.observations.length === 0 && due.length === 0) {
-			this.store.advance(row.id, collected.advance);
-			this.store.update(row.id, { last_checked_at: this.now(), next_run_at: next(row.interval_s), waiting_since: null });
+		if (news.items.length === 0 && due.length === 0) {
+			this.store.advance(row.id, news.advance);
+			this.store.update(row.id, { last_checked_at: this.now(), next_run_at: this.now() + row.interval_s, waiting_since: null });
 			return;
 		}
 		const profile = this.d.profiles.get(row.profile)!;
 		const ref = row.model ?? `${profile.model.provider}/${profile.model.modelId}`;
+		const { sessions, engine } = { sessions: this.d.sessions(), engine: this.d.engine };
+		const work = await this.open(row.id, "bot-work");
 		const occurrence = trigger === "schedule" ? `${row.id}:${row.next_run_at}` : `${row.id}:manual:${Date.now()}`;
-		const cycleId = this.store.startCycle(row.id, occurrence, trigger, ref);
+		const cycleId = this.store.startCycle({ botId: row.id, occurrence, trigger, model: ref, news: news.items.length, cursors: news.advance, usageBefore: await this.spent(work.id) });
 		if (cycleId === undefined) {
-			this.store.update(row.id, { next_run_at: next(row.interval_s), waiting_since: null });
+			this.store.update(row.id, { next_run_at: this.now() + row.interval_s, waiting_since: null });
 			return;
 		}
+		run.cycleId = cycleId;
 		run.phase = "reflecting";
 		this.changed(row.id);
-		const chats = new Set(collected.observations.map((o) => o.sessionId)).size;
-		const fail = (category: string, usage?: Usage) => {
-			const failures = (this.store.get(row.id)?.failures ?? 0) + 1;
-			this.store.endCycle(cycleId, "failed", category, usage, collected.observations.length, chats);
-			this.store.update(row.id, { failures, last_error: category, last_checked_at: this.now(), next_run_at: next(backoffS(failures)), waiting_since: null });
-			this.store.activity(row.id, "error", category, null, cycleId);
-			log.warn("bot cycle failed", { bot: row.id, reason: category, failures });
-		};
 		try {
-			const { provider, modelId } = splitModel(ref);
-			const timeout = AbortSignal.any([signal, AbortSignal.timeout(LIMITS.completionTimeoutMs)]);
-			const model = (await this.d.models.getAvailable(provider, { signal: timeout })).find((m) => m.provider === provider && m.id === modelId);
-			if (signal.aborted) throw signal.reason;
-			if (!model) return fail(`The model ${ref} is not available on this machine.`);
-			const open = this.store.opportunities(row.id, "open", 60);
-			const closed = this.store.recentlyClosed(row.id, start);
-			const words = searchWords(collected.observations.map((o) => o.text));
-			const memories = words ? this.d.memory.search(profile, words, { limit: 6 }).map((m) => ({ title: m.title, body: m.body })) : [];
-			const input = { bot: { name: row.name, role: row.role, focus: row.focus }, profile: { name: profile.name, displayName: profile.displayName, instructions: profile.instructions }, notes: row.notes, open, closed, due, memories, observations: collected.observations, clipped: collected.clipped, now: start, timezone: this.d.timezone };
-			// The profile's own thinking level (Pi clamps it to what the model has), and the model's own output limit.
-			const response = await this.d.models.completeSimple(model, { systemPrompt: systemPrompt(input), messages: [{ role: "user", content: userPrompt(input), timestamp: Date.now() }] }, { signal: timeout, timeoutMs: LIMITS.completionTimeoutMs, maxRetries: 0, ...(profile.thinking !== "off" ? { reasoning: profile.thinking } : {}) });
-			const usage: Usage = { input: (response.usage?.input ?? 0) + (response.usage?.cacheWrite ?? 0) + (response.usage?.cacheRead ?? 0), output: response.usage?.output ?? 0, cost: response.usage?.cost?.total ?? 0 };
-			if (signal.aborted) throw signal.reason;
-			if (response.stopReason !== "stop") {
-				if (timeout.aborted) return fail("The model took too long to answer.", usage);
-				if (OAUTH_FAILURE.test(response.errorMessage ?? "")) return fail(`The model ${ref} needs signing in again.`, usage);
-				if (response.stopReason === "length") return fail("The answer was too long.", usage);
-				return fail("The model request failed.", usage);
-			}
-			const reflection = parseReflection(textOf(response.content), { open, closed, observations: collected.observations, now: start });
-			if (!reflection) return fail("The answer was not in the expected form.", usage);
-			const counts = this.store.applyCycle({
-				botId: row.id,
-				cycleId,
-				operations: reflection.operations,
-				cursors: collected.advance,
-				...(reflection.notes !== undefined ? { notes: reflection.notes } : {}),
-				summary: reflection.summary,
-				ignored: reflection.ignored,
-				observations: collected.observations.length,
-				chats,
-				usage,
-			});
-			const at = this.now();
-			this.store.update(row.id, { last_cycle_at: at, last_checked_at: at, failures: 0, last_error: "", next_run_at: at + (collected.more ? LIMITS.moreS : row.interval_s), waiting_since: null });
-			log.info("bot reflected", { bot: row.id, observations: collected.observations.length, ...counts, ignored: reflection.ignored });
+			if (!this.d.modelExists(ref)) return this.failed(row, cycleId, `The model ${ref} is not available on this machine.`);
+			await sessions.followProfile(work.id);
+			await sessions.live(work.id);
+			await engine.reset(work.conversation_id);
+			const thread = await this.thread(row, LIMITS.thread);
+			const prompt = lookPrompt({ news: news.items, more: news.more, due, thread, now: start, timezone: this.d.timezone });
+			const sub = await engine.submit(work.conversation_id, redact(prompt), { requestId: `bot:${occurrence}`, whenBusy: "followUp", from: { from: { kind: "bot", bot: row.id }, header: "" } });
+			this.store.submitted(cycleId, sub.submissionId);
+			await this.follow(row, cycleId, work, sub.submissionId, run, news.more);
 		} catch (error) {
-			if (signal.aborted) {
-				// Paused, deleted or the gateway stopping: not a failure, and nothing was applied.
-				this.store.endCycle(cycleId, "cancelled", "Stopped before it finished.", undefined, collected.observations.length, chats);
+			if (this.stopped) return;
+			this.failed(row, cycleId, this.category(error instanceof Error ? error.message : "", ref));
+		}
+	}
+
+	/** Waits for a look's run and records how it ended. */
+	private async follow(row: BotRow, cycleId: number, work: SessionRow, submissionId: number, run: Running, more: boolean): Promise<void> {
+		const { sessions, engine } = { sessions: this.d.sessions(), engine: this.d.engine };
+		const ref = this.store.cycle(cycleId)?.model ?? "";
+		let error = "";
+		await sessions.live(work.id);
+		const off = this.d.hub.subscribe(work.id, (_sid, e: SessionEvent) => {
+			if (e.type === "run.finished" && e.error) error = e.error;
+		});
+		let hung = false;
+		const abort = () => void engine.abort(work.conversation_id).catch((e: unknown) => log.warn("could not stop a look", { bot: row.id, error: String(e) }));
+		const timer = setTimeout(() => ((hung = true), abort()), LIMITS.lookMs);
+		timer.unref();
+		run.controller.signal.addEventListener("abort", abort, { once: true });
+		if (run.controller.signal.aborted) abort();
+		try {
+			const end = await engine.waitSubmission(submissionId);
+			if (this.stopped) return;
+			const cycle = this.store.cycle(cycleId);
+			if (!cycle) return;
+			const usage = await this.used(cycle, work.id);
+			if (end.type === "input" && end.status === "done") {
+				const summary = redact(await engine.answerText(work.conversation_id, end.answer as number)).replace(/\s+/g, " ").trim();
+				this.store.endCycle(cycleId, "ok", { summary: summary.length > 500 ? `${summary.slice(0, 499)}…` : summary, usage });
+				const at = this.now();
+				this.store.update(row.id, { last_cycle_at: at, last_checked_at: at, failures: 0, last_error: "", next_run_at: at + (more ? LIMITS.moreS : (this.store.get(row.id)?.interval_s ?? row.interval_s)), waiting_since: null });
+				const c = this.store.cycle(cycleId);
+				log.info("a bot looked", { bot: row.id, chats: c?.chats, steps: c?.steps, created: c?.created, updated: c?.updated, closed: c?.closed });
 				return;
 			}
-			fail(error instanceof Error && error.name === "TimeoutError" ? "The model took too long to answer." : "The model request failed.");
+			const detail = end.status === "unanswered" ? (typeof end.detail === "string" ? end.detail : "") : "";
+			if (hung) this.failed(row, cycleId, "The model took too long to answer.", usage);
+			else if (run.controller.signal.aborted || (end.status === "unanswered" && end.reason === "aborted")) {
+				// Paused, deleted or stopped by hand: not a failure. What it changed so far stays; its news is new again.
+				this.store.endCycle(cycleId, "cancelled", { error: "Stopped before it finished.", usage });
+				this.store.update(row.id, { next_run_at: this.now() + row.interval_s, waiting_since: null });
+			} else this.failed(row, cycleId, this.category(`${error} ${detail}`, ref), usage);
+		} finally {
+			clearTimeout(timer);
+			off();
 		}
+	}
+
+	private category(message: string, ref: string): string {
+		if (OAUTH_FAILURE.test(message.trim())) return `The model ${ref} needs signing in again.`;
+		return "The model request failed.";
+	}
+
+	private failed(row: BotRow, cycleId: number, category: string, usage?: Usage): void {
+		const failures = (this.store.get(row.id)?.failures ?? 0) + 1;
+		this.store.endCycle(cycleId, "failed", { error: category, usage });
+		this.store.update(row.id, { failures, last_error: category, last_checked_at: this.now(), next_run_at: this.now() + backoffS(failures), waiting_since: null });
+		this.store.activity(row.id, "error", category, null, cycleId);
+		log.warn("a bot's look failed", { bot: row.id, reason: category, failures });
 	}
 }
