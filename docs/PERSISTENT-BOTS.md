@@ -258,9 +258,9 @@ Each lands as a tested commit with its docs.
   cycle updates rather than duplicates; no news means no model call; failures back off; a restart marks
   interrupted; pause aborts.
 - [x] **B5 Client API:** operations, shapes, events, `features`, `docs/API.md`, `scripts/api-fixtures.ts`.
-- [ ] **B6 App, data:** NHermesKit models, API calls, store, events, contract fixtures, tests.
-- [ ] **B7 App, views:** sidebar entry, list, detail, editor, avatar, light and dark, Mac and iPhone.
-- [ ] **B8 Docs:** `ARCHITECTURE.md` (a Bots section, the canonical model, "Why not more"),
+- [x] **B6 App, data:** NHermesKit models, API calls, store, events, contract fixtures, tests.
+- [x] **B7 App, views:** sidebar entry, list, detail, editor, avatar, light and dark, Mac and iPhone.
+- [x] **B8 Docs:** `ARCHITECTURE.md` (a Bots section, the canonical model, "Why not more"),
   `docs/SECURITY.md` (what a bot can and cannot do), `docs/OPERATIONS.md`, `docs/STATUS.md`,
   `docs/BACKLOG.md`.
 

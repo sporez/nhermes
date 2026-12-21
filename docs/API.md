@@ -814,7 +814,8 @@ its own), instructions and memory, read only; editing a bot never changes its pr
   chats chooses them (no scheduled tasks, delegated work, group chats, archived, quick or project chats, chats with a
   member's profile or work a member started), never a chat with memory off. Each message is read once, from a week
   before the bot was made.
-- `appearance`: `hue` 0-359, `shape` 0-3, `eyes` `round`, `sleepy` or `bright`; picked at random when made.
+- `appearance`: `hue` 0-359, `shape` 0-3, `eyes` `round`, `sleepy` or `bright`; when not given, a hue far from the other bots'
+  is picked, with a shape and eyes of its own.
 - `notes`: the bot's own working notes, rewritten by its cycles. Shown as they are; they are not the model's reasoning.
 - No model call happens when nothing is new; a cycle uses one bounded completion; `dailyTokens` caps the tokens per
   rolling 24 hours.

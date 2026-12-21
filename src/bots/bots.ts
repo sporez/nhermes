@@ -117,6 +117,15 @@ function backoffS(failures: number): number {
 	return Math.min(300 * 2 ** Math.max(0, failures - 1), 6 * 3600);
 }
 
+/** Of 24 hues 15° apart, one farthest (around the colour wheel) from every hue already taken; `seed` picks among equals. */
+export function distinctHue(taken: readonly number[], seed: number): number {
+	const candidates = Array.from({ length: 24 }, (_, i) => (i * 15 + (seed % 15)) % 360);
+	const gap = (h: number) => Math.min(360, ...taken.map((t) => Math.min(Math.abs(h - t), 360 - Math.abs(h - t))));
+	const best = Math.max(...candidates.map(gap));
+	const ties = candidates.filter((h) => gap(h) === best);
+	return ties[seed % ties.length]!;
+}
+
 /** Words of the observations worth a memory search: the longer, more frequent ones. */
 export function searchWords(texts: readonly string[], n = 10): string {
 	const counts = new Map<string, number>();
@@ -243,8 +252,10 @@ export class Bots {
 		const name = this.text(input.name, "name", LIMITS.name, true)!;
 		const at = this.now();
 		const id = this.store.newId(name);
-		// A look that is new each time: an even spread of hues and shapes.
-		const seed = [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+		// A look of its own: the hue farthest from the other bots' (ties broken by the id), and a shape and eyes drawn
+		// from other bits of the id, so two bots rarely look alike.
+		const seed = [...id].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
+		const hue = distinctHue(this.store.list().map((r) => parseAppearance(r).hue), seed);
 		const row: BotRow = {
 			id,
 			name,
@@ -256,7 +267,7 @@ export class Bots {
 			enabled: input.enabled === false ? 0 : 1,
 			sources: JSON.stringify(input.sources ? this.checkSources(input.sources) : [{ kind: "chats", profiles: [profile.name] }]),
 			daily_tokens: this.budget(input.dailyTokens) ?? LIMITS.defaultDailyTokens,
-			appearance: JSON.stringify(this.appearance(input.appearance, { hue: seed % 360, shape: seed % 4, eyes: EYES[seed % EYES.length]! })),
+			appearance: JSON.stringify(this.appearance(input.appearance, { hue, shape: (seed >>> 8) % 4, eyes: EYES[(seed >>> 16) % EYES.length]! })),
 			notes: "",
 			// Its first look is at once.
 			next_run_at: at,

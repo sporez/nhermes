@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type FauxProviderHandle, fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai";
 import type { Core } from "../../src/app.ts";
+import { distinctHue } from "../../src/bots/bots.ts";
 import { collect, fauxModels, tempDir, testConfig, testCore } from "../helpers.ts";
 
 const reply = (text: string) => fauxAssistantMessage([fauxText(text)]);
@@ -248,6 +249,22 @@ test("the owner's changes: useful confirms, dismiss closes, reopen; expiry close
 		await cycle(core);
 		assert.equal(core.bots.store.opportunity(bot.row.id, a.id)?.status, "expired");
 		assert.equal(faux.state.callCount, calls);
+	} finally {
+		await core.close();
+		await cleanup();
+	}
+});
+
+test("each new bot gets a colour far from the others'", async () => {
+	assert.equal(distinctHue([0], 3) % 15, 3);
+	assert.ok(Math.abs(distinctHue([0], 0) - 180) <= 7);
+	const { dir, cleanup } = await tempDir();
+	const { core } = await setup(dir);
+	try {
+		const hues = ["A", "B", "C", "D"].map((name) => core.bots.create({ profile: "main", name }).appearance.hue);
+		const gap = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+		for (const [i, a] of hues.entries()) for (const b of hues.slice(i + 1)) assert.ok(gap(a, b) >= 60, `hues ${hues.join(", ")} are too close`);
+		assert.equal(core.bots.create({ profile: "main", name: "E", appearance: { hue: 10 } }).appearance.hue, 10, "a chosen hue is kept");
 	} finally {
 		await core.close();
 		await cleanup();
