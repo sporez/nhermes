@@ -9,7 +9,7 @@ import { distinctHue } from "../../src/bots/bots.ts";
 import { collect, fauxModels, tempDir, testConfig, testCore } from "../helpers.ts";
 
 const reply = (text: string) => fauxAssistantMessage([fauxText(text)]);
-type Seen = { system: string; user: string; reasoning?: string };
+type Seen = { system: string; user: string; reasoning?: string; maxTokens?: number };
 
 async function setup(dir: string, extra: Parameters<typeof testCore>[1] = {}) {
 	const { models, faux } = fauxModels();
@@ -31,7 +31,7 @@ async function chat(core: Core, faux: FauxProviderHandle, profile: string, text:
 function answer(faux: FauxProviderHandle, seen: Seen[], body: (user: string) => object) {
 	faux.setResponses([(context, options) => {
 		const user = JSON.stringify(context.messages);
-		seen.push({ system: JSON.stringify(context), user, ...(options?.reasoning ? { reasoning: options.reasoning } : {}) });
+		seen.push({ system: JSON.stringify(context), user, ...(options?.reasoning ? { reasoning: options.reasoning } : {}), ...(options?.maxTokens ? { maxTokens: options.maxTokens } : {}) });
 		return reply(JSON.stringify(body(user)));
 	}]);
 }
@@ -49,7 +49,9 @@ async function cycle(core: Core) {
 
 test("a bot finds an opportunity in a chat it may read, then updates it instead of finding it again", async () => {
 	const { dir, cleanup } = await tempDir();
-	const { core, faux } = await setup(dir);
+	const config = testConfig(dir);
+	config.profiles[1]!.thinking = "high";
+	const { core, faux } = await setup(dir, { config });
 	try {
 		const first = await chat(core, faux, "ops", "The NAS backup failed again last night, disk full.", "I see the backup job failed with ENOSPC.");
 		await chat(core, faux, "main", "What should I cook tonight?", "Pasta.");
@@ -70,7 +72,8 @@ test("a bot finds an opportunity in a chat it may read, then updates it instead 
 		assert.match(seen[0]!.user, /NAS backup failed again/);
 		assert.doesNotMatch(seen[0]!.user, /cook tonight|Secret ephemeral|Memory-off/, "only its sources, and never quick or memory-off chats");
 		assert.match(seen[0]!.system, /you have no tools/);
-		assert.equal(seen[0]!.reasoning, "low", "a reasoning model is asked to think little");
+		assert.equal(seen[0]!.reasoning, "high", "it thinks as hard as its profile is set to");
+		assert.equal(seen[0]!.maxTokens, undefined, "no output limit but the model's own");
 		let open = core.bots.store.opportunities(bot.row.id, "open");
 		assert.equal(open.length, 1);
 		assert.equal(open[0]!.status, "discovered");

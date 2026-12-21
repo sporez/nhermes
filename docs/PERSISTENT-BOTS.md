@@ -160,8 +160,8 @@ tick (every 30 s)
      ├─ tokens used in the last 24 h ≥ daily_tokens? → sleep until they free up
      ├─ collect from sources (no model)
      ├─ nothing new and no review due → last_checked_at = now, next run in interval. No cycle row, no tokens.
-     └─ cycle: insert row (occurrence key unique) → build prompt → one completion (180 s timeout,
-        4,000 output tokens, low reasoning) → parse and check operations → one transaction: apply operations, move cursors,
+     └─ cycle: insert row (occurrence key unique) → build prompt → one completion (the profile's
+        thinking level, the model's output limit) → parse and check operations → one transaction: apply operations, move cursors,
         save notes, finish the row, write activity → publish bot.changed
 ```
 
@@ -196,8 +196,8 @@ sees chats with memory off, quick chats, project chats or work another machine s
 | Duplicates | The occurrence key is unique, and the runtime runs one cycle per bot at a time. |
 | Concurrency | At most 1 cycle at a time on the gateway (a constant; raise it when needed). |
 | Foreground priority | A due cycle waits while any chat is running, up to 15 minutes. "Reflect now" does not wait. |
-| Budgets | Per bot, tokens per rolling 24 hours (default 200,000). Per cycle: the input bound above and 4,000 output tokens (a reasoning model thinks within them, asked for low reasoning). |
-| Timeouts, cancellation | 180 s per completion. Pausing or deleting a bot and stopping the gateway abort its cycle (status `cancelled`). |
+| Budgets | Per bot, tokens per rolling 24 hours (default 200,000). Per cycle: the input bound above and the model's own output limit; the daily budget is checked before a cycle starts, so one cycle can pass it. |
+| Timeouts, cancellation | A cycle thinks as long as it needs; 30 minutes ends a request that hangs. Pausing or deleting a bot and stopping the gateway abort its cycle (status `cancelled`). |
 | Failures | Back off 5 min, doubling to 6 h. After 3 in a row the bot shows the error. A model that needs signing in says so. Provider error text is never stored (it can carry private text); a fixed category is. |
 | No news | No model call at all. |
 

@@ -590,7 +590,7 @@ marked interrupted at start; the daily budget and a removed profile stop cycles;
 expiry (`test/bots/bots.test.ts`). The answer checks: evidence must cite what was shown, made-up quotes replaced, only
 the bot's own open ids, limits, redaction, fenced observations (`test/bots/reflect.test.ts`). The client API and its
 events (`test/api/bots.test.ts`), and `scripts/api-fixtures.ts` records them. Live (2026-12-21, the owner's main gateway, `xai/grok-4.7`): the first cycle read 81 messages in 8 chats and
-timed out at 90 s, so a cycle now asks a reasoning model for low reasoning and waits up to 180 s; with that, three bots on that gateway (from the
+timed out at 90 s; with low reasoning and 180 s, three bots on that gateway (from the
 profiles main, ops and ha) each found a real open follow-up in their first cycles, with evidence quoted from the chats, at
 about 5,000-10,000 input and 1,000 output tokens a cycle; a later cycle that saw the same subject again left it as it was; in the nHermes app (2026-12-21) the Bots section lists those three bots and their
 opportunities from that gateway; the app's views were checked against its test gateway on the Mac and the iPhone
