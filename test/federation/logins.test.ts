@@ -50,7 +50,7 @@ async function gateway(root: string, name: string): Promise<Gw> {
 	const dir = join(root, name);
 	mkdirSync(dir, { recursive: true });
 	const path = join(dir, "config.yaml");
-	writeFileSync(path, `server:\n  host: 127.0.0.1\n  port: 0\nnode:\n  name: ${name}\ndefaults:\n  model: faux/faux-1\nbots:\n  - name: ${name}bot\n    default: true\n`);
+	writeFileSync(path, `server:\n  host: 127.0.0.1\n  port: 0\nnode:\n  name: ${name}\ndefaults:\n  model: faux/faux-1\nprofiles:\n  - name: ${name}profile\n    default: true\n`);
 	const saved: string[] = [];
 	const core = await createCore(loadConfig(path), { models: fakeModels(saved) });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0, extraRouters: [adminRoutes(core)] });

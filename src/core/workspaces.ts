@@ -1,11 +1,11 @@
-// The bots' workspace folders as something to browse (read-only): which paths lie inside one, with links
+// The profiles' workspace folders as something to browse (read-only): which paths lie inside one, with links
 // resolved so no link or `..` leads out, and the file types they are served as. Used by the client API's
 // files operations; it answers an HttpError (403 anywhere else, 404 when missing).
 import { realpathSync } from "node:fs";
 import { extname, sep } from "node:path";
 import type { Core } from "../app.ts";
 import { HttpError } from "../http.ts";
-import type { Bot } from "./bots.ts";
+import type { Profile } from "./profiles.ts";
 
 /** The largest file the Files screens hand over. */
 export const FILE_MAX = 50 * 1024 * 1024;
@@ -20,23 +20,23 @@ export function mimeOf(path: string): string | undefined {
 	return FILE_MIME[extname(path).toLowerCase()];
 }
 
-/** Each local bot's workspace, resolved. */
-export function workspaceRoots(core: Core): { bot: Bot; real: string }[] {
-	return core.bots
+/** Each local profile's workspace, resolved. */
+export function workspaceRoots(core: Core): { profile: Profile; real: string }[] {
+	return core.profiles
 		.list()
 		.filter((b) => !b.isPeer && b.workspace)
-		.map((b) => ({ bot: b, real: realpathSync(b.workspace) }));
+		.map((b) => ({ profile: b, real: realpathSync(b.workspace) }));
 }
 
-/** A path inside one of the bots' workspaces (only `botName`'s when given), links resolved: 404 when missing, 403 anywhere else. */
-export function insideWorkspace(core: Core, path: string, botName?: string): { real: string; root: { bot: Bot; real: string } } {
+/** A path inside one of the profiles' workspaces (only `profileName`'s when given), links resolved: 404 when missing, 403 anywhere else. */
+export function insideWorkspace(core: Core, path: string, profileName?: string): { real: string; root: { profile: Profile; real: string } } {
 	let real: string;
 	try {
 		real = realpathSync(path);
 	} catch {
 		throw new HttpError(404, `${path} does not exist`);
 	}
-	const root = workspaceRoots(core).find((x) => (botName === undefined || x.bot.name === botName) && (real === x.real || real.startsWith(x.real + sep)));
-	if (!root) throw new HttpError(403, "only the bots' workspace folders can be browsed");
+	const root = workspaceRoots(core).find((x) => (profileName === undefined || x.profile.name === profileName) && (real === x.real || real.startsWith(x.real + sep)));
+	if (!root) throw new HttpError(403, "only the profiles' workspace folders can be browsed");
 	return { real, root };
 }

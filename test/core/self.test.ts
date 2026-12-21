@@ -1,5 +1,5 @@
-// Self-aware bots: the `about` prompt section, read-only self tools, own-setup edits, gateway-wide edits
-// for trusted bots, and the approval rules around them.
+// Self-aware profiles: the `about` prompt section, read-only self tools, own-setup edits, gateway-wide edits
+// for trusted profiles, and the approval rules around them.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,28 +10,28 @@ import { loadConfig } from "../../src/config.ts";
 import { INSTALL_DIR } from "../../src/tools/self.ts";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { collect, fauxModels, TOKEN, tempDir, testConfig, testCore } from "../helpers.ts";
-import { DEFAULT_TOOL_GROUPS } from "../../src/core/bots.ts";
+import { DEFAULT_TOOL_GROUPS } from "../../src/core/profiles.ts";
 
-async function setup(bots = testConfig("/x").bots) {
+async function setup(profiles = testConfig("/x").profiles) {
 	const t = await tempDir();
 	const { models, faux } = fauxModels();
-	const core = await testCore(t.dir, { models, config: testConfig(t.dir, bots) });
+	const core = await testCore(t.dir, { models, config: testConfig(t.dir, profiles) });
 	return { ...t, core, faux };
 }
 
-test("about: the prompt section shows live settings and the docs map, only for bots with the self group", async () => {
+test("about: the prompt section shows live settings and the docs map, only for profiles with the self group", async () => {
 	const { core, cleanup } = await setup([
 		{ name: "main", default: true, instructions: "m", model: "faux/faux-2", skills: [] },
 		{ name: "plain", tools: ["files"] },
 	]);
 	try {
-		const main = core.bots.require("main");
+		const main = core.profiles.require("main");
 		const prompt = await core.deps.promptParts.reduce(async (acc, p) => `${await acc}\n${(await p(main, "")) ?? ""}`, Promise.resolve(""));
 		assert.match(prompt, /About you and nHermes/);
 		assert.match(prompt, /model faux\/faux-2, thinking medium/);
 		assert.match(prompt, new RegExp(`${INSTALL_DIR.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/docs/OPERATIONS\\.md`));
 		assert.match(prompt, /scheduled jobs: 0/);
-		const plain = core.bots.require("plain");
+		const plain = core.profiles.require("plain");
 		for (const p of core.deps.promptParts) assert.doesNotMatch((await p(plain, "")) ?? "", /About you and nHermes/);
 	} finally {
 		await core.close();
@@ -39,14 +39,14 @@ test("about: the prompt section shows live settings and the docs map, only for b
 	}
 });
 
-test("self tools: self_info shows the bot's own entry without secrets; trusted-only views are refused otherwise; nhermes_docs is confined", async () => {
+test("self tools: self_info shows the profile's own entry without secrets; trusted-only views are refused otherwise; nhermes_docs is confined", async () => {
 	const { core, faux, cleanup } = await setup([
 		{ name: "main", default: true, instructions: "m", secrets: ["MY_KEY"] },
 		{ name: "ops", instructions: "o", tools: [...DEFAULT_TOOL_GROUPS, "gateway"] },
 	]);
 	try {
-		const run = async (bot: string, calls: [string, Parameters<typeof fauxToolCall>[1]][]) => {
-			const s = await core.sessions.create(bot);
+		const run = async (profile: string, calls: [string, Parameters<typeof fauxToolCall>[1]][]) => {
+			const s = await core.sessions.create(profile);
 			const c = collect(core.hub, s.id);
 			faux.setResponses([...calls.map(([n, a]) => fauxAssistantMessage([fauxToolCall(n, a)], { stopReason: "toolUse" })), fauxAssistantMessage([fauxText("done")])]);
 			await core.sessions.submit(s.id, "go");
@@ -81,7 +81,7 @@ const YAML = `server:
   port: 0
 defaults:
   model: faux/faux-1
-bots:
+profiles:
   - name: main
     default: true
     instructions: You are main.
@@ -106,8 +106,8 @@ async function setupFile(yaml = YAML) {
 		}
 	});
 	const off = answer();
-	const run = async (bot: string, calls: [string, Parameters<typeof fauxToolCall>[1]][], opts: Parameters<typeof core.sessions.create>[1] = {}) => {
-		const s = await core.sessions.create(bot, opts);
+	const run = async (profile: string, calls: [string, Parameters<typeof fauxToolCall>[1]][], opts: Parameters<typeof core.sessions.create>[1] = {}) => {
+		const s = await core.sessions.create(profile, opts);
 		const c = collect(core.hub, s.id);
 		faux.setResponses([...calls.map(([n, a]) => fauxAssistantMessage([fauxToolCall(n, a)], { stopReason: "toolUse" })), fauxAssistantMessage([fauxText("done")])]);
 		await core.sessions.submit(s.id, "go");
@@ -122,23 +122,23 @@ test("self_update: allowed fields change config.yaml (kept as .prev); privileged
 	try {
 		const r = await run("main", [["self_update", { description: "Answers questions", thinking: "low" }], ["self_update", { tools: ["files", "shell"] }], ["self_update", { trusted: true }], ["self_update", { model: "nope/none" }], ["self_update", {}]]);
 		assert.equal(r[0]!.isError, false, r[0]!.resultText);
-		assert.equal(core.bots.require("main").description, "Answers questions");
-		assert.equal(core.bots.require("main").thinking, "low");
+		assert.equal(core.profiles.require("main").description, "Answers questions");
+		assert.equal(core.profiles.require("main").thinking, "low");
 		assert.match(readFileSync(path, "utf8"), /description: Answers questions/);
 		assert.match(readFileSync(`${path}.prev`, "utf8"), /name: main\n {4}default: true\n {4}instructions: You are main\.\n/);
 		assert.doesNotMatch(readFileSync(`${path}.prev`, "utf8"), /Answers questions/);
 		for (const i of [1, 2, 3, 4]) assert.equal(r[i]!.isError, true);
 		assert.match(r[1]!.resultText, /cannot change tools/);
-		assert.equal(core.bots.require("main").toolGroups.includes("gateway"), false);
-		const audit = core.db.all<{ kind: string; bot: string }>("SELECT kind, bot FROM audit WHERE kind LIKE 'config.%'");
-		assert.deepEqual(audit.map((a) => [a.kind, a.bot]), [["config.self_update", "main"]]);
+		assert.equal(core.profiles.require("main").toolGroups.includes("gateway"), false);
+		const audit = core.db.all<{ kind: string; profile: string }>("SELECT kind, profile FROM audit WHERE kind LIKE 'config.%'");
+		assert.deepEqual(audit.map((a) => [a.kind, a.profile]), [["config.self_update", "main"]]);
 	} finally {
 		await core.close();
 		await cleanup();
 	}
 });
 
-test("self skills: written into the bot's own folder after validation; traversal and bad skills are refused; delete works", async () => {
+test("self skills: written into the profile's own folder after validation; traversal and bad skills are refused; delete works", async () => {
 	const { core, dir, run, cleanup } = await setupFile();
 	try {
 		const md = "---\nname: tidy\ndescription: Tidy the workspace\n---\n\nDelete temp files.\n";
@@ -157,31 +157,31 @@ test("self skills: written into the bot's own folder after validation; traversal
 		assert.equal(existsSync(join(dir, "config.yaml.evil")), false);
 		assert.equal(r[6]!.isError, false, r[6]!.resultText);
 		assert.equal(r[7]!.isError, true);
-		assert.equal(existsSync(join(dir, "bots", "main", "skills", "tidy")), false);
+		assert.equal(existsSync(join(dir, "__KEEP_DIR_PROFILES__", "main", "skills", "tidy")), false);
 	} finally {
 		await core.close();
 		await cleanup();
 	}
 });
 
-test("gateway tools: offered with the Manage nHermes group only; edits any bot and the gateway; leaves out sharedMemory, secrets, server", async () => {
+test("gateway tools: offered with the Manage nHermes group only; edits any profile and the gateway; leaves out sharedMemory, secrets, server", async () => {
 	const { core, path, dir, run, cleanup } = await setupFile();
 	try {
-		const names = (bot: string) => (core.agentFor(core.bots.require(bot)).tools as unknown as { name: string }[]).map((t) => t.name);
-		assert.ok(names("ops").includes("gateway_bot_update") && names("ops").includes("gateway_software"));
+		const names = (profile: string) => (core.agentFor(core.profiles.require(profile)).tools as unknown as { name: string }[]).map((t) => t.name);
+		assert.ok(names("ops").includes("gateway_profile_update") && names("ops").includes("gateway_software"));
 		assert.ok(names("main").includes("self_update") && !names("main").some((n) => n.startsWith("gateway_")));
 		const md = "---\nname: backup-check\ndescription: Check backups\n---\n\nLook.\n";
 		const r = await run("ops", [
-			["gateway_bot_update", { name: "main", patch: { description: "Front desk", tools: ["files", "self"] } }],
-			["gateway_bot_update", { name: "main", patch: { sharedMemory: ["all"] } }],
-			["gateway_bot_update", { name: "main", patch: { secrets: ["X"] } }],
-			["gateway_bot_add", { config: { name: "research", description: "Reads papers", tools: ["files"] } }],
-			["gateway_bot_remove", { name: "ops" }],
-			["gateway_bot_remove", { name: "research" }],
+			["gateway_profile_update", { name: "main", patch: { description: "Front desk", tools: ["files", "self"] } }],
+			["gateway_profile_update", { name: "main", patch: { sharedMemory: ["all"] } }],
+			["gateway_profile_update", { name: "main", patch: { secrets: ["X"] } }],
+			["gateway_profile_add", { config: { name: "research", description: "Reads papers", tools: ["files"] } }],
+			["gateway_profile_remove", { name: "ops" }],
+			["gateway_profile_remove", { name: "research" }],
 			["gateway_update", { patch: { timezone: "Europe/London", defaults: { thinking: "high" } } }],
 			["gateway_update", { patch: { server: { port: 1 } } }],
 			["gateway_skill_write", { name: "backup-check", skillMd: md }],
-			["gateway_skill_write", { name: "backup-check", skillMd: md, bot: "main" }],
+			["gateway_skill_write", { name: "backup-check", skillMd: md, profile: "main" }],
 			["gateway_skill_delete", { name: "backup-check" }],
 			["gateway_software", { action: "status" }],
 			["gateway_software", { action: "update" }],
@@ -191,20 +191,20 @@ test("gateway tools: offered with the Manage nHermes group only; edits any bot a
 		const ok = (i: number) => assert.equal(r[i]!.isError, false, out);
 		const bad = (i: number) => assert.equal(r[i]!.isError, true, out);
 		ok(0);
-		assert.equal(core.bots.require("main").description, "Front desk");
-		assert.deepEqual(core.bots.require("main").toolGroups, ["files", "self"]);
+		assert.equal(core.profiles.require("main").description, "Front desk");
+		assert.deepEqual(core.profiles.require("main").toolGroups, ["files", "self"]);
 		bad(1);
 		bad(2);
 		ok(3);
 		bad(4);
 		ok(5);
-		assert.equal(core.bots.get("research"), undefined);
+		assert.equal(core.profiles.get("research"), undefined);
 		ok(6);
 		assert.match(readFileSync(path, "utf8"), /timezone: Europe\/London/);
 		bad(7);
 		ok(8);
 		ok(9);
-		assert.equal(existsSync(join(dir, "bots", "main", "skills", "backup-check", "SKILL.md")), true, "the bot-folder skill was not deleted");
+		assert.equal(existsSync(join(dir, "__KEEP_DIR_PROFILES__", "main", "skills", "backup-check", "SKILL.md")), true, "the profile-folder skill was not deleted");
 		ok(10);
 		assert.equal(existsSync(join(dir, "skills", "backup-check")), false);
 		ok(11);
@@ -212,7 +212,7 @@ test("gateway tools: offered with the Manage nHermes group only; edits any bot a
 		bad(12);
 		assert.match(r[12]!.resultText, /not a git checkout/);
 		ok(13);
-		assert.deepEqual(core.db.all<{ kind: string }>("SELECT kind FROM audit WHERE kind LIKE 'config.%'").map((a) => a.kind), ["config.gateway_bot_update", "config.gateway_bot_add", "config.gateway_bot_remove", "config.gateway_update", "config.gateway_skill_write", "config.gateway_skill_write", "config.gateway_skill_delete", "config.gateway_reload"]);
+		assert.deepEqual(core.db.all<{ kind: string }>("SELECT kind FROM audit WHERE kind LIKE 'config.%'").map((a) => a.kind), ["config.gateway_profile_update", "config.gateway_profile_add", "config.gateway_profile_remove", "config.gateway_update", "config.gateway_skill_write", "config.gateway_skill_write", "config.gateway_skill_delete", "config.gateway_reload"]);
 	} finally {
 		await core.close();
 		await cleanup();
@@ -222,11 +222,11 @@ test("gateway tools: offered with the Manage nHermes group only; edits any bot a
 test("config tools: always a card for the owner (even in YOLO), with a diff; deny changes nothing", async () => {
 	const { core, path, cards, run, off, answer, cleanup } = await setupFile(`${YAML}    approvals: { mode: off }\n`);
 	try {
-		const r = await run("ops", [["gateway_bot_update", { name: "main", patch: { description: "Front desk" } }]]);
+		const r = await run("ops", [["gateway_profile_update", { name: "main", patch: { description: "Front desk" } }]]);
 		assert.equal(r[0]!.isError, false);
-		assert.equal(cards.length, 1, "asked although the bot's approvals are off");
+		assert.equal(cards.length, 1, "asked although the profile's approvals are off");
 		assert.deepEqual(cards[0]!.choices, ["once", "chat", "deny"]);
-		assert.match(cards[0]!.command, /Change bot "main"/);
+		assert.match(cards[0]!.command, /Change profile "main"/);
 		assert.match(cards[0]!.command, /description: \(unset\) → Front desk/);
 		// Looking runs in any mode.
 		assert.equal(decide({ name: "self_info", arguments: {} }, { mode: "ask", chatRules: [] }).action, "allow");
@@ -240,16 +240,16 @@ test("config tools: always a card for the owner (even in YOLO), with a diff; den
 		const denied = await run("main", [["self_update", { description: "Hacked" }]]);
 		stop();
 		assert.equal(denied[0]!.isError, true);
-		assert.notEqual(core.bots.require("main").description, "Hacked");
+		assert.notEqual(core.profiles.require("main").description, "Hacked");
 		assert.equal(cards.length, 2);
 		// "chat" keeps the answer for this chat only; the older "always" is refused.
 		const s = await core.sessions.create("main");
-		const ask = core.approvals.ask({ sessionId: s.id, bot: "main", toolName: "self_update", command: "x", description: "x", keys: ["config:self_update"], choices: ["once", "chat", "deny"] }, new AbortController().signal);
+		const ask = core.approvals.ask({ sessionId: s.id, profile: "main", toolName: "self_update", command: "x", description: "x", keys: ["config:self_update"], choices: ["once", "chat", "deny"] }, new AbortController().signal);
 		const pending = core.approvals.pendingFor(s.id)[0]!.requestId;
 		assert.throws(() => core.approvals.answer(pending, "always"), /answered with one of/);
 		core.approvals.answer(pending, "chat");
 		assert.equal(await ask, "chat");
-		assert.deepEqual(core.approvals.rules("bot:main"), []);
+		assert.deepEqual(core.approvals.rules("profile:main"), []);
 		assert.deepEqual(core.approvals.rules(`session:${s.id}`), ["config:self_update"]);
 	} finally {
 		await core.close();
@@ -260,12 +260,12 @@ test("config tools: always a card for the owner (even in YOLO), with a diff; den
 test("config tools: delegated work and scheduled runs ask the owner; another machine's work is refused", async () => {
 	const { core, cards, run, cleanup } = await setupFile();
 	try {
-		// A change to nHermes handed down by another bot asks the owner, like any other: the card is the gate.
+		// A change to nHermes handed down by another profile asks the owner, like any other: the card is the gate.
 		const parent = await core.sessions.create("main");
-		const delegated = await run("ops", [["gateway_bot_update", { name: "main", patch: { description: "Delegated" } }], ["self_info", { gateway: true }]], { parentId: parent.id });
+		const delegated = await run("ops", [["gateway_profile_update", { name: "main", patch: { description: "Delegated" } }], ["self_info", { gateway: true }]], { parentId: parent.id });
 		assert.deepEqual(delegated.map((x) => x.isError), [false, false], "asked and allowed once; looking needs no card");
-		assert.deepEqual(cards.map((c) => c.toolName), ["gateway_bot_update"]);
-		assert.equal(core.bots.require("main").description, "Delegated");
+		assert.deepEqual(cards.map((c) => c.toolName), ["gateway_profile_update"]);
+		assert.equal(core.profiles.require("main").description, "Delegated");
 		// Work another machine started cannot use the gateway-wide tools or change settings.
 		const fromMember = await run("ops", [["gateway_update", { patch: { timezone: "UTC" } }], ["self_update", { description: "x" }], ["self_info", { gateway: true }]], { source: "member:abc" });
 		assert.deepEqual(fromMember.map((x) => x.isError), [true, true, true]);
@@ -273,8 +273,8 @@ test("config tools: delegated work and scheduled runs ask the owner; another mac
 		// A scheduled run asks like any chat.
 		const job = await run("ops", [["gateway_reload", {}], ["self_update", { description: "x" }], ["self_info", {}]], { kind: "job" });
 		assert.deepEqual(job.map((x) => x.isError), [false, false, false], "asked, and allowed once");
-		assert.deepEqual(cards.map((c) => c.toolName), ["gateway_bot_update", "gateway_reload", "self_update"]);
-		// A bot without the Manage nHermes tools has no gateway tool to call.
+		assert.deepEqual(cards.map((c) => c.toolName), ["gateway_profile_update", "gateway_reload", "self_update"]);
+		// A profile without the Manage nHermes tools has no gateway tool to call.
 		const direct = await run("main", [["gateway_reload", {}]]);
 		assert.equal(direct[0]!.isError, true);
 		assert.equal(cards.length, 3);
@@ -295,8 +295,8 @@ test("config tools: another machine's work may ask to change settings only once 
 		const on = await run("main", [["self_update", { description: "Relayed" }], ["gateway_update", { patch: { timezone: "UTC" } }]], relayed);
 		assert.deepEqual(on.map((x) => x.isError), [false, true], "asked; main has no gateway-wide tools to call");
 		assert.deepEqual(cards.map((c) => c.toolName), ["self_update"]);
-		assert.equal(core.bots.require("main").description, "Relayed");
-		// Work another machine's bot handed over asks too, now that the switch is on.
+		assert.equal(core.profiles.require("main").description, "Relayed");
+		// Work another machine's profile handed over asks too, now that the switch is on.
 		const delegated = await run("main", [["self_update", { description: "Delegated" }]], { source: "member:abc" });
 		assert.equal(delegated[0]!.isError, false);
 		assert.deepEqual(cards.map((c) => c.toolName), ["self_update", "self_update"]);

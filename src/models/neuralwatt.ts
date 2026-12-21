@@ -27,7 +27,7 @@ type NwModel = {
 
 const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
-/** Pi model entries for the models that can call tools (a bot without tools is no use here). */
+/** Pi model entries for the models that can call tools (a profile without tools is no use here). */
 export function neuralwattModels(data: NwModel[]): ProviderModelConfig[] {
 	return data
 		.filter((m) => m.metadata?.capabilities?.tools !== false)

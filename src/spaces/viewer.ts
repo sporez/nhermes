@@ -7,7 +7,7 @@
 // to the space's viewer port on this host's loopback, or, when the space is on a member, to that member's
 // encrypted route. Only the viewer's page, the gRPC methods a viewer ticket may call (minus files) and the media
 // socket pass; cookies and authorization never do. Every response carries `Content-Security-Policy: sandbox`,
-// so the page (served from inside a space, which bots use freely) runs in an opaque origin and can never act as
+// so the page (served from inside a space, which profiles use freely) runs in an opaque origin and can never act as
 // the panel. A key opens new connections until its ticket expires and lives on while one of its sockets is open.
 import { randomBytes } from "node:crypto";
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
@@ -80,7 +80,7 @@ type Grant = {
 	expiresAt: number;
 	/** The local space it shows; absent when the space is on a member. */
 	space?: string;
-	/** The view takes the owner's input: while its socket is open, the bot's desktop input there is refused. */
+	/** The view takes the owner's input: while its socket is open, the profile's desktop input there is refused. */
 	control?: boolean;
 	/** The member this grant was made for: only it may use it, and only on the encrypted port. */
 	member?: string;
@@ -111,14 +111,14 @@ export class SpaceViewer {
 	}
 
 	/**
-	 * A view of one of a bot's spaces on this gateway: the path to open (relative to the gateway's address, its
+	 * A view of one of a profile's spaces on this gateway: the path to open (relative to the gateway's address, its
 	 * fragment holding Cua's ticket) and when it stops opening new connections. With `member`, the view is that
 	 * member's, served on the encrypted port.
 	 */
-	async open(bot: string, space: string, opts: { control: boolean; member?: string }): Promise<{ path: string; expiresAt: number }> {
-		const link = await this.d.spaces.viewLink(bot, space, opts.control);
+	async open(profile: string, space: string, opts: { control: boolean; member?: string }): Promise<{ path: string; expiresAt: number }> {
+		const link = await this.d.spaces.viewLink(profile, space, opts.control);
 		const key = this.grant({ upstream: { host: "127.0.0.1", port: link.port, prefix: "" }, expiresAt: link.expiresAt, space, control: opts.control, ...(opts.member ? { member: opts.member } : {}) });
-		log.info("space view opened", { space, bot, control: opts.control, ...(opts.member ? { member: opts.member } : {}) });
+		log.info("space view opened", { space, profile, control: opts.control, ...(opts.member ? { member: opts.member } : {}) });
 		return { path: `${opts.member ? MEMBER_VIEW_PREFIX : VIEW_PREFIX}${key}/viewer/#${link.fragment}`, expiresAt: link.expiresAt };
 	}
 

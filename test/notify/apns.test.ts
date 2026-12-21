@@ -140,7 +140,7 @@ test("an empty description keeps the command private and the quiet replacement u
 	const { id } = await core.sessions.create("main");
 	const controller = new AbortController();
 	try {
-		const pending = core.approvals.ask({ sessionId: id, bot: "main", toolName: "bash", command: "echo private-input", description: "", keys: ["echo"], choices: ["once", "chat", "deny"] }, controller.signal);
+		const pending = core.approvals.ask({ sessionId: id, profile: "main", toolName: "bash", command: "echo private-input", description: "", keys: ["echo"], choices: ["once", "chat", "deny"] }, controller.signal);
 		const first = await apple.next((s) => s.body.nh.sessionId === id && s.body.nh.kind === "approval");
 		assert.deepEqual(first.body.aps.alert, { title: "Main · Approval", body: "A command is waiting for your decision." });
 		core.sessions.update(id, { title: "Folder permissions" });

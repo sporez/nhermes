@@ -1,4 +1,4 @@
-// The `html` card's fragment (docs/API.md "Cards"): a small layout or diagram the bot writes as HTML with inline
+// The `html` card's fragment (docs/API.md "Cards"): a small layout or diagram the profile writes as HTML with inline
 // <style> and inline SVG. It is cleaned here, and the app draws it again in a locked-down web view (no page
 // scripts, no network), so this is one of two locks. No dependency: the fragment is tokenized, and every tag that
 // is kept is written out again from its parsed name and attributes, so what the app sees is what was checked.

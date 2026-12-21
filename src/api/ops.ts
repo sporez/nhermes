@@ -36,12 +36,12 @@ export type Op = {
 	name: string;
 	/** `METHOD /path` under /api/v1, with `:name` path parameters. Absent: socket only. */
 	http?: `${HttpMethod} /${string}`;
-	/** A network member may call it (its own chats and this machine's shareable bots only). */
+	/** A network member may call it (its own chats and this machine's shareable profiles only). */
 	members?: boolean;
 	/** The HTTP body is not JSON: the handler reads `request` itself (uploads). */
 	rawBody?: boolean;
 	/**
-	 * About a chat (`id`): when the owner calls it for a chat with a member's bot, the member answers. `remote`
+	 * About a chat (`id`): when the owner calls it for a chat with a member's profile, the member answers. `remote`
 	 * replaces the plain pass-on where this gateway has its own part to play.
 	 */
 	forward?: boolean;
@@ -80,7 +80,7 @@ export class OpTable {
 		return { op: m.handler(undefined as never) as Op, params: m.params };
 	}
 
-	/** Runs an operation after the caller checks; a chat with a member's bot goes to that member. */
+	/** Runs an operation after the caller checks; a chat with a member's profile goes to that member. */
 	async call(op: Op, raw: unknown, cx: OpContext): Promise<unknown> {
 		if (cx.caller.kind === "member" && !op.members) throw new ApiError("unknown_op", `Unknown operation ${op.name}.`);
 		const p = new Params(raw);

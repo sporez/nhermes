@@ -1,6 +1,6 @@
 // A client of another gateway's /api/v1 socket (docs/API.md "WebSocket"): what a peer agent, a delegation to a
-// member's bot, a member bot's group chat turn and the owner's chats with member bots use to reach the
-// machine that runs the bot. Connects with the owner's token (a configured `peer:`) or as a member (TLS-PSK),
+// member's profile, a member profile's group chat turn and the owner's chats with member profiles use to reach the
+// machine that runs the profile. Connects with the owner's token (a configured `peer:`) or as a member (TLS-PSK),
 // waits for hello, makes calls, and keeps the events it receives for waiters. It pings the other machine, and
 // drops a connection that stops answering, so a wait on a machine that froze still ends.
 import type { ConnectionOptions } from "node:tls";

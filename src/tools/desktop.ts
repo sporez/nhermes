@@ -1,6 +1,6 @@
-// Desktop automation on an X11 desktop, through the bot's execution environment (the gateway host or
-// an SSH host), or, with the `space` argument, inside one of the bot's spaces (src/spaces/; display :1).
-// A bot without the `desktop` group may only use its spaces, never the host's own desktop. While the owner has taken
+// Desktop automation on an X11 desktop, through the profile's execution environment (the gateway host or
+// an SSH host), or, with the `space` argument, inside one of the profile's spaces (src/spaces/; display :1).
+// A profile without the `desktop` group may only use its spaces, never the host's own desktop. While the owner has taken
 // control of a space, input there (click, type, key, scroll, focus, launch) is refused and reading calls say so.
 // Established tools only: ImageMagick `import` for screenshots, `xdotool` for mouse and keyboard, `wmctrl` for
 // windows, AT-SPI (python3-pyatspi) for the accessibility tree. Prerequisites and limits: docs/COMPUTER_USE.md.
@@ -54,22 +54,22 @@ export const SPACE_DISPLAY = ":1";
 type Env = NonNullable<ToolExecutionApi["env"]>;
 
 export function desktopFeature(late: LateServices): Feature {
-	const display = (conversationId: number, space: string | undefined) => (space ? SPACE_DISPLAY : (late.sessions().botOf(conversationId)?.config.desktop?.display ?? ":0"));
+	const display = (conversationId: number, space: string | undefined) => (space ? SPACE_DISPLAY : (late.sessions().profileOf(conversationId)?.config.desktop?.display ?? ":0"));
 
 	/**
 	 * Runs `fn` against the host desktop's environment, or the space's (which then counts as in use). `input`: the
 	 * call clicks, types or otherwise acts, which is refused in a space the owner has taken control of.
 	 */
 	const withTarget = async <T>(api: ToolExecutionApi, space: string | undefined, fn: (env: Env) => Promise<T>, input = false): Promise<T> => {
-		const bot = late.sessions().botOf(api.conversationId as number);
+		const profile = late.sessions().profileOf(api.conversationId as number);
 		if (space) {
-			if (!bot) throw new Error("this conversation has no bot");
+			if (!profile) throw new Error("this conversation has no profile");
 			if (input && late.spaces().controlled(space)) throw new Error(ownerHasControl(space));
-			return late.spaces().use(bot.name, space, fn);
+			return late.spaces().use(profile.name, space, fn);
 		}
-		// Enforced here, not only by which tools a bot is offered: a spaces-only bot never reaches the host's desktop.
-		if (!bot?.toolGroups.includes("desktop")) throw new Error("This bot can only use desktops in its spaces: give space: \"<id>\" (open one with space_open).");
-		if (!api.env) throw new Error("this bot has no execution environment for desktop control");
+		// Enforced here, not only by which tools a profile is offered: a spaces-only profile never reaches the host's desktop.
+		if (!profile?.toolGroups.includes("desktop")) throw new Error("This profile can only use desktops in its spaces: give space: \"<id>\" (open one with space_open).");
+		if (!api.env) throw new Error("this profile has no execution environment for desktop control");
 		return fn(api.env);
 	};
 
@@ -95,9 +95,9 @@ export function desktopFeature(late: LateServices): Feature {
 		if (r.code !== 0) return { output: [{ type: "text", text: `Failed (exit ${r.code}): ${r.out.trim().slice(0, 2000)}` }], isError: true };
 		return { output: [{ type: "text", text: `${r.out.trim() ? `${done}\n${r.out.trim().slice(0, 4000)}` : done}${controlNote(space)}` }] };
 	};
-	/** A line for a reading call in a space the owner has taken control of, so the bot knows before it acts. */
+	/** A line for a reading call in a space the owner has taken control of, so the profile knows before it acts. */
 	const controlNote = (space: string | undefined) => (space && late.spaces().controlled(space) ? `\n\n${ownerHasControl(space)}` : "");
-	const space = { space: Type.Optional(Type.String({ description: "Act in this space (its id from space_open) instead of the bot's own desktop." })) };
+	const space = { space: Type.Optional(Type.String({ description: "Act in this space (its id from space_open) instead of the profile's own desktop." })) };
 
 	const tools = [
 		defineTool({

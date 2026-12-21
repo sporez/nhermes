@@ -34,7 +34,7 @@ sudo apt-get install -y poppler-utils             # PDFs sent from the app reach
 
 # Config
 mkdir -p ~/.config/nhermes && ~/nhermes/bin/nhermes init ~/.config/nhermes
-$EDITOR ~/.config/nhermes/config.yaml    # bots, model, port (see deploy/config.example.yaml)
+$EDITOR ~/.config/nhermes/config.yaml    # profiles, model, port (see deploy/config.example.yaml)
 $EDITOR ~/.config/nhermes/secrets.env    # NHERMES_TOKEN (generated), provider keys, PUSHOVER_*
 ```
 
@@ -45,12 +45,12 @@ OpenAI-compatible endpoints such as a local server).
 Catalog providers need only their key. Set `NEURALWATT_API_KEY` (Keys tab, the client API or
 `nhermes secret set NEURALWATT_API_KEY`) and the gateway fetches Neuralwatt's model list at once, offers
 it in the pickers as `neuralwatt/<model>`, refreshes it every 12 hours and keeps the last list for starts
-without the network; removing the key withdraws the models, and bots still set to one say they need the
+without the network; removing the key withdraws the models, and profiles still set to one say they need the
 key. A key replaced while the list is being fetched is tried as soon as that fetch ends. No restart, no
 `models.json`. A provider that `models.json` defines itself is left to that file, so delete its entry there
 to switch to the automatic list. Adding another such provider is one adapter in `src/models/` (see `neuralwatt.ts`), listed
 in `CATALOGS` in `src/models/catalogs.ts`. `scripts/neuralwatt-models.ts` still prints a `models.json`
-for the Pi CLI. A bot's `model:` in config is its default;
+for the Pi CLI. A profile's `model:` in config is its default;
 its chats follow it unless one was switched in the app. Sharing them with a running Pi CLI is
 safe: Pi's credential store locks the file during OAuth refresh.
 
@@ -85,16 +85,16 @@ streams from a throwaway gateway, for a client's tests.
 ### Automatic chat titles
 
 In the panel, open **Gateway → Chat titles**, turn on **Automatically name new chats**, choose a title
-model and save. The setting is off by default and takes effect immediately on the machine running the bot.
+model and save. The setting is off by default and takes effect immediately on the machine running the profile.
 Use the chat's own model or choose a separate model from the providers connected to that machine.
 The equivalent in `config.yaml` is `chatTitles: { enabled: true, model: null }`. Replace `null` with
 `provider/model` to use a specific model.
 
 Naming sends the start of your opening message to that model, with known secrets removed. If the topic
 is unclear, it may also use the next message. These extra requests can incur charges. The title model
-gets no attachments, tool output or bot replies. Chats you name yourself keep their titles.
+gets no attachments, tool output or profile replies. Chats you name yourself keep their titles.
 
-If naming fails, the chat keeps its first line. After the bot successfully answers a later message
+If naming fails, the chat keeps its first line. After the profile successfully answers a later message
 from you, the gateway tries once more with the original redacted text. For example, if the provider
 asks you to sign in again, sign in and continue the chat. The `chat-titles` warning in the gateway log
 gives the reason and whether the request was a retry. It omits your message and the provider's reply.
@@ -102,7 +102,7 @@ gives the reason and whether the request was a retry. It omits your message and 
 ### Notifications
 
 The nHermes app gets push notifications straight from Apple: approvals (with Approve once and Deny on the
-notification), a bot's questions, finished and failed turns, scheduled-task results and the `notify` tool. It
+notification), a profile's questions, finished and failed turns, scheduled-task results and the `notify` tool. It
 needs an APNs key from the Apple developer account the app is signed with (Certificates, Identifiers &
 Profiles → Keys → a key with Apple Push Notifications service). Download its `.p8` file once, then:
 
@@ -126,93 +126,93 @@ known secrets first). The doctor reports the key and the devices.
 Pushover works alongside it, or alone: set `PUSHOVER_USER_KEY` and `PUSHOVER_APP_TOKEN` in `secrets.env` (or
 Keys in the panel). In a network, a machine with no transport of its own forwards its notifications to a
 member that has one, so one setup is enough; the gateway the app is connected to notifies for chats with
-other machines' bots, and the machine running the bot stays quiet for them. A gateway that still held
+other machines' profiles, and the machine running the profile stays quiet for them. A gateway that still held
 Vory's notification registrations (`<data>/vory/`) removes them at its next start.
 
 ### Cards
 
-A bot can show the owner a card in the app instead of a wall of text. Every bot has the `show` tool, whatever its
+A profile can show the owner a card in the app instead of a wall of text. Every profile has the `show` tool, whatever its
 `tools:` list, and uses it in three ways, most specific first:
 
 - **A result the app draws.** MacBridge's Calendar, Reminders, Contacts, Weather, Places, Travel time and status
   results, the scheduled-task tools' results and a fetched page end with a line that names the card, for example
   "(The owner can be shown this as a Weather card: show {from: ...})". Any other tool's result gets such a line when its
   shape is a list (an object holding one list of items that each have an `id` and a `title` or `name`) or plain facts
-  (an object of up to 30 short values); anything else gets no line, so the bot puts what matters in its reply.
-- **A card the bot builds** from what it found: `weather` for the conditions or forecast somewhere (from any source,
-  so a bot without MacBridge can show weather too), a `chart` for numbers, then a `list`, `facts` or `links` card. A built
-  list or links card that only repeats a result the bot could have shown as it is gets refused, with the handle to
+  (an object of up to 30 short values); anything else gets no line, so the profile puts what matters in its reply.
+- **A card the profile builds** from what it found: `weather` for the conditions or forecast somewhere (from any source,
+  so a profile without MacBridge can show weather too), a `chart` for numbers, then a `list`, `facts` or `links` card. A built
+  list or links card that only repeats a result the profile could have shown as it is gets refused, with the handle to
   use instead.
 - **A small diagram or layout** as `html`, last. The gateway removes scripts, frames, forms and remote content from it
   before it is kept, and the app draws what is left with scripts off and no network.
 
-The owner sees the card with the bot's reply, and the bot is told what was shown, so it does not repeat it. Where the
-app cannot draw a card (a notification, a scheduled task's summary, another bot's report, a group chat), the card's
+The owner sees the card with the profile's reply, and the profile is told what was shown, so it does not repeat it. Where the
+app cannot draw a card (a notification, a scheduled task's summary, another profile's report, a group chat), the card's
 caption stands in for it as `[Card: <caption>]`. Cards need an app that lists `cards` in the hello's `features`
 (`docs/API.md` "Cards"). Nothing to configure.
 
 ### Questions
 
-When a bot needs your choice before going on (which restaurant, which of two files), it asks with its `ask`
-tool, which every bot has. The question appears in the app as a card under the bot's reply, in Waiting for You,
-and as a notification; the bot waits, and carries on in the same turn once you answer. Typing a reply in the
+When a profile needs your choice before going on (which restaurant, which of two files), it asks with its `ask`
+tool, which every profile has. The question appears in the app as a card under the profile's reply, in Waiting for You,
+and as a notification; the profile waits, and carries on in the same turn once you answer. Typing a reply in the
 chat answers it too. A question waits a day unless you answer, dismiss it or stop the run (`defaults:
 questionTimeoutS` in `config.yaml`, in seconds; it applies at once), and in a scheduled task's run no longer
-than the task's next occurrence. A bot on another machine asks through the machine your app is connected to,
-like its approvals. Bots are told never to ask for passwords or keys; those are secrets (`nhermes secret set`).
+than the task's next occurrence. A profile on another machine asks through the machine your app is connected to,
+like its approvals. Profiles are told never to ask for passwords or keys; those are secrets (`nhermes secret set`).
 
 ### Group chats
 
-A group chat is two to six bots sharing one log (`rooms.*` in `docs/API.md`; the app has no screen for it
-yet). Each message goes to the bots it @mentions (`@ops`), or to all of them when it mentions none (`@all`
+A group chat is two to six profiles sharing one log (`rooms.*` in `docs/API.md`; the app has no screen for it
+yet). Each message goes to the profiles it @mentions (`@ops`), or to all of them when it mentions none (`@all`
 and `@everyone` work too). They answer one at a time, may pull each other in with `@name`, and stay quiet
-when they have nothing to add. You get one notification when they are done. A bot that needs your approval
-shows "<bot> is waiting for your approval" in the room; the approval is asked in that bot's own room
+when they have nothing to add. You get one notification when they are done. A profile that needs your approval
+shows "<profile> is waiting for your approval" in the room; the approval is asked in that profile's own room
 session, which is listed at the top of the chat list while it waits. Disbanding a group stops a running
-turn; the log stays in `app.sqlite`. Other machines' bots in the network can join too (`@media-media`):
+turn; the log stays in `app.sqlite`. Other machines' profiles in the network can join too (`@media-media`):
 they answer on their own machine, and their approvals come to you here. A machine that is offline makes its
-bot's turn fail; the others carry on.
+profile's turn fail; the others carry on.
 
 ## Administration
 
 ```sh
-nhermes status                          # bots, running sessions, jobs, notifier
+nhermes status                          # profiles, running sessions, jobs, notifier
 nhermes memory main [search words]      # list/search; `add <text>`, `rm <id>`
-nhermes host trust ops                  # show a bot's SSH host key fingerprints, trust after you compare
+nhermes host trust ops                  # show a profile's SSH host key fingerprints, trust after you compare
 nhermes backup [--out file] [--secrets] # consistent online backup (.tar.gz) made by the running gateway
 nhermes restore file [--with-config]    # gateway must be stopped; previous data is kept aside
 ```
 
-Bots, their tools, skills and hosts are edited in `config.yaml`, then applied with `nhermes reload` (or
-`systemctl --user reload nhermes` / SIGHUP). Bots and `defaults` apply at once, including to existing
+Profiles, their tools, skills and hosts are edited in `config.yaml`, then applied with `nhermes reload` (or
+`systemctl --user reload nhermes` / SIGHUP). Profiles and `defaults` apply at once, including to existing
 chats on their next message; `reload` lists anything that still needs a restart (server address, data
 directory, time zone, approval timeout). A file that does not load is refused and the running
-configuration stays. The admin API (`/admin/config`, `/admin/bots`, `/admin/gateway`) makes the same edits
+configuration stays. The admin API (`/admin/config`, `/admin/profiles`, `/admin/gateway`) makes the same edits
 and keeps the file's comments.
-Through the client API (`docs/API.md`) a client can edit a bot's instructions, description, default model,
+Through the client API (`docs/API.md`) a client can edit a profile's instructions, description, default model,
 reasoning, approval mode, who can use it, tool groups, skills and scheduled tasks (with their own mode); create and
-remove bots; manage MCP servers; sign machines in to model providers; see and edit memory; manage the
+remove profiles; manage MCP servers; sign machines in to model providers; see and edit memory; manage the
 network and its switch; set and clear keys (also on other machines); see open spaces and the permission
 reviews; check for updates, update, roll back, restart and reload the configuration; show the addresses and
 token to connect a device with, and make a new gateway token; run the doctor and read recent logs; see usage
-analytics; and browse the bots' workspaces read-only. The nHermes app has screens for some of these so far (scheduled tasks, MCP servers);
+analytics; and browse the profiles' workspaces read-only. The nHermes app has screens for some of these so far (scheduled tasks, MCP servers);
 the panel covers most of the rest.
 
-Bots with the `self` tool group can make these edits too, each one shown to you as an approval card with
-the change as a diff. Any such bot can change its own description, instructions, model, thinking, global
-skill opt-ins and its own skills (`bots/<name>/skills`). A bot with the **Manage nHermes** tool group
+Profiles with the `self` tool group can make these edits too, each one shown to you as an approval card with
+the change as a diff. Any such profile can change its own description, instructions, model, thinking, global
+skill opt-ins and its own skills (`__KEEP_DIR_PROFILES__/<name>/skills`). A profile with the **Manage nHermes** tool group
 (`gateway`; older configs' `trusted: true` becomes it at startup) can also edit, add and remove
-other bots, change gateway defaults, time zone, ground rules, hidden model providers and Jev settings,
-manage global skills, reload, and update or roll back the software. Never by a bot: secrets, tokens, the
+other profiles, change gateway defaults, time zone, ground rules, hidden model providers and Jev settings,
+manage global skills, reload, and update or roll back the software. Never by a profile: secrets, tokens, the
 panel password, the network, backups, host keys and shared memory spaces. Work from other machines cannot
 change settings; a scheduled run's change asks you like any other, and its card waits until the task comes
-due again. Before each bot-made edit the previous file is kept as
+due again. Before each profile-made edit the previous file is kept as
 `config.yaml.prev`; to undo, copy it back and run `nhermes reload`. Each change is in the audit log.
 
 ## Web control panel
 
 Every gateway serves a control panel at `http://<machine>:<port>/panel/` (the root URL redirects there):
-bots with their settings, skills and system prompt (and other machines' bots under Remote bots, where
+profiles with their settings, skills and system prompt (and other machines' profiles under Remote profiles, where
 those machines allow it in their Network settings), the network (invite, join, remove), sessions, memory, keys,
 pending approvals and the Jev review log, scheduled jobs, gateway settings and software updates. It is
 open to anyone on the LAN until you set a password with `nhermes panel password` (or on its Gateway
@@ -225,9 +225,9 @@ token; Gateway → Connect a client shows the addresses to enter in the nHermes 
 `secrets.env` holds the gateway token and API keys. Manage it from the panel's Keys tab or with
 `nhermes secret list`, `nhermes secret set NAME` (asks for the value without showing it) and
 `nhermes secret rm NAME`. Values are never shown again; changes apply at once except the gateway token
-and Pushover keys, which need a restart; a model provider counts as set up, and its bots stop asking for a
+and Pushover keys, which need a restart; a model provider counts as set up, and its profiles stop asking for a
 key, as soon as the key is set. Keys names the provider a provider's key belongs to, and lists an unset one
-when a bot is waiting for it. So do the sign-in lists (`nhermes auth list`, the Logins tab, the app) for a
+when a profile is waiting for it. So do the sign-in lists (`nhermes auth list`, the Logins tab, the app) for a
 provider such as Neuralwatt, which is otherwise not there until its key is set. A variable set by the
 service's own environment (for example in the systemd unit) wins over the file and is read-only here.
 "Generate new token" shows a new gateway token once: enter it in the app and restart the gateway. A key can
@@ -235,18 +235,18 @@ also be set on other machines in the network, on those that allow "Let my other 
 default, under Network). From the nHermes app a key can also be set on one member only, without saving it on
 this gateway.
 
-A bot can use a key in its web requests only once you give it to that bot: tick it under "Bots that can use
-it" on the key (Keys tab, or when adding the key), or in the bot's own Keys section (Bots tab; in the app, the
-bot's settings). Both edit the bot's `secrets:` list in `config.yaml`. When a bot asks for a key it hasn't been
-given, you get a card ("Let ops use UNIFI_API_KEY"); allowing it adds the key to the bot's list. The gateway
-token, the notification, push and review keys and the model providers' keys are never given to bots.
+A profile can use a key in its web requests only once you give it to that profile: tick it under "Profiles that can use
+it" on the key (Keys tab, or when adding the key), or in the profile's own Keys section (Profiles tab; in the app, the
+profile's settings). Both edit the profile's `secrets:` list in `config.yaml`. When a profile asks for a key it hasn't been
+given, you get a card ("Let ops use UNIFI_API_KEY"); allowing it adds the key to the profile's list. The gateway
+token, the notification, push and review keys and the model providers' keys are never given to profiles.
 
 ## Signing in to model providers
 
 For providers that use a subscription or account login (xAI/Grok, ChatGPT, OpenAI Codex, GitHub Copilot,
 Kimi, Anthropic and others), sign in without the `pi` CLI: from the panel's Logins tab, from the nHermes app
 (Sign-ins in its settings), or from the command line. The app uses the client API (`docs/API.md`, "Provider
-sign-ins"), signs in this gateway or a member (under the same switch as below), marks the bots that need a
+sign-ins"), signs in this gateway or a member (under the same switch as below), marks the profiles that need a
 sign-in (and, apart from those, the ones whose provider only needs a key), and opens the right sign-in when its
 "needs signing in" notification is tapped.
 
@@ -276,42 +276,42 @@ call on it fails with "OAuth refresh failed". The gateway then:
   panel's Logins tab."
   (through the usual notifier, so a machine with no transport forwards it to a member that has one). It
   does not repeat until the provider has worked again or been signed in again, even across a restart;
-- marks the bots that use that provider in the Bots tab ("Needs sign-in: <provider>", linking to Logins)
+- marks the profiles that use that provider in the Profiles tab ("Needs sign-in: <provider>", linking to Logins)
   and in the app.
   The mark also shows for a provider that has no sign-in and no key at all; one that takes only a key reads
-  "Needs a key: <provider>" and links to Keys. A bot whose model's provider is not on the machine, with no
+  "Needs a key: <provider>" and links to Keys. A profile whose model's provider is not on the machine, with no
   key known to be missing (a mistyped or removed provider, or a model list that could not be fetched with the
   key that is set), reads "Provider not available: <provider>". All are read without the network. Members'
-  bots are not marked.
+  profiles are not marked.
 
 Signing in again, or one successful model call on the provider, clears all three. An ordinary API error or
 rate limit is not a sign-in failure.
 
 ## Permission review (Jev)
 
-Bots run in one of three approval modes (`approvals.mode` per bot, `defaults.approvals` for the gateway;
+Profiles run in one of three approval modes (`approvals.mode` per profile, `defaults.approvals` for the gateway;
 `docs/SECURITY.md`): **ask** (every change asks), **smart** (Jev answers first) and **yolo** (changes run).
 Reading never asks. The always-ask list (wiping or checking disks, rebooting, SSH access and passwords,
 firewalls, and on a Mac scripting other apps or reaching the Calendar, Reminders or Contacts outside MacBridge)
 and changes to nHermes ask in every mode; the gateway's own files are refused. Older names still
 load: `manual` is ask and `off` is yolo, and the gateway rewrites them in config.yaml at startup, along with
-removing the per-bot `approvals.ask`, `deny` and `allow` lists, which are no longer used.
+removing the per-profile `approvals.ask`, `deny` and `allow` lists, which are no longer used.
 A chat can have its own mode (set in the app), and so can a scheduled job (the panel's Status tab, each job's
-Approval mode, or `jobs.update` in the client API). Only you set either; a bot's own schedule tools cannot.
+Approval mode, or `jobs.update` in the client API). Only you set either; a profile's own schedule tools cannot.
 
 In smart mode, with `OPENROUTER_API_KEY` set (Keys tab), every change goes to Jev before a card: a confident
 allow (default 80%) runs without a card; otherwise the card shows Jev's odds (Jev gives no reason). Without
-the key, smart asks like ask. Jev is a net for a bot gone wrong, not a gate on ordinary work: it judges what
-a command does, including inside an ssh call, and reads the bot's description to know its job. Never left to
-Jev: the always-ask list, ask mode, scheduled jobs set to ask, and work another machine's bot started (your own
-chat relayed from the app on another member is reviewed like a local one). The call, the bot's last few
-calls, your last 8 messages in that chat and the bot's reply just before your latest message go to
+the key, smart asks like ask. Jev is a net for a profile gone wrong, not a gate on ordinary work: it judges what
+a command does, including inside an ssh call, and reads the profile's description to know its job. Never left to
+Jev: the always-ask list, ask mode, scheduled jobs set to ask, and work another machine's profile started (your own
+chat relayed from the app on another member is reviewed like a local one). The call, the profile's last few
+calls, your last 8 messages in that chat and the profile's reply just before your latest message go to
 OpenRouter/TypeSafe, with known secrets removed. Settings: Gateway tab or `review: { jev: { enabled,
 allowThreshold, timeoutMs, keyEnv } }` in config.yaml. Every review is listed in the panel's Status tab.
 
 ## Spaces
 
-Bots can open disposable Linux desktops on the gateway host, through the `cua` command (host setup, the
+Profiles can open disposable Linux desktops on the gateway host, through the `cua` command (host setup, the
 firewall and the design: `docs/SPACES.md`). Nothing needs configuring when `cua` is on the `PATH`; every key is
 optional:
 
@@ -319,49 +319,49 @@ optional:
 spaces:
   cua: cua           # the command, or its full path
   image: linux       # what `cua sb create` is given
-  perBot: 2          # open spaces one bot may have
+  perProfile: 2          # open spaces one profile may have
   total: 3           # open spaces on this gateway
   idleMinutes: 30    # an unused space is deleted after this long
 ```
 
 The gateway keeps no record of spaces: at start and once a day it deletes every sandbox named `nhermes-<tag>-*`
 that `cua sb ls` shows and it does not hold (`<tag>` is four hex characters of a hash of the gateway's data
-directory, so two gateways on one host never delete each other's spaces), and closing the gateway deletes the open ones. Without `cua`, a bot
-that tries to open a space is told the host needs it. A bot gets the tools from the **Spaces** tool group
+directory, so two gateways on one host never delete each other's spaces), and closing the gateway deletes the open ones. Without `cua`, a profile
+that tries to open a space is told the host needs it. A profile gets the tools from the **Spaces** tool group
 (`spaces`, which also holds the desktop tools for use inside a space; `docs/COMPUTER_USE.md`). Listing spaces
-reads, and every other space tool, opening one included, is a change, also in work another machine's bot started.
+reads, and every other space tool, opening one included, is a change, also in work another machine's profile started.
 
-The panel's Status tab lists the running spaces (bot, how long open, last used, "being watched" or "you have control") with Watch,
-Take control and Delete buttons for each; Watch and Take control open the space's live desktop in a new tab. A bot
+The panel's Status tab lists the running spaces (profile, how long open, last used, "being watched" or "you have control") with Watch,
+Take control and Delete buttons for each; Watch and Take control open the space's live desktop in a new tab. A profile
 offers the same view in a chat with `space_view`, and the app opens it through the gateway it is connected to,
-also for a member's bot (`docs/SPACES.md` "Live viewer"). The view is served on the main port under
+also for a member's profile (`docs/SPACES.md` "Live viewer"). The view is served on the main port under
 `/spaces/view/` without the gateway token (its link carries its own key and ticket, valid for new connections for
 ten minutes), so an HTTPS reverse proxy in front of the gateway needs to pass that path and WebSocket upgrades on it.
 The section appears only while a space is open. The doctor (in the app, or the client API's `actions.start` with kind `doctor`) has a Spaces
-section when `cua` is installed or a bot has the `spaces` tool group: it checks that `cua` runs, that containers
+section when `cua` is installed or a profile has the `spaces` tool group: it checks that `cua` runs, that containers
 use gVisor (a warning if they would use plain runc), and that the `nhermes-spaces-firewall` unit is active
 (on a host without systemd it says it cannot check). Each is a warning with what to do, never a failure.
 
 ## MCP servers
 
-An MCP server that speaks Streamable HTTP can give tools to the bots you pick (`docs/MCP.md`). Each server is
-a tool group `mcp:<name>`; a bot gets it by listing it under `tools:`, and no bot gets it by default.
+An MCP server that speaks Streamable HTTP can give tools to the profiles you pick (`docs/MCP.md`). Each server is
+a tool group `mcp:<name>`; a profile gets it by listing it under `tools:`, and no profile gets it by default.
 
 ```yaml
 mcp:
   servers:
     calendar:                       # lower-case letters, digits and -
       url: https://mac.example.com:8443/mcp
-      description: Calendar, reminders and contacts on my laptop   # shown to the bots and in the panel
+      description: Calendar, reminders and contacts on my laptop   # shown to the profiles and in the panel
       headers:
         Authorization: "Bearer {{secret:CALENDAR_MCP_TOKEN}}"     # the value lives in secrets.env (Keys)
       tools:
         readOnly: ["list_*", "get_*", "search_*"]  # these change nothing: no approval asked
         # include: ["*"]  exclude: []               # which tools are exposed at all
-      # exposure: deferred   # many tools: bots find them with tool_search instead of seeing them all
+      # exposure: deferred   # many tools: profiles find them with tool_search instead of seeing them all
       # timeoutS: 60   maxTimeoutS: 300   healthCheckS: 60   enabled: true   trustReadOnlyHint: false
-      # maxResultKB: 64   # most text of one result bots get (4 to 256); longer is cut to whole entries, and they are told
-bots:
+      # maxResultKB: 64   # most text of one result profiles get (4 to 256); longer is cut to whole entries, and they are told
+profiles:
   - name: helper
     tools: [memory, web, mcp:calendar]
 ```
@@ -370,14 +370,14 @@ bots:
   "Allow all … calls in this chat" on its card lets it through for the rest of that chat. Read-only comes from you (`tools.readOnly`); `trustReadOnlyHint: true` also counts the
   server's own hints, which the MCP spec says are untrusted unless you trust the server.
 - **Offline is normal.** The gateway starts and works whatever the servers do. A server that is away keeps
-  its last known tools; a call to it fails within a few seconds and the bot is told the call was not sent.
+  its last known tools; a call to it fails within a few seconds and the profile is told the call was not sent.
   The gateway retries with backoff (up to every 5 minutes) and logs only when a server goes away or comes
   back. A call that may have reached the tool (the connection dropped after sending, or no answer in time)
-  is never repeated automatically; the bot is told it may or may not have run.
-- **Long results.** A bot gets at most 64 KB of text from one call; raise or lower it per server with
+  is never repeated automatically; the profile is told it may or may not have run.
+- **Long results.** A profile gets at most 64 KB of text from one call; raise or lower it per server with
   `maxResultKB` (4 to 256), or as "Longest result (KB)" in the panel's MCP tab or the app's server editor. A
   longer result is cut to whole entries (JSON list items, sections, paragraphs), keeping the start, the parts
-  that match what the bot asked for and the links of what was left out. The bot is told it was cut and to ask
+  that match what the profile asked for and the links of what was left out. The profile is told it was cut and to ask
   for less at a time. What the app shows as a card is never cut.
 - **Keys.** Put the token in Keys (`nhermes secret set CALENDAR_MCP_TOKEN`); setting it reconnects the
   server. A refused key shows as "needs a key" and is retried every 30 minutes or when the key changes.
@@ -387,8 +387,8 @@ bots:
   network encrypts them (Tailscale, WireGuard). Changes to `mcp.servers` apply at once, no restart.
 - **Panel, MCP tab:** each server's state (online, offline since…, needs a key, set up wrong, turned off),
   its tools with their approval (read-only or asks first) and the server's own descriptions, what changed in
-  its tool list and when, and Add / Edit / Test / Refresh tools / Turn off / Remove. Give a bot a server in the
-  Bots tab (tool group `mcp:<name>`). Header values are typed as `{{secret:NAME}}`; a credential typed
+  its tool list and when, and Add / Edit / Test / Refresh tools / Turn off / Remove. Give a profile a server in the
+  Profiles tab (tool group `mcp:<name>`). Header values are typed as `{{secret:NAME}}`; a credential typed
   directly is refused, and one written into config.yaml by hand is never shown.
 - **CLI:** `nhermes mcp` lists the servers; `nhermes mcp show <name>` shows one with its tools and changes;
   `nhermes mcp add <name> --url … [--header 'Authorization=Bearer {{secret:NAME}}'] [--read-only 'list_*']
@@ -418,8 +418,8 @@ Every machine runs the same gateway; together they form one network of equals (`
   a member the panel marks "No encrypted link" must be removed and joined again.
 - A gateway that moves (another port or IP) tells the other members by itself on its next tick.
 - "Let my other machines manage this one" (in Network settings, off by default; `federation.managed`) lets
-  the other members' panels, and the apps connected to them: create, edit and remove this machine's bots,
-  whoever can use them (`docs/REMOTE-BOT-EDITS.md`); turn their skills on and off; read every bot's system
+  the other members' panels, and the apps connected to them: create, edit and remove this machine's profiles,
+  whoever can use them (`docs/REMOTE-PROFILE-EDITS.md`); turn their skills on and off; read every profile's system
   prompt; add, edit, remove and test its MCP servers (key values stay here, see `docs/MCP.md`); change its
   gateway settings (defaults, time zone, hidden model providers, permission review, added rules); start,
   answer and cancel provider sign-ins here, and sign this machine out, also with `nhermes auth --machine`
@@ -437,19 +437,24 @@ Every machine runs the same gateway; together they form one network of equals (`
 |---|---|
 | `durable.sqlite` | Pi Durable: conversations, runs, tool tasks (owned by Pi Durable) |
 | `app.sqlite` | sessions catalogue, memory (FTS5), jobs and run history, approval rules, audit log |
-| `workspaces/<bot>/` | each local bot's working directory; `uploads/` in it holds what was sent from a client, each upload with its id (kept until removed by hand) |
-| `browser/<bot>/` | browser profile (cookies, logins) and screenshots — treat as sensitive |
-| `ssh/known_hosts` | pinned host keys for remote bots |
+| `workspaces/<profile>/` | each local profile's working directory; `uploads/` in it holds what was sent from a client, each upload with its id (kept until removed by hand) |
+| `browser/<profile>/` | browser profile (cookies, logins) and screenshots — treat as sensitive |
+| `ssh/known_hosts` | pinned host keys for remote profiles |
 | `pi-update/` | Pi updates: the Pi installed here ahead of the code (`override.json`), an update between its install and its first start (`upgrade.json`), the store as it was before that start (`durable-before/`), the last try's output (`last-try.log`) and, while one is tried, the test copy |
 
 ## Backup, restore, upgrade
+
+Profiles were called bots before 2026-12-21 (`docs/PERSISTENT-BOTS.md`). Update every gateway in the network
+and the app together: the client API and the member link use the new names only. A `config.yaml` that still lists
+`bots:` is read as it is and rewritten once at start to `profiles:` (the old file is kept as `config.yaml.prev`).
+The folders `bots/<profile>/` keep their name.
 
 For Projects, update the gateway and member gateways hosting project chats before updating the
 native app. The gateway upgrades the existing sessions in place. Project settings, notes and
 extracted document text live in `app.sqlite`. Keep the original files separately.
 
 - Backup: `nhermes backup` (cron it, e.g. a systemd timer, and copy the file off the machine). A backup holds
-  chat transcripts and the bots' browser logins, so it is written owner-only (mode 0600); keep it that way
+  chat transcripts and the profiles' browser logins, so it is written owner-only (mode 0600); keep it that way
   when you copy it. Secrets (`secrets.env`, and the keys you share with other members) are excluded unless
   `--secrets`; without it, members must join again after a restore. The panel password is kept either way.
   The OAuth sign-ins of MCP servers (`data/mcp-auth.json`, owner-only, rewritten at every token renewal) are

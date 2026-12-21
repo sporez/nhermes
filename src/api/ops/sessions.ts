@@ -1,15 +1,15 @@
-// Bots and chats as a catalogue (docs/API.md "Bots", "Sessions"): listing, opening, creating, renaming,
+// Profiles and chats as a catalogue (docs/API.md "Profiles", "Sessions"): listing, opening, creating, renaming,
 // pinning, archiving, deleting, and a chat's own model, reasoning and Bypass switch.
 import { THINKING_LEVELS, type ThinkingLevel } from "../../config.ts";
 import type { ProjectAssignment, SessionKind, SessionRow } from "../../core/sessions.ts";
 import { memberSource } from "../../federation/members.ts";
 import { ApiError } from "../errors.ts";
-import { botOf, localSession, sessionOf, visibleBots } from "../lookup.ts";
+import { profileOf, localSession, sessionOf, visibleProfiles } from "../lookup.ts";
 import type { Op, OpContext } from "../ops.ts";
 import { modeParam, type Params } from "../params.ts";
-import { botJson, sessionJson } from "../shapes/chat.ts";
+import { profileJson, sessionJson } from "../shapes/chat.ts";
 
-/** Kinds a chat list leaves out unless asked: a bot's own session for a group chat and a delegated task. */
+/** Kinds a chat list leaves out unless asked: a profile's own session for a group chat and a delegated task. */
 const UNLISTED: SessionKind[] = ["room", "delegate"];
 const KINDS: SessionKind[] = ["chat", "job", "delegate", "room"];
 
@@ -18,7 +18,7 @@ function ownerOnly(cx: OpContext, what: string): void {
 }
 
 /** `provider/id` or `{provider, id}`, checked against the models this gateway has. */
-/** A model to switch to. One for a chat with a member's bot is the member's to check (`local` false). */
+/** A model to switch to. One for a chat with a member's profile is the member's to check (`local` false). */
 function modelParam(cx: OpContext, p: Params, local = true): { provider: string; modelId: string } | undefined {
 	const raw = p.raw.model;
 	if (raw === undefined || raw === null) return undefined;
@@ -39,8 +39,8 @@ function modelParam(cx: OpContext, p: Params, local = true): { provider: string;
 
 async function list(p: Params, cx: OpContext) {
 	ownerOnly(cx, "list chats");
-	const botId = p.optStr("botId");
-	const bot = botId ? botOf(cx, botId) : undefined;
+	const profileId = p.optStr("profileId");
+	const profile = profileId ? profileOf(cx, profileId) : undefined;
 	const limit = p.optInt("limit", { min: 1, max: 200 }) ?? 50;
 	const offset = Number(p.optStr("cursor") ?? "0");
 	if (!Number.isInteger(offset) || offset < 0) throw new ApiError("invalid_params", "cursor is not one this gateway gave out.");
@@ -51,9 +51,9 @@ async function list(p: Params, cx: OpContext) {
 	if (kinds?.some((k) => !KINDS.includes(k))) throw new ApiError("invalid_params", `kinds must be among: ${KINDS.join(", ")}.`);
 	// A hidden session with an approval waiting is listed, so its card can be reached from the chat list.
 	const waiting = [...new Set(cx.core.approvals.allPending().map((a) => a.sessionId))];
-	const visible = new Set(visibleBots(cx).map((b) => b.name));
-	const { rows, total } = cx.core.sessions.list(bot?.name, { projectId: p.optStr("projectId"), source: p.optStr("source"), limit, offset, archived, order, search: q || undefined, ...(kinds ? { kinds } : { exceptKinds: UNLISTED, exceptUnless: waiting }) });
-	const items = await Promise.all(rows.filter((r) => visible.has(r.bot)).map((r) => sessionJson(cx.core, r)));
+	const visible = new Set(visibleProfiles(cx).map((b) => b.name));
+	const { rows, total } = cx.core.sessions.list(profile?.name, { projectId: p.optStr("projectId"), source: p.optStr("source"), limit, offset, archived, order, search: q || undefined, ...(kinds ? { kinds } : { exceptKinds: UNLISTED, exceptUnless: waiting }) });
+	const items = await Promise.all(rows.filter((r) => visible.has(r.profile)).map((r) => sessionJson(cx.core, r)));
 	return { items, total, nextCursor: offset + rows.length < total ? String(offset + rows.length) : null };
 }
 
@@ -79,21 +79,21 @@ function assignment(p: Params, cx: OpContext, row?: SessionRow): ProjectAssignme
 
 async function create(p: Params, cx: OpContext) {
 	const project = assignment(p, cx);
-	const bot = botOf(cx, p.optStr("botId"));
+	const profile = profileOf(cx, p.optStr("profileId"));
 	const title = p.optStr("title")?.trim() || undefined;
 	// A quick chat's options (docs/API.md "Quick chats").
 	const quick = { ephemeral: p.optBool("ephemeral") === true, context: p.optBool("context") !== false };
 	const kind = p.optEnum("kind", ["chat", "room"] as const) ?? "chat";
 	if (kind === "room" && cx.caller.kind === "owner") throw new ApiError("invalid_params", "A group chat's sessions are made by the group chat itself.");
-	if (bot.remote) {
-		if (cx.caller.kind === "member") throw new ApiError("bot_not_found", `No bot with id ${bot.name}.`);
-		return { session: await sessionJson(cx.core, await cx.core.memberChats.create(bot, { ...project, ...quick, title, source: p.optStr("source") ?? "app" })) };
+	if (profile.remote) {
+		if (cx.caller.kind === "member") throw new ApiError("profile_not_found", `No profile with id ${profile.name}.`);
+		return { session: await sessionJson(cx.core, await cx.core.memberChats.create(profile, { ...project, ...quick, title, source: p.optStr("source") ?? "app" })) };
 	}
 	const source = cx.caller.kind === "member" ? memberSource(cx.caller.member.node_id, p.optBool("relay") === true) : (p.optStr("source") ?? "app");
 	// The chat's own mode. From a member, the mode the work ran in there: it runs here no looser than that, nor
-	// than this machine's bot (src/agent/extensions.ts workMode).
+	// than this machine's profile (src/agent/extensions.ts workMode).
 	const mode = modeParam(p);
-	let row = await cx.core.sessions.create(bot.name, { ...project, ...quick, kind, source, title });
+	let row = await cx.core.sessions.create(profile.name, { ...project, ...quick, kind, source, title });
 	if (mode) row = cx.core.sessions.setMode(row.id, mode);
 	await cx.core.sessions.live(row.id);
 	return { session: await sessionJson(cx.core, row) };
@@ -114,7 +114,7 @@ async function update(p: Params, cx: OpContext) {
 	if (cx.caller.kind === "member" && (mode !== undefined || pinned !== undefined || archived !== undefined)) throw new ApiError("not_allowed", "A network member can change only a chat's title, model and reasoning, and keep it.");
 	if (row.remote_node) {
 		// Pins and archiving are this gateway's; the title is kept on both sides; the rest is the member's.
-		if (mode !== undefined) throw new ApiError("not_allowed", "Approvals for a chat with another machine's bot are that machine's; its mode cannot be changed from here.");
+		if (mode !== undefined) throw new ApiError("not_allowed", "Approvals for a chat with another machine's profile are that machine's; its mode cannot be changed from here.");
 		const link = Boolean(project?.projectId && !row.project_id);
 		if (keep) await cx.core.memberChats.forward(row, "sessions.update", { ephemeral: false });
 		if (keep) await cx.core.sessions.keep(id);
@@ -135,7 +135,7 @@ async function update(p: Params, cx: OpContext) {
 		await cx.core.engine.configure(row.conversation_id, { thinkingLevel: thinking as never });
 		cx.core.sessions.markOverride(id, "thinking");
 	}
-	if (model || thinking) cx.core.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+	if (model || thinking) cx.core.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
 	return { session: await sessionJson(cx.core, cx.core.sessions.require(id)) };
 }
 
@@ -152,8 +152,8 @@ function quickChange(p: Params, row: SessionRow): boolean {
 }
 
 export const sessionOps: Op[] = [
-	{ name: "bots.list", http: "GET /bots", members: true, handle: (_p, cx) => ({ items: visibleBots(cx).map((b) => botJson(cx.core, b, cx.caller)) }) },
-	{ name: "bots.get", http: "GET /bots/:id", members: true, handle: (p, cx) => ({ bot: botJson(cx.core, botOf(cx, p.str("id")), cx.caller) }) },
+	{ name: "profiles.list", http: "GET /profiles", members: true, handle: (_p, cx) => ({ items: visibleProfiles(cx).map((b) => profileJson(cx.core, b, cx.caller)) }) },
+	{ name: "profiles.get", http: "GET /profiles/:id", members: true, handle: (p, cx) => ({ profile: profileJson(cx.core, profileOf(cx, p.str("id")), cx.caller) }) },
 	{ name: "sessions.list", http: "GET /sessions", handle: list },
 	{ name: "sessions.get", http: "GET /sessions/:id", members: true, handle: async (p, cx) => ({ session: await sessionJson(cx.core, sessionOf(cx, p.str("id"))) }) },
 	{ name: "sessions.create", http: "POST /sessions", members: true, handle: create },

@@ -1,6 +1,6 @@
 // Browser tools. The model reads pages through Playwright's AI accessibility snapshot, whose element
 // refs ([ref=e12]) it passes back to act on; every action returns the page's new snapshot. Screenshots
-// come back as images and are kept only under data/browser/<bot>/shots.
+// come back as images and are kept only under data/browser/<profile>/shots.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
@@ -39,7 +39,7 @@ const Target = {
 
 export function browserFeature(late: LateServices, browsers: () => Browsers): Feature {
 	const gatewayFiles = gatewayFilesPattern(late.config.configDir, late.config.dataDir, [late.config.pi.authPath, late.config.pi.modelsPath]);
-	/** Why a bot may not open this URL, if it may not: the gateway's own panel, or the gateway's own files. */
+	/** Why a profile may not open this URL, if it may not: the gateway's own panel, or the gateway's own files. */
 	const refusal = async (url: string): Promise<string | undefined> => {
 		if (isGatewayFileUrl(url, gatewayFiles)) return FILE_REFUSED;
 		if (await isOwnPanel(url, late.ownPorts())) return PANEL_REFUSED;
@@ -60,9 +60,9 @@ export function browserFeature(late: LateServices, browsers: () => Browsers): Fe
 		if (why) throw new Error(why);
 	};
 	const withPage = async (conversationId: number, ctx: Context, fn: (s: BrowserSession, page: Page) => Promise<Output | string>): Promise<Output> => {
-		const bot = late.sessions().botOf(conversationId);
-		if (!bot) throw new Error("this conversation has no bot");
-		const session = await browsers().session(bot);
+		const profile = late.sessions().profileOf(conversationId);
+		if (!profile) throw new Error("this conversation has no profile");
+		const session = await browsers().session(profile);
 		await guard(session);
 		return session.lock.run(async () => {
 			if (ctx.abortSignal?.aborted) throw new Error("cancelled");

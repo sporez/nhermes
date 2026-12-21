@@ -39,7 +39,7 @@ export async function runDoctor(c: Core, probe: SpacesProbe = defaultProbe(c.con
 	}
 
 	const available = new Set((await c.models.getAvailable()).map((m) => `${m.provider}/${m.id}`));
-	for (const b of c.bots.list().filter((x) => !x.isPeer)) {
+	for (const b of c.profiles.list().filter((x) => !x.isPeer)) {
 		const ref = `${b.model.provider}/${b.model.modelId}`;
 		if (!c.models.getModel(b.model.provider, b.model.modelId)) add("fail", `${b.name}: model ${ref} is unknown`);
 		else if (!available.has(ref)) add("fail", `${b.name}: model ${ref} has no key or login`);
@@ -70,7 +70,7 @@ export async function runDoctor(c: Core, probe: SpacesProbe = defaultProbe(c.con
 		else add("warn", `MCP server ${s.name} is ${s.state === "connecting" ? "still connecting" : "offline"}${s.lastError ? ` (${s.lastError})` : ""}; ${tools}`);
 	}
 
-	const hosts = c.bots.list().filter((b) => !b.isPeer && b.config.host?.ssh);
+	const hosts = c.profiles.list().filter((b) => !b.isPeer && b.config.host?.ssh);
 	await Promise.all(
 		hosts.map(async (b) => {
 			const ssh = b.config.host!.ssh;
@@ -93,18 +93,18 @@ export async function runDoctor(c: Core, probe: SpacesProbe = defaultProbe(c.con
 	}
 
 	if (await c.attachments.pdfPages()) add("ok", "PDF pages: pdftoppm found");
-	else add("warn", "PDF pages: pdftoppm not found, install poppler-utils (until then a PDF sent from a client reaches the bot only as a file to open)");
+	else add("warn", "PDF pages: pdftoppm not found, install poppler-utils (until then a PDF sent from a client reaches the profile only as a file to open)");
 
 	const failedJobs = c.scheduler.list().filter((j) => j.enabled === 1 && c.scheduler.lastRun(j.id)?.status === "error");
-	for (const j of failedJobs) add("warn", `scheduled task "${j.name}" (${j.bot}) failed last time: ${c.scheduler.lastRun(j.id)?.error || "no reason recorded"}`);
+	for (const j of failedJobs) add("warn", `scheduled task "${j.name}" (${j.profile}) failed last time: ${c.scheduler.lastRun(j.id)?.error || "no reason recorded"}`);
 	if (failedJobs.length === 0) add("ok", `scheduled tasks: ${c.scheduler.list().length}, none failing`);
 
 	if (!c.config.review.enabled) add("ok", "Jev review is off");
 	else if (c.reviewer.active()) add("ok", "Jev review is active");
 	else add("warn", `Jev review is on but ${c.config.review.keyEnv} is not set, so every approval asks you`);
 
-	// Only with cua installed or a bot that has the spaces tools.
-	for (const x of await spacesFindings(probe, c.bots.list().some((b) => !b.isPeer && b.toolGroups.includes("spaces")))) add(x.level, x.text);
+	// Only with cua installed or a profile that has the spaces tools.
+	for (const x of await spacesFindings(probe, c.profiles.list().some((b) => !b.isPeer && b.toolGroups.includes("spaces")))) add(x.level, x.text);
 
 	const sw = c.updates.status();
 	if (!sw.updatable) add("warn", `software updates unavailable: ${sw.reason}`);

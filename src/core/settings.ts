@@ -6,16 +6,16 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, 
 import { dirname } from "node:path";
 import type { Models } from "@earendil-works/pi-ai";
 import { type Document, isMap, isSeq, parseDocument, type YAMLMap } from "yaml";
-import { APPROVAL_MODES, type ApprovalMode, type BotConfig, parseApprovalMode, chatTitlesPatch, type Config, ConfigError, loadConfig, MCP_SERVER_NAME, type McpServerConfig, type ThinkingLevel } from "../config.ts";
+import { APPROVAL_MODES, type ApprovalMode, type ProfileConfig, parseApprovalMode, chatTitlesPatch, type Config, ConfigError, loadConfig, MCP_SERVER_NAME, type McpServerConfig, type ThinkingLevel } from "../config.ts";
 import { logger, redact } from "../log.ts";
-import { type Bots, type BotOverrides, DEFAULT_TOOL_GROUPS } from "./bots.ts";
+import { type Profiles, type ProfileOverrides, DEFAULT_TOOL_GROUPS } from "./profiles.ts";
 
 const log = logger("settings");
 
 export type ReloadResult = { added: string[]; removed: string[]; changed: string[]; restartNeeded: string[] };
 
-/** A change to one bot's config entry: a value sets the key, `null` removes it, `undefined` leaves it. */
-export type BotPatch = { [K in Exclude<keyof BotConfig, "name">]?: BotConfig[K] | null };
+/** A change to one profile's config entry: a value sets the key, `null` removes it, `undefined` leaves it. */
+export type ProfilePatch = { [K in Exclude<keyof ProfileConfig, "name">]?: ProfileConfig[K] | null };
 
 export type GatewayPatch = {
 	server?: { host?: string; port?: number; name?: string };
@@ -39,14 +39,14 @@ export type McpServerPatch = {
 } & { tools?: { [K in keyof McpServerConfig["tools"]]?: string[] | null } | null };
 
 /** Runtime overrides that shadow a config key; editing the key clears them so the edit shows. */
-const SHADOWED: Partial<Record<keyof BotConfig, keyof BotOverrides>> = {
+const SHADOWED: Partial<Record<keyof ProfileConfig, keyof ProfileOverrides>> = {
 	model: "model",
 	thinking: "thinking",
 	description: "description",
 	instructions: "instructions",
 };
 
-/** Tool groups earlier versions had, and the bot key that configured them; this version has neither. */
+/** Tool groups earlier versions had, and the profile key that configured them; this version has neither. */
 const RETIRED = { groups: new Set(["openchamber", "openchamber_alerts"]), keys: ["openchamber"] };
 
 /** Settings that are read once at startup. */
@@ -67,11 +67,11 @@ const RESTART_ONLY: [string, (c: Config) => unknown][] = [
 
 export type SettingsDeps = {
 	config: Config;
-	bots: Bots;
-	/** Tool group names a bot may list. */
+	profiles: Profiles;
+	/** Tool group names a profile may list. */
 	toolGroups: () => string[];
-	/** Called for each bot whose entry changed or went away (drop cached connections). */
-	botChanged: (name: string) => void;
+	/** Called for each profile whose entry changed or went away (drop cached connections). */
+	profileChanged: (name: string) => void;
 	/** Called after every applied change. */
 	applied?: () => void;
 	/** A new title model or opt-in choice invalidates pending title requests. */
@@ -120,19 +120,19 @@ export class Settings {
 		return this.apply(next);
 	}
 
-	editBot(name: string, patch: BotPatch): ReloadResult {
-		const current = this.d.config.bots.find((b) => b.name === name);
-		if (!current) throw new ConfigError(`unknown bot "${name}"`);
-		if (current.default && patch.default === false) throw new ConfigError("make another bot the default instead");
+	editProfile(name: string, patch: ProfilePatch): ReloadResult {
+		const current = this.d.config.profiles.find((b) => b.name === name);
+		if (!current) throw new ConfigError(`unknown profile "${name}"`);
+		if (current.default && patch.default === false) throw new ConfigError("make another profile the default instead");
 		const mode = patch.approvals?.mode;
 		if (mode !== undefined && !APPROVAL_MODES.includes(mode)) throw new ConfigError("approvals.mode must be ask, smart or yolo");
 		const { instructions, ...rest } = patch;
 		// Instructions kept in a SOUL file stay there.
-		const soul = this.d.bots.soulPath(current);
+		const soul = this.d.profiles.soulPath(current);
 		const toSoulFile = typeof instructions === "string" && !current.instructions && existsSync(soul);
 		const result = this.write((doc) => {
-			const item = botItem(doc, name);
-			const fields: BotPatch = toSoulFile ? rest : patch;
+			const item = profileItem(doc, name);
+			const fields: ProfilePatch = toSoulFile ? rest : patch;
 			for (const [k, v] of Object.entries(fields)) {
 				if (v === undefined) continue;
 				if (v === null) item.delete(k);
@@ -142,29 +142,31 @@ export class Settings {
 		}, () => {
 			if (toSoulFile) writeFileSync(soul, `${(instructions as string).trim()}\n`);
 		});
-		const cleared: BotOverrides = {};
-		for (const k of Object.keys(patch) as (keyof BotPatch)[]) {
+		const cleared: ProfileOverrides = {};
+		for (const k of Object.keys(patch) as (keyof ProfilePatch)[]) {
 			const o = SHADOWED[k];
 			if (o && patch[k] !== undefined) (cleared as Record<string, undefined>)[o] = undefined;
 		}
 		if (patch.audience !== undefined) cleared.private = undefined;
-		if (Object.keys(cleared).length > 0) this.d.bots.setOverrides(name, cleared);
+		if (Object.keys(cleared).length > 0) this.d.profiles.setOverrides(name, cleared);
 		return result;
 	}
 
 	/**
-	 * Takes the tool groups and bot keys of retired features out of config.yaml, so a file written for an
+	 * Takes the tool groups and profile keys of retired features out of config.yaml, so a file written for an
 	 * earlier version still accepts edits: OpenChamber's, and the approval rule lists, mode names and `trusted`
-	 * of the permission model before docs/SECURITY.md. Leaves the file alone when there are none. Returns the bots
+	 * of the permission model before docs/SECURITY.md. Leaves the file alone when there are none. Returns the profiles
 	 * changed ("defaults" for the gateway's default mode).
 	 */
 	dropRetired(): string[] {
 		const path = this.d.config.configPath;
 		if (!existsSync(path)) return [];
-		const strip = (doc: Document): string[] =>
-			seqItems(doc)
+		const strip = (doc: Document): string[] => {
+			const renamed = retireProfilesKey(doc);
+			return seqItems(doc)
 				.filter((item) => {
-					let changed = dropToolGroups(item, RETIRED.groups);
+					let changed = retireAudience(item) || renamed;
+					changed = dropToolGroups(item, RETIRED.groups) || changed;
 					for (const k of RETIRED.keys) changed = item.delete(k) || changed;
 					changed = retireTrusted(item) || changed;
 					changed = retirePrivate(item) || changed;
@@ -172,6 +174,7 @@ export class Settings {
 				})
 				.map((item) => String(item.get("name")))
 				.concat(retireDefaultMode(doc) ? ["defaults"] : []);
+		};
 		const doc = parseDocument(readFileSync(path, "utf8"));
 		if (doc.errors.length > 0 || strip(doc).length === 0) return [];
 		let changed: string[] = [];
@@ -183,52 +186,52 @@ export class Settings {
 
 	/**
 	 * Moves settings older versions kept as overrides in app.sqlite (model, thinking, description,
-	 * instructions changed from a client) into config.yaml, so each bot's settings live in one place. Returns the bots moved.
+	 * instructions changed from a client) into config.yaml, so each profile's settings live in one place. Returns the profiles moved.
 	 */
 	foldOverrides(): string[] {
 		const moved: string[] = [];
-		for (const b of this.d.config.bots) {
-			const o = this.d.bots.overrides(b.name);
-			const patch: BotPatch = {};
-			for (const [k, ok] of Object.entries(SHADOWED) as [keyof BotPatch, keyof BotOverrides][]) {
+		for (const b of this.d.config.profiles) {
+			const o = this.d.profiles.overrides(b.name);
+			const patch: ProfilePatch = {};
+			for (const [k, ok] of Object.entries(SHADOWED) as [keyof ProfilePatch, keyof ProfileOverrides][]) {
 				if (o[ok] !== undefined) (patch as Record<string, unknown>)[k] = o[ok];
 			}
 			// An older version's private override is the "me" audience.
 			if (o.private !== undefined) patch.audience = o.private ? "me" : "network";
 			if (Object.keys(patch).length === 0) continue;
 			try {
-				this.editBot(b.name, patch);
+				this.editProfile(b.name, patch);
 				moved.push(b.name);
 			} catch (error) {
-				log.warn("could not move a bot's overrides into config.yaml", { bot: b.name, error: String(error) });
+				log.warn("could not move a profile's overrides into config.yaml", { profile: b.name, error: String(error) });
 			}
 		}
 		return moved;
 	}
 
-	addBot(bot: BotConfig): ReloadResult {
-		if (this.d.config.bots.some((b) => b.name === bot.name)) throw new ConfigError(`a bot named "${bot.name}" already exists`);
-		const entry = Object.fromEntries(Object.entries(bot).filter(([, v]) => v !== undefined && v !== false));
+	addProfile(profile: ProfileConfig): ReloadResult {
+		if (this.d.config.profiles.some((b) => b.name === profile.name)) throw new ConfigError(`a profile named "${profile.name}" already exists`);
+		const entry = Object.fromEntries(Object.entries(profile).filter(([, v]) => v !== undefined && v !== false));
 		const result = this.write((doc) => {
-			if (!isSeq(doc.get("bots"))) doc.set("bots", doc.createNode([]));
-			if (bot.default) for (const other of seqItems(doc)) other.delete("default");
-			(doc.get("bots") as { add(v: unknown): void }).add(doc.createNode(entry));
+			if (!isSeq(doc.get("profiles"))) doc.set("profiles", doc.createNode([]));
+			if (profile.default) for (const other of seqItems(doc)) other.delete("default");
+			(doc.get("profiles") as { add(v: unknown): void }).add(doc.createNode(entry));
 		});
-		this.d.bots.clearOverrides(bot.name);
+		this.d.profiles.clearOverrides(profile.name);
 		return result;
 	}
 
-	/** Removes a bot from config. Its sessions, memory and workspace stay on disk. */
-	removeBot(name: string): ReloadResult {
-		const current = this.d.config.bots.find((b) => b.name === name);
-		if (!current) throw new ConfigError(`unknown bot "${name}"`);
-		if (current.default) throw new ConfigError("the default bot cannot be removed; make another bot the default first");
+	/** Removes a profile from config. Its sessions, memory and workspace stay on disk. */
+	removeProfile(name: string): ReloadResult {
+		const current = this.d.config.profiles.find((b) => b.name === name);
+		if (!current) throw new ConfigError(`unknown profile "${name}"`);
+		if (current.default) throw new ConfigError("the default profile cannot be removed; make another profile the default first");
 		const result = this.write((doc) => {
-			const seq = doc.get("bots");
-			if (!isSeq(seq)) throw new ConfigError("config has no bots list");
-			seq.items.splice(seq.items.indexOf(botItem(doc, name)), 1);
+			const seq = doc.get("profiles");
+			if (!isSeq(seq)) throw new ConfigError("config has no profiles list");
+			seq.items.splice(seq.items.indexOf(profileItem(doc, name)), 1);
 		});
-		this.d.bots.clearOverrides(name);
+		this.d.profiles.clearOverrides(name);
 		return result;
 	}
 
@@ -259,7 +262,7 @@ export class Settings {
 		});
 	}
 
-	/** Removes an MCP server, and its tool group from every bot that had it (so config.yaml still loads). */
+	/** Removes an MCP server, and its tool group from every profile that had it (so config.yaml still loads). */
 	removeMcpServer(name: string): ReloadResult {
 		if (!this.d.config.mcp.servers.some((s) => s.name === name)) throw new ConfigError(`unknown MCP server "${name}"`);
 		const group = `mcp:${name}`;
@@ -330,25 +333,25 @@ export class Settings {
 	private check(next: Config): void {
 		// MCP groups follow the configuration being checked: a server added in the same edit is known, a removed one is not.
 		// A group of a server another machine shares (`mcp:<server>-<home>`) is known while that machine's list has it;
-		// one the bot already had stays valid while the list is not known (the home may not have been fetched yet).
+		// one the profile already had stays valid while the list is not known (the home may not have been fetched yet).
 		const current = new Set(this.d.config.mcp.servers.map((s) => `mcp:${s.name}`));
 		const known = new Set([...this.d.toolGroups().filter((g) => !g.startsWith("mcp:") || !current.has(g)), ...next.mcp.servers.map((s) => `mcp:${s.name}`)]);
-		for (const b of next.bots) {
-			const had = new Set(this.d.config.bots.find((x) => x.name === b.name)?.tools ?? []);
+		for (const b of next.profiles) {
+			const had = new Set(this.d.config.profiles.find((x) => x.name === b.name)?.tools ?? []);
 			const unknown = (b.tools ?? []).filter((t) => !known.has(t) && !(t.startsWith("mcp:") && had.has(t)));
-			if (unknown.length > 0) throw new ConfigError(`bot "${b.name}": unknown tool group ${unknown.join(", ")} (known: ${[...known].join(", ")})`);
+			if (unknown.length > 0) throw new ConfigError(`profile "${b.name}": unknown tool group ${unknown.join(", ")} (known: ${[...known].join(", ")})`);
 		}
 	}
 
 	private apply(next: Config): ReloadResult {
 		const config = this.d.config;
-		const before = new Map(config.bots.map((b) => [b.name, JSON.stringify(b)]));
-		const after = new Map(next.bots.map((b) => [b.name, JSON.stringify(b)]));
+		const before = new Map(config.profiles.map((b) => [b.name, JSON.stringify(b)]));
+		const after = new Map(next.profiles.map((b) => [b.name, JSON.stringify(b)]));
 		const added = [...after.keys()].filter((n) => !before.has(n));
 		const removed = [...before.keys()].filter((n) => !after.has(n));
 		const changed = [...after.keys()].filter((n) => before.has(n) && before.get(n) !== after.get(n));
 		const restartNeeded = RESTART_ONLY.filter(([, get]) => JSON.stringify(get(config)) !== JSON.stringify(get(next))).map(([k]) => k);
-		config.bots = next.bots;
+		config.profiles = next.profiles;
 		config.addedRules = next.addedRules;
 		config.review = next.review;
 		config.modelLists = next.modelLists;
@@ -359,7 +362,7 @@ export class Settings {
 		config.mcp = next.mcp;
 		if (titlesChanged) this.d.chatTitlesChanged?.();
 		if (mcpChanged) this.d.mcpChanged?.();
-		for (const n of [...changed, ...removed]) this.d.botChanged(n);
+		for (const n of [...changed, ...removed]) this.d.profileChanged(n);
 		this.d.applied?.();
 		log.info("configuration applied", { added, removed, changed, restartNeeded });
 		return { added, removed, changed, restartNeeded };
@@ -367,13 +370,13 @@ export class Settings {
 }
 
 function seqItems(doc: Document): YAMLMap[] {
-	const seq = doc.get("bots");
+	const seq = doc.get("profiles");
 	return isSeq(seq) ? seq.items.filter((i): i is YAMLMap => isMap(i)) : [];
 }
 
 /**
- * `trusted: true` gave a bot the gateway-wide tools; the "gateway" tool group (Manage nHermes) does that now, so
- * the bot gets the group (on top of the default groups when it listed none). True when changed.
+ * `trusted: true` gave a profile the gateway-wide tools; the "gateway" tool group (Manage nHermes) does that now, so
+ * the profile gets the group (on top of the default groups when it listed none). True when changed.
  */
 function retireTrusted(item: YAMLMap): boolean {
 	if (!item.has("trusted")) return false;
@@ -387,6 +390,22 @@ function retireTrusted(item: YAMLMap): boolean {
 	return true;
 }
 
+/** Profiles were called bots, and listed under `bots:`, before docs/PERSISTENT-BOTS.md. True when renamed. */
+function retireProfilesKey(doc: Document): boolean {
+	if (!isMap(doc.contents) || doc.has("profiles")) return false;
+	const pair = doc.contents.items.find((p) => String((p.key as { value?: unknown } | null)?.value ?? p.key) === "bots");
+	if (!pair) return false;
+	pair.key = doc.createNode("profiles");
+	return true;
+}
+
+/** The audience "bots" is "profiles" now. True when changed. */
+function retireAudience(item: YAMLMap): boolean {
+	if (item.get("audience") !== "bots") return false;
+	item.set("audience", "profiles");
+	return true;
+}
+
 /** `private: true` is the "me" audience now. True when changed. */
 function retirePrivate(item: YAMLMap): boolean {
 	if (!item.has("private")) return false;
@@ -395,7 +414,7 @@ function retirePrivate(item: YAMLMap): boolean {
 	return true;
 }
 
-/** A bot's `approvals` as this version reads it: the mode under its current name, no rule lists. True when changed. */
+/** A profile's `approvals` as this version reads it: the mode under its current name, no rule lists. True when changed. */
 function retireApprovals(item: YAMLMap): boolean {
 	const ap = item.get("approvals");
 	if (!isMap(ap)) return false;
@@ -418,7 +437,7 @@ function retireDefaultMode(doc: Document): boolean {
 	return true;
 }
 
-/** Takes the named groups out of a bot entry's `tools`; true when it had any. */
+/** Takes the named groups out of a profile entry's `tools`; true when it had any. */
 function dropToolGroups(item: YAMLMap, groups: ReadonlySet<string>): boolean {
 	const tools = item.get("tools");
 	if (!isSeq(tools)) return false;
@@ -428,8 +447,8 @@ function dropToolGroups(item: YAMLMap, groups: ReadonlySet<string>): boolean {
 	return true;
 }
 
-function botItem(doc: Document, name: string): YAMLMap {
+function profileItem(doc: Document, name: string): YAMLMap {
 	const item = seqItems(doc).find((i) => i.get("name") === name);
-	if (!item) throw new ConfigError(`bot "${name}" is not in config.yaml`);
+	if (!item) throw new ConfigError(`profile "${name}" is not in config.yaml`);
 	return item;
 }

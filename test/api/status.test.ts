@@ -1,4 +1,4 @@
-// The owner's view of what is going on, on the client API: every bot's open spaces in one list, watched,
+// The owner's view of what is going on, on the client API: every profile's open spaces in one list, watched,
 // controlled and closed, and the permission reviews, newest first with the last day's totals. A network
 // member may not call any of it.
 import assert from "node:assert/strict";
@@ -26,10 +26,10 @@ function memoryCua() {
 	return { boxes, views, run };
 }
 
-test("every bot's open spaces in one list, watched, controlled and closed", async () => {
+test("every profile's open spaces in one list, watched, controlled and closed", async () => {
 	const cua = memoryCua();
 	let now = 1_800_000_000_000;
-	const n = await gateways(["alpha"], { bots: [{ name: "main", default: true }, { name: "ops" }], core: { spaces: { run: cua.run, now: () => now } } });
+	const n = await gateways(["alpha"], { profiles: [{ name: "main", default: true }, { name: "ops" }], core: { spaces: { run: cua.run, now: () => now } } });
 	const g = n.list[0]!;
 	const app = await ApiSocketClient.connect(g.port);
 	try {
@@ -43,8 +43,8 @@ test("every bot's open spaces in one list, watched, controlled and closed", asyn
 		g.core.spaces.touch(one.id);
 		assert.deepEqual(await app.call("spaces.list"), {
 			spaces: [
-				{ id: one.id, openedAt: 1_800_000_000_000, watching: 0, controlling: 0, botId: "main", lastUsedAt: 1_800_000_120_000 },
-				{ id: two.id, openedAt: 1_800_000_060_000, watching: 0, controlling: 0, botId: "ops", lastUsedAt: 1_800_000_060_000 },
+				{ id: one.id, openedAt: 1_800_000_000_000, watching: 0, controlling: 0, profileId: "main", lastUsedAt: 1_800_000_120_000 },
+				{ id: two.id, openedAt: 1_800_000_060_000, watching: 0, controlling: 0, profileId: "ops", lastUsedAt: 1_800_000_060_000 },
 			],
 			idleMinutes: 30,
 		});
@@ -55,7 +55,7 @@ test("every bot's open spaces in one list, watched, controlled and closed", asyn
 		await app.call("spaces.view", { id: one.id, control: true });
 		assert.deepEqual(cua.views.map((v) => v.includes("--view-only")), [true, false]);
 
-		// A followed chat of that bot hears of a close made from the list.
+		// A followed chat of that profile hears of a close made from the list.
 		const chat = await g.core.sessions.create("ops");
 		await app.call("sessions.subscribe", { id: chat.id });
 		assert.deepEqual(await g.api(`DELETE /spaces/${two.id}`), {});
@@ -82,7 +82,7 @@ test("permission reviews: newest first, filtered and limited, with the last day'
 	try {
 		assert.deepEqual(await g.api("GET /reviews"), { items: [], lastDay: { autoAllowed: 0, asked: 0, unavailable: 0 }, active: false });
 		const record = (command: string, outcome: Parameters<typeof g.core.reviewLog.record>[0]["outcome"]) =>
-			g.core.reviewLog.record({ sessionId: "20261101_000000_child1", attentionId: "20261101_000000_root01", bot: "alphamain", tool: "bash", command, reasons: "recursive delete", outcome });
+			g.core.reviewLog.record({ sessionId: "20261101_000000_child1", attentionId: "20261101_000000_root01", profile: "alphamain", tool: "bash", command, reasons: "recursive delete", outcome });
 		const old = record("rm -r /tmp/old", { kind: "allow", reason: "fine", elapsedMs: 100, probabilities: { allow: 0.95, deny: 0.05 }, confidence: 0.9 });
 		g.core.db.run("UPDATE reviews SET at = at - 90000 WHERE id = ?", old);
 		const asked = record("rm -r /tmp/a", { kind: "ask", reason: "not what was asked", elapsedMs: 200, probabilities: { allow: 0.2, deny: 0.8 }, confidence: 0.7 });
@@ -102,7 +102,7 @@ test("permission reviews: newest first, filtered and limited, with the last day'
 		assert.deepEqual(rest, {
 			sessionId: "20261101_000000_root01",
 			callSessionId: "20261101_000000_child1",
-			botId: "alphamain",
+			profileId: "alphamain",
 			tool: "bash",
 			command: "rm -r /tmp/a",
 			reasons: "recursive delete",

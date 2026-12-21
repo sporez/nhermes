@@ -1,5 +1,5 @@
 // The cua command line, the only way nHermes talks to Cua: one function that runs it, and a parser for
-// what `cua sb ls` prints. Nothing here knows about bots or limits (spaces.ts).
+// what `cua sb ls` prints. Nothing here knows about profiles or limits (spaces.ts).
 import { execFile } from "node:child_process";
 import { redact } from "../log.ts";
 
@@ -28,7 +28,7 @@ export function execCua(cua: string): CuaRun {
 		});
 }
 
-/** The first useful line of a failed command's output, without secrets, short enough to show a bot. */
+/** The first useful line of a failed command's output, without secrets, short enough to show a profile. */
 export function cuaProblem(result: CuaResult): string {
 	const text = (result.stderr.trim() || result.stdout.trim()).split("\n").find((l) => l.trim()) ?? `exit code ${result.code}`;
 	return redact(text.trim()).slice(0, 300);

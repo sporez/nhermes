@@ -1,5 +1,5 @@
 // A provider whose OAuth sign-in can no longer be refreshed: the failure is recorded (and shown in the
-// Logins list), the owner is told once per episode, bots on that provider are marked in the panel state,
+// Logins list), the owner is told once per episode, profiles on that provider are marked in the panel state,
 // and a new sign-in or a working call clears it. Ordinary model errors and a failed sign-in attempt are not
 // sign-in failures.
 import assert from "node:assert/strict";
@@ -128,14 +128,14 @@ test("a failed sign-in attempt leaves a working sign-in unmarked and a recorded 
 	assert.equal(logins.signInNeeded("faux")?.reason, "needs signing in again");
 });
 
-test("a model call that fails to refresh notifies once, names the machine, and marks the bots in the panel state", async () => {
+test("a model call that fails to refresh notifies once, names the machine, and marks the profiles in the panel state", async () => {
 	const { dir, cleanup } = await tempDir();
 	const signedIn = { value: true };
 	const { models, faux } = oauthFaux(signedIn);
 	const notifier = new Recorder();
 	const core = await testCore(dir, { models, notifier, config: testConfig(dir) });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0, extraRouters: [adminRoutes(core)] });
-	const state = async () => ((await (await fetch(`http://127.0.0.1:${server.port}/panel/api/state`)).json()) as { bots: { name: string; signIn?: { provider: string; name: string; reason: string; kind: string } }[] }).bots;
+	const state = async () => ((await (await fetch(`http://127.0.0.1:${server.port}/panel/api/state`)).json()) as { profiles: { name: string; signIn?: { provider: string; name: string; reason: string; kind: string } }[] }).profiles;
 	try {
 		assert.deepEqual((await state()).map((b) => b.signIn), [undefined, undefined], "a working sign-in marks nothing");
 

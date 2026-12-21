@@ -19,7 +19,7 @@ type Gw = { core: Core; server: GatewayServer; url: string };
 
 async function gateway(dir: string, name: string, opts: { now?: () => number; port?: number; federationPort?: number | null } = {}): Promise<Gw> {
 	const d = join(dir, name);
-	const core = await testCore(d, { models: fauxModels().models, config: testConfig(d, [{ name: `${name}bot`, default: true }], { node: { name } }), members: opts.now ? { now: opts.now } : undefined });
+	const core = await testCore(d, { models: fauxModels().models, config: testConfig(d, [{ name: `${name}profile`, default: true }], { node: { name } }), members: opts.now ? { now: opts.now } : undefined });
 	const server = await startServer(core, { host: "127.0.0.1", port: opts.port ?? 0, federationPort: opts.federationPort, extraRouters: [federationAdminRoutes(core)] }).catch(async (error: unknown) => {
 		await core.close();
 		throw error;

@@ -389,6 +389,22 @@ const MIGRATIONS: readonly string[] = [
 		PRIMARY KEY (node_id, server)
 	);
 	`,
+	// 25: what was called a bot is a profile (docs/PERSISTENT-BOTS.md). Rows are kept; only names change.
+	`
+	ALTER TABLE sessions RENAME COLUMN bot TO profile;
+	DROP INDEX sessions_bot_recent;
+	CREATE INDEX sessions_profile_recent ON sessions(profile, deleted, last_active DESC);
+	ALTER TABLE bot_overrides RENAME TO profile_overrides;
+	ALTER TABLE profile_overrides RENAME COLUMN bot TO profile;
+	ALTER TABLE audit RENAME COLUMN bot TO profile;
+	ALTER TABLE skill_usage RENAME COLUMN bot TO profile;
+	ALTER TABLE jobs RENAME COLUMN bot TO profile;
+	ALTER TABLE remote_bots RENAME TO remote_profiles;
+	ALTER TABLE remote_profiles RENAME COLUMN bot TO profile;
+	ALTER TABLE reviews RENAME COLUMN bot TO profile;
+	ALTER TABLE attachments RENAME COLUMN bot TO profile;
+	ALTER TABLE projects RENAME COLUMN default_bot_id TO default_profile_id;
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

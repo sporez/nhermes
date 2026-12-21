@@ -1,4 +1,4 @@
-// The wake-ups bots set in their chats (tools/wake.ts): which are pending, for clients, and cancelling one.
+// The wake-ups profiles set in their chats (tools/wake.ts): which are pending, for clients, and cancelling one.
 // Each wake-up is a durable background task owned by its chat's conversation, and the task is the only record
 // of it: it registers here when it goes to sleep and leaves when it fires or is aborted. A sleeping task runs nothing
 // until its time, so after a restart the gateway lists them again from Durable (tools/wake.ts restoreWakeUps). Stop

@@ -13,7 +13,7 @@ async function setup(renderPdf?: (path: string, max: number) => Promise<Buffer[]
 	const { models } = fauxModels();
 	const core = await testCore(dir, { models, renderPdf });
 	const s = await core.sessions.create("main");
-	const uploads = join(core.bots.require("main").workspace, "uploads");
+	const uploads = join(core.profiles.require("main").workspace, "uploads");
 	/** What `submitWith` would hand the engine. */
 	const content = (text: string, ...ids: string[]) => core.attachments.submitWith(s.id, text, ids, async (c) => c);
 	const pathOf = (id: string) => core.attachments.content(id)!.path;
@@ -105,7 +105,7 @@ test("an uploaded text file named in a prompt is put in it; a binary or oversize
 test("only uploads this session was given are expanded, however the text names other files", async () => {
 	const t = await setup();
 	try {
-		writeFileSync(join(t.core.bots.require("main").workspace, "notes.txt"), "private");
+		writeFileSync(join(t.core.profiles.require("main").workspace, "notes.txt"), "private");
 		const other = await t.core.sessions.create("main");
 		const theirs = await t.core.attachments.upload(other.id, Buffer.from("their file"), "theirs.txt");
 		await t.core.attachments.submitWith(other.id, "", [theirs.id], async (c) => c);

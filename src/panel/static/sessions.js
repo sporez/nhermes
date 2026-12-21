@@ -22,20 +22,20 @@ function spendLine(u) {
 
 async function sessionsScreen() {
 	const q = new URLSearchParams({ archived: ui.archived });
-	if (ui.sessionBot) q.set("bot", ui.sessionBot);
+	if (ui.sessionProfile) q.set("profile", ui.sessionProfile);
 	const { sessions } = await api("GET", `/sessions?${q}`);
 	const redo = () => run(sessionsScreen);
-	const bots = ["", ...state.bots.map((b) => b.name), ...state.remoteBots.map((b) => b.name)];
-	const botSel = select(bots, ui.sessionBot, { "": "All bots" });
+	const profiles = ["", ...state.profiles.map((b) => b.name), ...state.remoteProfiles.map((b) => b.name)];
+	const profileSel = select(profiles, ui.sessionProfile, { "": "All profiles" });
 	const archSel = select(["exclude", "only", "include"], ui.archived, { exclude: "Active", only: "Archived", include: "All" });
-	botSel.addEventListener("change", () => { ui.sessionBot = botSel.value; redo(); });
+	profileSel.addEventListener("change", () => { ui.sessionProfile = profileSel.value; redo(); });
 	archSel.addEventListener("change", () => { ui.archived = archSel.value; redo(); });
 	const patch = (s, body) => () => run(async () => { await api("PATCH", `/sessions/${s.id}`, body); await sessionsScreen(); });
 
 	const rows = sessions.map((s) => h("div", { class: "card" },
 		h("div", { class: "row between" },
 			h("div", { class: "grow" },
-				h("div", { class: "row" }, h("strong", { class: "trunc" }, s.title || "Untitled"), badge(s.bot), s.kind !== "chat" && badge(s.kind), s.running && badge("running", "ok"), s.archived && badge("archived"), s.remote && badge("remote")),
+				h("div", { class: "row" }, h("strong", { class: "trunc" }, s.title || "Untitled"), badge(s.profile), s.kind !== "chat" && badge(s.kind), s.running && badge("running", "ok"), s.archived && badge("archived"), s.remote && badge("remote")),
 				h("div", { class: "muted small" }, `${ago(s.lastActive)} - ${s.messages} messages`),
 				s.usage && spendLine(s.usage),
 				s.preview && h("div", { class: "muted small trunc" }, s.preview),
@@ -55,7 +55,7 @@ async function sessionsScreen() {
 				}) } }, "Delete")))));
 
 	show(h("h1", {}, "Sessions"), h("p", { class: "muted" }, "Read and continue chats in the nHermes app."),
-		h("div", { class: "row" }, botSel, archSel),
+		h("div", { class: "row" }, profileSel, archSel),
 		h("div", { class: "field" }),
 		rows.length ? rows : h("div", { class: "notice" }, "No sessions match."));
 }

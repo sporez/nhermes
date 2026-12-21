@@ -1,7 +1,7 @@
 // The MCP tab: this machine's MCP servers (docs/MCP.md), their state and tools, and their settings, then the
 // servers of members that allow edits from other machines (managed on their own machine through
-// /panel/api/remote/<node>/mcp). A bot gets a server through its tool group mcp:<name> in the bot editor
-// (Bots). A server that signs in with OAuth (docs/MCP-OAUTH.md) shows its sign-in state and Sign In / Sign Out; the
+// /panel/api/remote/<node>/mcp). A profile gets a server through its tool group mcp:<name> in the profile editor
+// (Profiles). A server that signs in with OAuth (docs/MCP-OAUTH.md) shows its sign-in state and Sign In / Sign Out; the
 // session itself is the shared view in signin.js. Key values are never shown or typed here: headers reference keys from the Keys tab as
 // {{secret:NAME}}. Only this machine's servers refresh while the tab is open. Registers itself in core.js.
 import { ago, api, ask, badge, field, fill, h, pollWhile, registerTab, restartNote, run, select, toast, ui, when } from "./core.js";
@@ -58,7 +58,7 @@ function toolsLine(s) {
 function form(s, done, base = "") {
 	const name = h("input", { type: "text", value: s?.name ?? "", placeholder: "calendar", autocapitalize: "off", autocomplete: "off", disabled: Boolean(s) });
 	const url = h("input", { type: "text", value: s?.url ?? "", placeholder: "https://mac.example.com:8443/mcp", autocapitalize: "off", autocomplete: "off" });
-	const description = h("input", { type: "text", value: s?.description ?? "", placeholder: "What it offers, for the bots and for you" });
+	const description = h("input", { type: "text", value: s?.description ?? "", placeholder: "What it offers, for the profiles and for you" });
 	const exposure = select(["direct", "deferred"], s?.exposure ?? "direct", { direct: "Declared to the model (default)", deferred: "Found with tool_search (many tools)" });
 	const readOnly = h("input", { type: "text", value: listText(s?.tools.readOnly), placeholder: "list_*, get_*, search_*", autocapitalize: "off" });
 	const include = h("input", { type: "text", value: listText(s?.tools.include ?? ["*"]), autocapitalize: "off" });
@@ -139,7 +139,7 @@ function form(s, done, base = "") {
 	const cancel = () => run(async () => { ui.mcpEditing = null; await done(); });
 
 	return h("div", {},
-		!s && field("Name", name, "Its tools are named mcp__<name>__<tool>; bots get them with the tool group mcp:<name>."),
+		!s && field("Name", name, "Its tools are named mcp__<name>__<tool>; profiles get them with the tool group mcp:<name>."),
 		field("URL", url, "The server's Streamable HTTP endpoint (MCP 2025-11-25 or earlier, or a server that speaks both)."),
 		field("Description", description),
 		h("div", { class: "field" }, h("div", { class: "small muted" }, "Headers"), rows,
@@ -149,12 +149,12 @@ function form(s, done, base = "") {
 		field("Read-only tools", readOnly, "Names or patterns (* = anything). These change nothing, so they never ask for approval. Every other tool asks first."),
 		h("div", { class: "field checks" }, h("label", {}, hint, "Also trust the server's own read-only hints (the spec treats them as untrusted)")),
 		h("div", { class: "grid2" }, field("Expose tools", include, "Patterns; * for all."), field("Leave out", exclude)),
-		field("How bots see the tools", exposure),
+		field("How profiles see the tools", exposure),
 		share.el,
 		h("div", { class: "grid2" }, field("Call timeout (s)", timeout, "Progress from the server extends it…"), field("Longest call (s)", maxTimeout, "…up to this.")),
 		h("div", { class: "grid2" },
 			field("Health check every (s)", health, "While connected and idle; 0 turns it off."),
-			field("Longest result (KB)", resultKB, "4 to 256. A longer result is cut to whole entries, and the bot is told it was cut.")),
+			field("Longest result (KB)", resultKB, "4 to 256. A longer result is cut to whole entries, and the profile is told it was cut.")),
 		err,
 		h("div", { class: "row" }, h("button", { class: "primary", on: { click: save } }, s ? "Save" : "Add server"), h("button", { on: { click: cancel } }, "Cancel")));
 }
@@ -173,7 +173,7 @@ async function toolsPanel(name, base) {
 	return h("div", {},
 		h("p", { class: "muted small" }, "Descriptions and parameters are the server's own words, shown as it sent them."),
 		d.toolList.length ? h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Tool"), h("th", {}, "Approval"), h("th", { class: "hide-s" }, "What it does"))), h("tbody", {}, tools)) : h("div", { class: "muted" }, "No tools known yet."),
-		d.instructions && h("details", {}, h("summary", { class: "muted small" }, "The server's instructions (not given to bots)"), h("pre", { class: "mono pre-wrap prompt" }, d.instructions)),
+		d.instructions && h("details", {}, h("summary", { class: "muted small" }, "The server's instructions (not given to profiles)"), h("pre", { class: "mono pre-wrap prompt" }, d.instructions)),
 		d.changes.length > 0 && [h("h2", {}, "Tool list changes"), h("ul", { class: "list" }, d.changes.map(change))]);
 }
 
@@ -190,7 +190,7 @@ function card(s, redo, base = "") {
 	});
 	const toggle = () => run(async () => { restartNote(await api("PATCH", path, { enabled: !s.enabled })); await redo(); });
 	const remove = () => run(async () => {
-		const who = s.bots.length ? `\nIt is taken off ${s.bots.join(", ")}.` : "";
+		const who = s.profiles.length ? `\nIt is taken off ${s.profiles.join(", ")}.` : "";
 		if (!await ask(`Remove the MCP server ${s.name}?${who}`, "Remove")) return;
 		restartNote(await api("DELETE", path));
 		await redo();
@@ -201,7 +201,7 @@ function card(s, redo, base = "") {
 		await mcpScreen();
 	});
 	const signOut = () => run(async () => {
-		if (!await ask(`Sign out of ${s.name}? Its tokens are deleted on ${base ? "that machine" : "this machine"}, and bots that use it stop getting its tools until it is signed in again.`, "Sign out")) return;
+		if (!await ask(`Sign out of ${s.name}? Its tokens are deleted on ${base ? "that machine" : "this machine"}, and profiles that use it stop getting its tools until it is signed in again.`, "Sign out")) return;
 		await api("DELETE", `${path}/sign-in`);
 		toast(`Signed out of ${s.name}`);
 		await redo();
@@ -219,7 +219,7 @@ function card(s, redo, base = "") {
 				authLine(s),
 				(s.status.lastError || s.auth?.lastError) && s.status.state !== "online" && h("div", { class: "muted small" }, s.status.lastError || s.auth.lastError),
 				h("div", {}, toolsLine(s)),
-				h("div", { class: "muted small" }, s.bots.length ? `Bots: ${s.bots.join(", ")}` : "No bot has it yet: add ", !s.bots.length && h("span", { class: "mono" }, s.group), !s.bots.length && ` to a bot's tools${base ? " on that machine" : ""} on the `, !s.bots.length && h("a", { href: "#bots" }, "Bots"), !s.bots.length && " tab."),
+				h("div", { class: "muted small" }, s.profiles.length ? `Profiles: ${s.profiles.join(", ")}` : "No profile has it yet: add ", !s.profiles.length && h("span", { class: "mono" }, s.group), !s.profiles.length && ` to a profile's tools${base ? " on that machine" : ""} on the `, !s.profiles.length && h("a", { href: "#profiles" }, "Profiles"), !s.profiles.length && " tab."),
 				s.warnings.map((w) => h("div", { class: "small warn-text" }, w))),
 			h("div", { class: "row" },
 				s.enabled && h("button", { on: { click: act("test", "Tested") } }, "Test"),
@@ -288,7 +288,7 @@ async function mcpScreen() {
 	const local = h("div");
 	const members = h("div");
 	show(h("h1", {}, "MCP servers"),
-		h("p", { class: "muted" }, "Tools from MCP servers this machine connects to. A server may be offline at times (a laptop asleep): its last known tools stay, calls to it fail at once and the bot is told nothing was sent. Calls that change something ask for approval unless the tool is marked read-only."),
+		h("p", { class: "muted" }, "Tools from MCP servers this machine connects to. A server may be offline at times (a laptop asleep): its last known tools stay, calls to it fail at once and the profile is told nothing was sent. Calls that change something ask for approval unless the tool is marked read-only."),
 		local, members);
 	await drawLocal(local);
 	await run(() => drawMembers(members));

@@ -242,7 +242,7 @@ function piCard() {
 				h("button", { disabled: going, on: { click: () => run(async () => render(await api("POST", "/pi/check"))) } }, "Check now"),
 				pi.canUpdate && h("button", { class: "primary", on: { click: () => update(pi) } }, `Update to Pi ${pi.latest}`),
 				pi.notify && !going && h("button", { on: { click: () => run(async () => render(await api("POST", "/pi/dismiss", { version: pi.latest }))) } }, "Not now")),
-			h("div", { class: "hint" }, "Pi runs the bots: models, tools and chats. An update is never installed by itself."),
+			h("div", { class: "hint" }, "Pi runs the profiles: models, tools and chats. An update is never installed by itself."),
 		);
 		if (restarting) void waitForRestart();
 		else if (going) timer = setTimeout(refresh, 2000);

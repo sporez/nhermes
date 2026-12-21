@@ -1,7 +1,7 @@
-// The `ask` tool: the bot asks the owner something it needs before going on, as a question card in the app
+// The `ask` tool: the profile asks the owner something it needs before going on, as a question card in the app
 // (docs/API.md "Questions"). The question waits on the approvals broker (src/core/approvals.ts), so it is in
 // Waiting for You, notifies, reaches the owner through other machines, and is withdrawn by a stop. The answer is
-// the call's result and the bot carries on in the same turn. Replay-safe: after a restart the question is asked
+// the call's result and the profile carries on in the same turn. Replay-safe: after a restart the question is asked
 // again. Its own timeout is the gateway's question timeout, and in a scheduled run at most until the task's
 // next occurrence (the scheduler skips an occurrence while a run is still going).
 import { Type } from "typebox";
@@ -51,8 +51,8 @@ export function askFeature(late: LateServices, deps: AskDeps): Feature {
 		execute: async (args, api, ctx) => {
 			const sessions = late.sessions();
 			const row = sessions.byConversation(api.conversationId as number);
-			const bot = sessions.botOf(api.conversationId as number);
-			if (!row || !bot) throw new Error("this conversation is not a known session");
+			const profile = sessions.profileOf(api.conversationId as number);
+			if (!row || !profile) throw new Error("this conversation is not a known session");
 			const { caption, questions } = checkQuestions(args.caption, args.questions);
 			const attention = deps.attentionSession(row.id);
 			const limit = late.config.defaults.questionTimeoutS * 1000;
@@ -63,10 +63,10 @@ export function askFeature(late: LateServices, deps: AskDeps): Feature {
 					sessionId: attention,
 					toolCallId: api.callId,
 					callSessionId: row.id,
-					bot: bot.name,
+					profile: profile.name,
 					caption,
 					questions,
-					description: attention === row.id ? caption : `${caption} (asked by ${bot.displayName} in a delegated task)`,
+					description: attention === row.id ? caption : `${caption} (asked by ${profile.displayName} in a delegated task)`,
 					timeoutMs,
 				},
 				ctx.abortSignal ?? new AbortController().signal,
@@ -76,6 +76,6 @@ export function askFeature(late: LateServices, deps: AskDeps): Feature {
 			return { output: [{ type: "text" as const, text: answeredText(questions, outcome) }], details: { card, structured: { answers: card.data.answers } } as never };
 		},
 	});
-	// Every bot has it, like `show`: asking the owner needs no permission.
+	// Every profile has it, like `show`: asking the owner needs no permission.
 	return { always: [ask] as ToolRegistration[] };
 }

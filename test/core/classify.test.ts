@@ -86,13 +86,13 @@ test("the Calendar, Reminders and Contacts outside MacBridge, and scripting othe
 });
 
 test("changes to nHermes always reach the owner; the gateway's files are blocked", () => {
-	assert.equal(classifyCall("gateway_bot_update", { bot: "x" }).kind, "owner");
+	assert.equal(classifyCall("gateway_profile_update", { profile: "x" }).kind, "owner");
 	const gatewayFiles = /secrets\.env|app\.sqlite/;
 	assert.equal(classifyCall("bash", { command: "cat ~/.config/nhermes/secrets.env" }, { gatewayFiles }).kind, "blocked");
 	assert.equal(classifyCall("read", { path: "/srv/nhermes/data/app.sqlite" }, { gatewayFiles }).kind, "blocked");
 });
 
-test("tools that only look, and the bot's own memory, never ask", () => {
+test("tools that only look, and the profile's own memory, never ask", () => {
 	assert.equal(classifyCall("read", { path: "README.md" }).kind, "read");
 	assert.equal(classifyCall("remember", { text: "x" }).kind, "read");
 	assert.equal(classifyCall("http_request", { url: "https://example.com" }).kind, "read");

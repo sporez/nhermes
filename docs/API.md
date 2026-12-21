@@ -10,8 +10,8 @@ This page is the contract. A section marked *(planned)* describes what a later s
 ## Conventions
 
 - **JSON** with camelCase field names. Times are Unix milliseconds (`createdAt: 1761139200000`).
-- **Ids** are opaque strings. Clients compare and store them, never parse them. A network member's bot has
-  an id like `nasbot-beta`, but its machine comes from the bot's `node` field, not from the id.
+- **Ids** are opaque strings. Clients compare and store them, never parse them. A network member's profile has
+  an id like `nasbot-beta`, but its machine comes from the profile's `node` field, not from the id.
 - **Lists** answer `{items, nextCursor}`; pass `cursor` to get the next page. `nextCursor` is `null` on the
   last page.
 - **Changes** use `PATCH` with only the fields that change and answer with the whole object.
@@ -20,7 +20,7 @@ This page is the contract. A section marked *(planned)* describes what a later s
   socket is closed with code 4401.
 - **Network members** reach the API only over the WebSocket on the encrypted port, identified by their pair
   secret, and only the operations marked for members. They see only the chats they started and this
-  machine's shareable bots.
+  machine's shareable profiles.
 - `GET /api/health` (no version, no token) answers `{ok: true}` for installers and service checks.
 
 ## Evolution
@@ -37,12 +37,16 @@ records it. For clients that lag a release:
 - A capability a client may lack is announced in `features` (see Hello); a client shows it only when its name
   is there.
 
-Changes that removed or renamed something: the simpler permission model (`docs/SECURITY.md`, 2026-12-16)
+Changes that removed or renamed something: what was called a bot is a profile (`docs/PERSISTENT-BOTS.md`,
+2026-12-21): `bots.*` operations became `profiles.*` (under `/profiles`), every `botId` field `profileId` (`botIds` `profileIds`,
+`defaultBotId` `defaultProfileId`), `bots.changed` `profiles.changed`, `bot_not_found` `profile_not_found`,
+`keys.setBots` `keys.setProfiles`, `mcp.setForBot` `mcp.setForProfile`, the feature `keys.bots` `keys.profiles`, and the audience `bots` `profiles`.
+The simpler permission model (`docs/SECURITY.md`, 2026-12-16)
 renamed the approval modes to `ask`, `smart` and `yolo` (the older `manual` and `off` are refused), replaced
 the `session` and `always` answers with `chat`, replaced an approval's `patternKey` with `keys` and
 `chatLabel`, and removed `bots.rules`, `bots.addRule` and `bots.removeRule`. A chat's and a task's own `mode`
 replaced a chat's `yolo` and `approvalMode` and a task's `approvals`. Three network switches (`acceptKeys`,
-`acceptBotEdits`, `acceptLogins`) became one, `managed`. A bot's `private` became `audience`, and its
+`acceptProfileEdits`, `acceptLogins`) became one, `managed`. A profile's `private` became `audience`, and its
 `trusted` is gone: the `gateway` tool group ("Manage nHermes") gives the gateway-wide tools.
 
 ## Errors
@@ -63,7 +67,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
 | `not_allowed` | 403 | The caller may not do this (for example a member switching approvals off) |
 | `not_found` | 404 | Nothing at that path, or the thing named does not exist |
 | `unknown_op` | 404 | No operation of that name (or none the caller may call) |
-| `bot_not_found` | 404 | No bot with that id |
+| `profile_not_found` | 404 | No profile with that id |
 | `session_not_found` | 404 | No chat with that id |
 | `approval_not_found` | 404 | No pending approval with that id |
 | `method_not_allowed` | 405 | The path exists, the HTTP method does not |
@@ -71,7 +75,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
 | `too_large` | 413 | A body or upload over its limit |
 | `unsupported_media` | 415 | An upload of a kind the gateway cannot use |
 | `internal` | 500 | A bug; the gateway's log has the details |
-| `member_offline` | 502 | The member machine that owns the bot or chat cannot be reached |
+| `member_offline` | 502 | The member machine that owns the profile or chat cannot be reached |
 | `not_available` | 503 | Not possible on this gateway right now (a missing tool, nothing to restart it) |
 
 ## Hello
@@ -83,7 +87,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick", "mcp.oauth", "mcp.shared", "keys.bots"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick", "mcp.oauth", "mcp.shared", "keys.profiles"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -95,9 +99,9 @@ person can read; `details` is optional. Codes, with their HTTP status:
 - `features` lists optional capabilities by name: `events.replay` (see Following a chat), `cards` (see
   Cards), `questions` (see Questions), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
   Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
-  Every bot's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
+  Every profile's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
   Sessions), `sessions.updateWaiting` (see Chat operations), `projects` (see Projects), `pi.updates` (see Pi updates), `push.apns` (see Push notifications),
-  `sessions.quick` (see Quick chats), `mcp.oauth` (see MCP server sign-ins), `mcp.shared` (see Shared MCP servers), `keys.bots` (see Keys for bots).
+  `sessions.quick` (see Quick chats), `mcp.oauth` (see MCP server sign-ins), `mcp.shared` (see Shared MCP servers), `keys.profiles` (see Keys for profiles).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -124,20 +128,20 @@ parameters and a JSON body are merged into one parameter object; over the socket
 |---|---|---|---|
 | `gateway.hello` | `GET /` | yes | See Hello |
 | `ping` | `GET /ping` | yes | |
-| `bots.list` | `GET /bots` | yes | `{items: [Bot]}`. A member gets this machine's shareable bots |
-| `bots.get` | `GET /bots/:id` | yes | `{bot}` |
-| `sessions.list` | `GET /sessions` | | `botId?`, `projectId?` (intersects the other filters), `source?` (only chats started with that `source`, across all bots unless `botId` is given; feature `sessions.quick`), `archived?` (`exclude` default, `only`, `include`; `include` when `q` is given), `order?` (`recent` default: pinned first, then last active; `created`), `kinds?`, `q?` (title and preview), `limit?` (50, at most 200), `cursor?`. `{items: [Session], total, nextCursor}`. Without `kinds`, group-chat and delegated sessions are left out, except one with an approval waiting. An ephemeral chat is never listed (see Quick chats) |
+| `profiles.list` | `GET /profiles` | yes | `{items: [Profile]}`. A member gets this machine's shareable profiles |
+| `profiles.get` | `GET /profiles/:id` | yes | `{profile}` |
+| `sessions.list` | `GET /sessions` | | `profileId?`, `projectId?` (intersects the other filters), `source?` (only chats started with that `source`, across all profiles unless `profileId` is given; feature `sessions.quick`), `archived?` (`exclude` default, `only`, `include`; `include` when `q` is given), `order?` (`recent` default: pinned first, then last active; `created`), `kinds?`, `q?` (title and preview), `limit?` (50, at most 200), `cursor?`. `{items: [Session], total, nextCursor}`. Without `kinds`, group-chat and delegated sessions are left out, except one with an approval waiting. An ephemeral chat is never listed (see Quick chats) |
 | `sessions.get` | `GET /sessions/:id` | yes | `{session}` |
-| `sessions.create` | `POST /sessions` | yes | `botId?` (the default bot), `title?`, `source?`, `projectId?`, `projectPrivate?`, `mode?` (`ask`, `smart` or `yolo`: the chat's own mode, as in `sessions.update`), `ephemeral?` (default `false`), `context?` (default `true`; both under Quick chats). `{session}`. A member may pass `kind: "room"` and `relay`, and passes `mode` as the mode the work ran in on its side; the work runs in the stricter of that and this machine's bot's mode |
-| `sessions.update` | `PATCH /sessions/:id` | yes | Any of `title`, `pinned`, `archived`, `projectId` (null to detach), `projectPrivate`, `model` (`"provider/id"` or `{provider, id}`), `thinking`, `mode` (`ask`, `smart`, `yolo`, or `null` for the bot's), `ephemeral: false` (Keep, see Quick chats). `{session}`. A member may change title, model and thinking, keep the chat, or enable project relay on its own relayed owner chat (see Projects) |
-| `sessions.delete` | `DELETE /sessions/:id` | yes | `{deleted: true}`. The bot, its memory and its jobs are untouched |
+| `sessions.create` | `POST /sessions` | yes | `profileId?` (the default profile), `title?`, `source?`, `projectId?`, `projectPrivate?`, `mode?` (`ask`, `smart` or `yolo`: the chat's own mode, as in `sessions.update`), `ephemeral?` (default `false`), `context?` (default `true`; both under Quick chats). `{session}`. A member may pass `kind: "room"` and `relay`, and passes `mode` as the mode the work ran in on its side; the work runs in the stricter of that and this machine's profile's mode |
+| `sessions.update` | `PATCH /sessions/:id` | yes | Any of `title`, `pinned`, `archived`, `projectId` (null to detach), `projectPrivate`, `model` (`"provider/id"` or `{provider, id}`), `thinking`, `mode` (`ask`, `smart`, `yolo`, or `null` for the profile's), `ephemeral: false` (Keep, see Quick chats). `{session}`. A member may change title, model and thinking, keep the chat, or enable project relay on its own relayed owner chat (see Projects) |
+| `sessions.delete` | `DELETE /sessions/:id` | yes | `{deleted: true}`. The profile, its memory and its jobs are untouched |
 | `sessions.turns` | `GET /sessions/:id/turns` | yes | `limit?` (50, at most 500), `cursor?`. `{items: [Turn], nextCursor}`: the newest turns, oldest first; `nextCursor` names the page before |
 | `sessions.subscribe` | socket only | yes | `id`, `limit?`, `afterSeq?`. See Following a chat |
 | `sessions.unsubscribe` | socket only | yes | `id` |
-| `sessions.submit` | `POST /sessions/:id/submit` | yes | `text`, or `content`: blocks `{type: "text", text}` and `{type: "attachment", id}`; `requestId?`, `steer?` (boolean). `{status: "started" \| "queued" \| "steered", submission}`. A chat that is answering queues the message, unless `steer` is true: then it is placed after the running reply's current tool round (or at its end, if the reply finishes first) and the status is `steered`; `started` when nothing was running. Attachments and `requestId` work as without `steer`, and the steered turn names the `requestId` in `user.requestId`. **Queued to steer:** `steer: true` with the `requestId` of a message that is still `queued` withdraws that message and places the content of this call as a steer, so it runs now and once; its turn still names the original `requestId`. If that message was placed meanwhile, nothing is sent again and the status is `started` (`submission` is `placed` or `done`). Resend the same words and attachment ids. The same `requestId` is the same message, never sent twice; `submission` is `done` when a retry finds it already answered. While a bot's question waits in the chat, words without attachments answer it instead: `{status: "answered", approvalId}` (see Questions) |
+| `sessions.submit` | `POST /sessions/:id/submit` | yes | `text`, or `content`: blocks `{type: "text", text}` and `{type: "attachment", id}`; `requestId?`, `steer?` (boolean). `{status: "started" \| "queued" \| "steered", submission}`. A chat that is answering queues the message, unless `steer` is true: then it is placed after the running reply's current tool round (or at its end, if the reply finishes first) and the status is `steered`; `started` when nothing was running. Attachments and `requestId` work as without `steer`, and the steered turn names the `requestId` in `user.requestId`. **Queued to steer:** `steer: true` with the `requestId` of a message that is still `queued` withdraws that message and places the content of this call as a steer, so it runs now and once; its turn still names the original `requestId`. If that message was placed meanwhile, nothing is sent again and the status is `started` (`submission` is `placed` or `done`). Resend the same words and attachment ids. The same `requestId` is the same message, never sent twice; `submission` is `done` when a retry finds it already answered. While a profile's question waits in the chat, words without attachments answer it instead: `{status: "answered", approvalId}` (see Questions) |
 | `sessions.updateWaiting` | `POST /sessions/:id/waiting` | yes | `requestId`, `action` (`queue`, `steer`, `edit` or `delete`). Changes a single waiting owner message in place. Edit accepts the complete replacement `text` or `content` as for submit, including the upload ids to keep. It preserves the mode and never answers a question. Mode changes preserve the content. The id and position stay the same. Delete withdraws just this input. Returns `{status: "queued" \| "steered" \| "deleted"}`. A missing or already started message returns `conflict` and nothing is submitted. Feature `sessions.updateWaiting` |
 | `sessions.steer` | `POST /sessions/:id/steer` | yes | `text`. Placed after the current tool round. `{status: "steered" \| "started"}` |
-| `sessions.interrupt` | `POST /sessions/:id/interrupt` | yes | Stops the run and withdraws its approvals. It also stops the tasks the chat's bot handed to other bots in the background (on this machine or another), so their answers never arrive and start another run; the chat gets a notice for each (`call` names it). It also cancels the chat's wake-ups (`wakeUps`). It also withdraws every message still queued behind the run: those never run, and their `requestId`s never get a turn, so clients should show them as not sent. `{interrupted}` |
+| `sessions.interrupt` | `POST /sessions/:id/interrupt` | yes | Stops the run and withdraws its approvals. It also stops the tasks the chat's profile handed to other profiles in the background (on this machine or another), so their answers never arrive and start another run; the chat gets a notice for each (`call` names it). It also cancels the chat's wake-ups (`wakeUps`). It also withdraws every message still queued behind the run: those never run, and their `requestId`s never get a turn, so clients should show them as not sent. `{interrupted}` |
 | `sessions.cancelWakeUp` | `DELETE /sessions/:id/wakeups/:wakeId` | yes | Cancels one of the chat's pending wake-ups (an `id` from its `wakeUps`), so it never posts its note. `{cancelled: true}`; `not_found` when it is no longer pending (it fired, or was cancelled). Feature `wakeups` |
 | `sessions.compact` | `POST /sessions/:id/compact` | yes | `instructions?`. `{started: true}`; how it went arrives as events, see Compaction |
 | `sessions.usage` | `GET /sessions/:id/usage` | yes | `{usage}` |
@@ -147,41 +151,41 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `sessions.toolResult` | `GET /sessions/:id/items/:itemId/result` | yes | A tool call's whole result: `{text, json?}` |
 | `sessions.attach` | `POST /sessions/:id/attachments` | yes | The bytes as the body; `X-Filename` (URL-encoded) or `name`, and `kind?` (`image`, `pdf`, `file`; by default what the bytes are). Over the socket: `name`, `kind?`, `data` (base64). `{attachment}` |
 | `sessions.detach` | `DELETE /sessions/:id/attachments/:attachmentId` | yes | Takes back an upload that has not gone with a message (its file is removed). `{withdrawn: true}`; `conflict` once sent |
-| `sessions.spaces` | `GET /sessions/:id/spaces` | yes | `{spaces: [space]}`: the chat's bot's open spaces, oldest first. See Watching a space |
-| `sessions.closeSpace` | `DELETE /sessions/:id/spaces/:space` | yes | `{}`: closes one of the chat's bot's spaces. See Watching a space |
+| `sessions.spaces` | `GET /sessions/:id/spaces` | yes | `{spaces: [space]}`: the chat's profile's open spaces, oldest first. See Watching a space |
+| `sessions.closeSpace` | `DELETE /sessions/:id/spaces/:space` | yes | `{}`: closes one of the chat's profile's spaces. See Watching a space |
 | `sessions.viewSpace` | `POST /sessions/:id/spaces/:space/view` | yes | `control?` (boolean, default false). `{view: {path, expiresAt}}`. See Watching a space |
-| `spaces.list` | `GET /spaces` | | `{spaces: [space & {botId, lastUsedAt}], idleMinutes}`: every open space of this gateway's bots, oldest first. See Every bot's spaces |
+| `spaces.list` | `GET /spaces` | | `{spaces: [space & {profileId, lastUsedAt}], idleMinutes}`: every open space of this gateway's profiles, oldest first. See Every profile's spaces |
 | `spaces.close` | `DELETE /spaces/:id` | | `{}` |
 | `spaces.view` | `POST /spaces/:id/view` | | `control?`. `{view: {path, expiresAt}}`, as `sessions.viewSpace` |
 | `reviews.list` | `GET /reviews` | | `outcome?`, `limit?` (100, at most 500). `{items: [Review], lastDay, active}`. See Permission reviews |
 | `attachments.content` | `GET /sessions/:id/attachments/:attachmentId/content` | yes | The file's bytes with its type. Over the socket: `{name, mime, data}` (base64) |
 | `rooms.list` | `GET /rooms` | | `includeDisbanded?`, `limit?`, `cursor?`. `{items: [Room], nextCursor}`, most recently active first |
-| `rooms.create` | `POST /rooms` | | `name`, `members: [{botId, handle?, displayName?, id?}]` (2-6 bots, this gateway's or members'), `id?` (the same id again is the same room). `{room}` |
+| `rooms.create` | `POST /rooms` | | `name`, `members: [{profileId, handle?, displayName?, id?}]` (2-6 profiles, this gateway's or members'), `id?` (the same id again is the same room). `{room}` |
 | `rooms.get` | `GET /rooms/:id` | | `{room}` |
 | `rooms.send` | `POST /rooms/:id/messages` | | `text`, `threadId?` (`main`), `eventId?` (the same id again is the same message). `{event}` |
 | `rooms.events` | `GET /rooms/:id/events` | | `afterSeq?` (0), `limit?` (100, at most 500). `{items: [RoomEvent], latestSeq, hasMore}` |
 | `rooms.disband` | `DELETE /rooms/:id` | | Stops the turn going and closes the room for good; its log and sessions stay. `{room}` |
-| `bots.create` | `POST /bots` | | `name`, `node?`, `cloneFrom?`, editor fields (see Bot settings). Clone copies settings and instructions, not name, default, display name, workspace, or SOUL file. `node`: a network member's name, to make the bot on that machine (with the fields members may set; no `cloneFrom`; needs its edit switch, as `bots.update` does). `{bot}`; `null` for a bot not shared with the network on a member, which is not shared here |
-| `bots.update` | `PATCH /bots/:id` | | Editor fields; `null` removes a setting. A member's bot takes only the fields its machine lets members change, and is changed there. `{bot}` |
-| `bots.delete` | `DELETE /bots/:id` | | `{deleted: true}`; the default bot answers `conflict`. Its chats, memory and workspace stay |
-| `bots.settings` | `GET /bots/:id/settings` | | What an editor needs: see Bot settings |
-| `bots.choices` | `GET /bot-choices` | | `node?` (a network member's name). What a new bot's editor needs for that machine (this gateway without `node`): see Bot settings |
-| `bots.skills` | `GET /bots/:id/skills` | | `{items: [{name, description, source, active, usage}], toolGroupOn, allGlobal}` |
-| `bots.setSkill` | `PUT /bots/:id/skills/:name` | | `enabled`. `{skill}` |
-| `bots.prompt` | `GET /bots/:id/prompt` | | The system prompt in parts: `{prompt: {instructions, identity, groundRules, generated, addedRules, builtInGroundRules, tools, full}}` (`groundRules` is what the bot is told: the built-in rules, then `addedRules`) |
-| `toolGroups.list` | `GET /tool-groups` | | `{items: [{name, label, description, tools}]}`. A bot's groups are its `toolGroups` (`bots.update`) |
-| `mcp.list` | `GET /mcp/servers` | | `botId?`. `{items: [MCPServer], nextCursor, collisions}`; with `botId` each has `enabledForBot`. A member's bot: that machine's servers. With feature `mcp.shared`, the servers other machines share with that machine come after its own (see Shared MCP servers) |
-| `mcp.get` | `GET /mcp/servers/:name` | | `botId?`. `{server}` with its tools (`toolList`), the server's instructions and recent changes. A shared server's `name` is `<server>-<home>` |
-| `mcp.create` | `POST /mcp/servers` | | `name`, settings (`share` too), `botId?`. `{server}`. A credential header must be a `{{secret:NAME}}` reference |
-| `mcp.update` | `PATCH /mcp/servers/:name` | | Settings (`null` removes one), `botId?`. `{server}`. `share`: `"all"`, a list of machine names, or `null` to stop sharing. A shared server (one with `home`) answers `conflict` |
-| `mcp.delete` | `DELETE /mcp/servers/:name` | | Removes it, and its tool group from every bot. `{deleted: true}`. A shared server answers `conflict` |
+| `profiles.create` | `POST /profiles` | | `name`, `node?`, `cloneFrom?`, editor fields (see Profile settings). Clone copies settings and instructions, not name, default, display name, workspace, or SOUL file. `node`: a network member's name, to make the profile on that machine (with the fields members may set; no `cloneFrom`; needs its edit switch, as `profiles.update` does). `{profile}`; `null` for a profile not shared with the network on a member, which is not shared here |
+| `profiles.update` | `PATCH /profiles/:id` | | Editor fields; `null` removes a setting. A member's profile takes only the fields its machine lets members change, and is changed there. `{profile}` |
+| `profiles.delete` | `DELETE /profiles/:id` | | `{deleted: true}`; the default profile answers `conflict`. Its chats, memory and workspace stay |
+| `profiles.settings` | `GET /profiles/:id/settings` | | What an editor needs: see Profile settings |
+| `profiles.choices` | `GET /profile-choices` | | `node?` (a network member's name). What a new profile's editor needs for that machine (this gateway without `node`): see Profile settings |
+| `profiles.skills` | `GET /profiles/:id/skills` | | `{items: [{name, description, source, active, usage}], toolGroupOn, allGlobal}` |
+| `profiles.setSkill` | `PUT /profiles/:id/skills/:name` | | `enabled`. `{skill}` |
+| `profiles.prompt` | `GET /profiles/:id/prompt` | | The system prompt in parts: `{prompt: {instructions, identity, groundRules, generated, addedRules, builtInGroundRules, tools, full}}` (`groundRules` is what the profile is told: the built-in rules, then `addedRules`) |
+| `toolGroups.list` | `GET /tool-groups` | | `{items: [{name, label, description, tools}]}`. A profile's groups are its `toolGroups` (`profiles.update`) |
+| `mcp.list` | `GET /mcp/servers` | | `profileId?`. `{items: [MCPServer], nextCursor, collisions}`; with `profileId` each has `enabledForProfile`. A member's profile: that machine's servers. With feature `mcp.shared`, the servers other machines share with that machine come after its own (see Shared MCP servers) |
+| `mcp.get` | `GET /mcp/servers/:name` | | `profileId?`. `{server}` with its tools (`toolList`), the server's instructions and recent changes. A shared server's `name` is `<server>-<home>` |
+| `mcp.create` | `POST /mcp/servers` | | `name`, settings (`share` too), `profileId?`. `{server}`. A credential header must be a `{{secret:NAME}}` reference |
+| `mcp.update` | `PATCH /mcp/servers/:name` | | Settings (`null` removes one), `profileId?`. `{server}`. `share`: `"all"`, a list of machine names, or `null` to stop sharing. A shared server (one with `home`) answers `conflict` |
+| `mcp.delete` | `DELETE /mcp/servers/:name` | | Removes it, and its tool group from every profile. `{deleted: true}`. A shared server answers `conflict` |
 | `mcp.action` | `POST /mcp/servers/:name/:action` | | `test`: `{ok, error?, state, toolCount, tools}`; `reconnect`, `refresh`: `{ok: true, server}`. A shared server answers `conflict` |
-| `mcp.setForBot` | `PUT /mcp/servers/:name/bots/:botId` | | `enabled`: gives the bot the server's tools or takes them away. `{server}`. Works for a shared server too: it is this machine's setting |
-| `mcp.signIn` | `POST /mcp/servers/:name/sign-in` | | `botId?`. `{login}`: a new sign-in to a server that uses OAuth. `invalid_params` for a server that does not; `conflict` when one is already open (`details.open` is its id: join it) or four are open on that machine. Feature `mcp.oauth`. See MCP server sign-ins |
-| `mcp.signInGet` | `GET /mcp/servers/:name/sign-in/:id` | | `botId?`. `{login}` |
-| `mcp.signInAnswer` | `POST /mcp/servers/:name/sign-in/:id/answer` | | `value`: the address of the page the browser ended on, `botId?`. `{login}`. `invalid_params` for an address that is not this sign-in's (the prompt stays open); `conflict` when it is not waiting for an answer |
-| `mcp.signInCancel` | `DELETE /mcp/servers/:name/sign-in/:id` | | `botId?`. `{login}`; one that has already ended is answered unchanged |
-| `mcp.signOut` | `DELETE /mcp/servers/:name/sign-in` | | `botId?`. Deletes the server's tokens on its machine, asks the authorization server to forget them, cancels an open sign-in. `{signedOut: true}` |
+| `mcp.setForProfile` | `PUT /mcp/servers/:name/profiles/:profileId` | | `enabled`: gives the profile the server's tools or takes them away. `{server}`. Works for a shared server too: it is this machine's setting |
+| `mcp.signIn` | `POST /mcp/servers/:name/sign-in` | | `profileId?`. `{login}`: a new sign-in to a server that uses OAuth. `invalid_params` for a server that does not; `conflict` when one is already open (`details.open` is its id: join it) or four are open on that machine. Feature `mcp.oauth`. See MCP server sign-ins |
+| `mcp.signInGet` | `GET /mcp/servers/:name/sign-in/:id` | | `profileId?`. `{login}` |
+| `mcp.signInAnswer` | `POST /mcp/servers/:name/sign-in/:id/answer` | | `value`: the address of the page the browser ended on, `profileId?`. `{login}`. `invalid_params` for an address that is not this sign-in's (the prompt stays open); `conflict` when it is not waiting for an answer |
+| `mcp.signInCancel` | `DELETE /mcp/servers/:name/sign-in/:id` | | `profileId?`. `{login}`; one that has already ended is answered unchanged |
+| `mcp.signOut` | `DELETE /mcp/servers/:name/sign-in` | | `profileId?`. Deletes the server's tokens on its machine, asks the authorization server to forget them, cancels an open sign-in. `{signedOut: true}` |
 | `gateway.settings` | `GET /gateway/settings` | | `node?`. See Gateway settings |
 | `gateway.updateSettings` | `PATCH /gateway/settings` | | `node?`, the same fields (but `node`, `builtInGroundRules`, `keySet`), all optional. `{settings, restartNeeded}` |
 | `gateway.reload` | `POST /gateway/reload` | | Re-reads config.yaml. `{added, removed, changed, restartNeeded}`. See Gateway upkeep |
@@ -189,23 +193,23 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `gateway.token` | `POST /gateway/token` | | `{token, newTokenAfterRestart}`: the token in force |
 | `gateway.newToken` | `POST /gateway/token/new` | | `{token, tokenEnv, restartNeeded: true}`: a new token, in force after the next restart |
 | `gateway.logs` | `GET /gateway/logs` | | `lines?` (200, at most 500). `{lines}`: what this process logged |
-| `gateway.usage` | `GET /gateway/usage` | | `days?` (30, at most 366), `botId?`. See Usage analytics |
-| `keys.list` | `GET /keys` | | `{items: [{name, set, source, description, usedBy, hint, botIds, forBots}]}`. Never a value. See Keys |
+| `gateway.usage` | `GET /gateway/usage` | | `days?` (30, at most 366), `profileId?`. See Usage analytics |
+| `keys.list` | `GET /keys` | | `{items: [{name, set, source, description, usedBy, hint, profileIds, forProfiles}]}`. Never a value. See Keys |
 | `keys.set` | `PUT /keys/:name` | | `value`, `alsoOn?` (member names). `{key, restartNeeded, members: [{name, ok, error?}]}`. With `node` (a member's name), that member only: `{node, restartNeeded}`. The gateway's own token answers `not_allowed`. See Keys |
 | `keys.delete` | `DELETE /keys/:name` | | `{key, restartNeeded}` |
 | `keys.send` | `POST /keys/:name/send` | | `to` (member names). `{members: [{name, ok, error?}]}` |
 | `keys.hint` | `POST /keys/:name/hint` | | `{hint}` |
-| `keys.setBots` | `PUT /keys/:name/bots` | | `botIds` (this gateway's bots; `[]` takes the key from all). `{key}`. See Keys for bots |
+| `keys.setProfiles` | `PUT /keys/:name/profiles` | | `profileIds` (this gateway's profiles; `[]` takes the key from all). `{key}`. See Keys for profiles |
 | `projects.list` | `GET /projects` | | `cursor?`. Returns `{items: [Project], nextCursor}`, including archived projects |
 | `projects.create` | `POST /projects` | | `name` and optional settings (see Projects). Returns `{project}` |
 | `projects.update` | `PATCH /projects/:id` | | One or more settings. Returns `{project}` |
-| `projects.delete` | `DELETE /projects/:id` | | Removes the project and its items, leaving all chats with their bots. Returns `{deleted: true}` |
+| `projects.delete` | `DELETE /projects/:id` | | Removes the project and its items, leaving all chats with their profiles. Returns `{deleted: true}` |
 | `projects.save` | `POST /projects/:id/items` | | `kind`, `title`, `body`, `pinned?`, `itemId?` (replace an item in this project). Returns `{project}` |
 | `projects.remove` | `DELETE /projects/:id/items/:itemId` | | Returns `{project}` |
 | `sessions.projectContext` | socket only | only | Requests context for one relayed owner chat (see Projects) |
 | `sessions.projectExcerpt` | socket only | only | Reads visible text from one relayed owner chat (see Projects) |
-| `memory.list` | `GET /memory` | | `owner` (a bot's id, or `shared:<space>`), `q?` (search), `limit?` (at most 500). `{items: [Memory], nextCursor}`. See Memory |
-| `memory.spaces` | `GET /memory/spaces` | | `{items: [{name, bots}], nextCursor}`: the shared spaces, each with the ids of this gateway's bots that use it |
+| `memory.list` | `GET /memory` | | `owner` (a profile's id, or `shared:<space>`), `q?` (search), `limit?` (at most 500). `{items: [Memory], nextCursor}`. See Memory |
+| `memory.spaces` | `GET /memory/spaces` | | `{items: [{name, profiles}], nextCursor}`: the shared spaces, each with the ids of this gateway's profiles that use it |
 | `memory.create` | `POST /memory` | | `owner`, `body`, `title?`, `pinned?`. `{memory}` |
 | `memory.update` | `PATCH /memory/:id` | | `owner`, and any of `body`, `title`, `pinned`. `{memory}` |
 | `memory.delete` | `DELETE /memory/:id` | | `owner`. `{deleted: true, id}` |
@@ -217,24 +221,24 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `network.leave` | `POST /network/leave` | | `{Network}` |
 | `network.remove` | `DELETE /network/members/:name` | | `{Network}` |
 | `network.rotate` | `POST /network/members/:name/rotate` | | A new pair key with that member. `{Network}` |
-| `network.refresh` | `POST /network/refresh` | | Delivers what waits for members and asks each for its bots. `{Network}` |
+| `network.refresh` | `POST /network/refresh` | | Delivers what waits for members and asks each for its profiles. `{Network}` |
 | `logins.list` | `GET /logins` | | `node?`. `{providers: [LoginProvider]}`. See Provider sign-ins |
 | `logins.start` | `POST /logins` | | `provider`, `node?`. `{login}`: a new sign-in. `invalid_params` for a provider that only takes a key; `conflict` when one is already open for it, or four are open on that machine |
 | `logins.get` | `GET /logins/:id` | | `node?`. `{login}` |
 | `logins.answer` | `POST /logins/:id/answer` | | `value` (text, may be empty), `node?`. `{login}`. `conflict` when it is not waiting for an answer; `invalid_params` for a choice that was not offered |
 | `logins.cancel` | `DELETE /logins/:id` | | `node?`. `{login}`; one that has already ended is answered unchanged |
 | `logins.logout` | `DELETE /logins/providers/:provider` | | `node?`. Removes the stored sign-in and cancels an open one. `{loggedOut: true}` |
-| `jobs.list` | `GET /jobs` | | `botId?`. `{items: [Job]}` |
+| `jobs.list` | `GET /jobs` | | `profileId?`. `{items: [Job]}` |
 | `jobs.get` | `GET /jobs/:id` | | `{job}` |
-| `jobs.create` | `POST /jobs` | | `name`, `prompt`, `schedule` (`every 1h`, cron, `at …`), `botId?`, `timezone?`, `notify?`, `deliver?`, `context?`, `mode?` (`ask`, `smart`, `yolo`, `null` for the bot's), `model?`, `skills?`, `enabled?`. `{job}` |
+| `jobs.create` | `POST /jobs` | | `name`, `prompt`, `schedule` (`every 1h`, cron, `at …`), `profileId?`, `timezone?`, `notify?`, `deliver?`, `context?`, `mode?` (`ask`, `smart`, `yolo`, `null` for the profile's), `model?`, `skills?`, `enabled?`. `{job}` |
 | `jobs.update` | `PATCH /jobs/:id` | | The same fields. `{job}` |
 | `jobs.delete` | `DELETE /jobs/:id` | | `{deleted: true, id}` |
 | `jobs.runs` | `GET /jobs/:id/runs` | | `limit?` (20, at most 200). `{items: [Run]}`, newest first |
 | `jobs.run` | `POST /jobs/:id/run` | | Starts a run now. `{run}` at once; `jobs.changed` follows. `conflict` while one is going |
 | `jobs.pause`, `jobs.resume` | `POST /jobs/:id/pause`, `/resume` | | `{job}`. Resuming computes the next run from now |
-| `files.list` | `GET /files` | | `path?` (absolute; none: one entry per bot's workspace). `{path, parent, items: [{name, path, isDirectory, size, modifiedAt, mime, botId?}]}`. Read-only, inside the workspaces only |
+| `files.list` | `GET /files` | | `path?` (absolute; none: one entry per profile's workspace). `{path, parent, items: [{name, path, isDirectory, size, modifiedAt, mime, profileId?}]}`. Read-only, inside the workspaces only |
 | `files.content` | `GET /files/content` | | `path`. The bytes (base64 `{name, mime, data}` over the socket); at most 50 MB |
-| `sessions.file` | `GET /sessions/:id/files/content` | yes | `path`, relative to the chat's bot's workspace or absolute inside it: a picture a reply names, also for a chat with a member's bot |
+| `sessions.file` | `GET /sessions/:id/files/content` | yes | `path`, relative to the chat's profile's workspace or absolute inside it: a picture a reply names, also for a chat with a member's profile |
 | `software.status` | `GET /software` | | `{version, commit, branch, behind, commits, lastCheck, previous, canUpdate, canRestart, reason, running}`. See Gateway upkeep |
 | `pi.status` | `GET /pi` | | `{installed, pinned, latest, notesUrl, lastCheck, available, dismissed, notify, canUpdate, reason, runningActionId, lastActionId}`. See Pi updates |
 | `pi.check` | `POST /pi/check` | | Asks npm now. The status, as `pi.status`; `not_available` when npm cannot be reached |
@@ -247,28 +251,28 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `devices.test` | `POST /devices/:id/test` | | Sends a test notification. `{ok, error?}`; `not_available` without an APNs key |
 | `approvals.list` | `GET /approvals` | yes | `sessionId?`. `{items: [Approval]}`, oldest first |
 | `approvals.answer` | `POST /approvals/:id` | yes | `choice`: one of the request's `choices`; for a question, `values` (with `choice` `answer`, which may be left out) or `choice: "dismiss"`. `{answered: true}`; `approval_not_found` when it is no longer waiting; `invalid_params` for values that don't fit the questions |
-| `models.list` | `GET /models` | yes | `botId?`. `{providers: [{id, name, models: [{id, name, reasoning, thinkingLevels, input, contextWindow}]}], current: {provider, id}}` |
+| `models.list` | `GET /models` | yes | `profileId?`. `{providers: [{id, name, models: [{id, name, reasoning, thinkingLevels, input, contextWindow}]}], current: {provider, id}}` |
 
-## Chats with a member's bot
+## Chats with a member's profile
 
-A network member's bot (`kind: "member"`) chats like a local one: create the chat with its `botId`, and use
+A network member's profile (`kind: "member"`) chats like a local one: create the chat with its `profileId`, and use
 the same operations. This gateway keeps the chat in its own list (title, pins, archive) and passes
 everything else on to the member's machine, which runs it; ids in what comes back are this gateway's. The
 member's approval requests are asked here, as `approval.requested` events like any other, with a
 description that starts with `from <machine>:`. Uploads into such a chat are kept on the member.
 
 - `mode` cannot be set for such a chat (`not_allowed`): its approvals are the member's.
-- The bot's `thinking` and the chat's `model` and `thinking` are the member's: a model or reasoning change is
+- The profile's `thinking` and the chat's `model` and `thinking` are the member's: a model or reasoning change is
   checked and kept there, and the chat then reports what the member last said for it.
 - When the link to the member drops, a followed chat gets `session.stale`: subscribe again.
 - While the member is offline, calls about its chats answer `member_offline`; the chat list still shows
   them.
 
-## Bots
+## Profiles
 
 ```json
 {
-  "id": "nasbot-beta", "name": "nasbot", "displayName": "NAS bot", "description": "…",
+  "id": "nasbot-beta", "name": "nasbot", "displayName": "NAS profile", "description": "…",
   "isDefault": false, "kind": "member", "node": {"id": "…", "name": "beta", "online": true},
   "model": {"provider": "openai", "id": "gpt-5.5"}, "thinking": "medium", "approvals": {"mode": "smart"},
   "toolGroups": [], "skillCount": 0, "audience": "network", "avatar": null
@@ -276,20 +280,20 @@ description that starts with `from <machine>:`. Uploads into such a chat are kep
 ```
 
 `kind` is `local` (this gateway's) or `member` (a network member's, `node` set). `audience` is who can use it
-besides the owner: `me`, `bots` (this machine's bots) or `network` (also other machines' bots, the default);
-an edit takes `audience`. `toolGroups` and `skillCount` are a local bot's. `thinking` is one of
+besides the owner: `me`, `profiles` (this machine's profiles) or `network` (also other machines' profiles, the default);
+an edit takes `audience`. `toolGroups` and `skillCount` are a local profile's. `thinking` is one of
 `off`, `minimal`, `low`, `medium`, `high`, `xhigh`. `avatar` is reserved.
 
-With feature `logins`, a local bot whose model's provider cannot be used also has
+With feature `logins`, a local profile whose model's provider cannot be used also has
 `signIn: {provider, name, reason, kind}` (absent otherwise): `provider` and `name` are the provider's id and
 name, `reason` is `needs signing in again` (a renewal or a sign-in failed), `not signed in` (no sign-in and no
 key) or `provider not available` (below). `kind` says what fixes it: `oauth` (the provider has a sign-in:
 `logins.start`) or `key` (it only takes a key, `oauth: null` in `logins.list`: nothing expires, its key was
 never set or was removed; set it under Keys, and show it as needing a key rather than a sign-in). The owner's
-answers only: a network member never gets the field, and members' bots are not marked (ask that machine with
+answers only: a network member never gets the field, and members' profiles are not marked (ask that machine with
 `logins.list` and its `node`).
 
-A bot's provider may not be on the gateway at all, and `name` is then the id unless the gateway knows better.
+A profile's provider may not be on the gateway at all, and `name` is then the id unless the gateway knows better.
 `logins.list` does not have such a provider, except a fetched model list's while its key is unset (see
 Provider sign-ins). `kind` is `key` for all of these:
 
@@ -305,7 +309,7 @@ Provider sign-ins). `kind` is `key` for all of these:
 
 ```json
 {
-  "id": "20261022_101500_ab12cd", "botId": "main", "kind": "chat", "title": "Plans", "preview": "…",
+  "id": "20261022_101500_ab12cd", "profileId": "main", "kind": "chat", "title": "Plans", "preview": "…",
   "source": "app", "createdAt": 1761139200000, "lastActiveAt": 1761139260000, "messageCount": 4,
   "running": false, "archived": false, "pinned": true, "model": {"provider": "faux", "id": "faux-2"},
   "thinking": "low", "mode": null, "effectiveMode": "smart", "approvalsWaiting": 0,
@@ -315,19 +319,19 @@ Provider sign-ins). `kind` is `key` for all of these:
 }
 ```
 
-`kind`: `chat`, `job` (a scheduled task's runs), `delegate` (work another bot asked for), `room` (a bot's
+`kind`: `chat`, `job` (a scheduled task's runs), `delegate` (work another profile asked for), `room` (a profile's
 session for a group chat). `model` and `thinking` are the chat's: its own when it chose them, else its
-bot's. `mode` is the chat's own approval mode (`ask`, `smart`, `yolo`), set only by the owner and kept across
-restarts, or `null` to follow its bot; `effectiveMode` is the one that applies (`mode`, else the bot's;
-delegated work also runs no looser than the bots it passed through, see Approvals). In YOLO the always-ask list and changes to the gateway
+profile's. `mode` is the chat's own approval mode (`ask`, `smart`, `yolo`), set only by the owner and kept across
+restarts, or `null` to follow its profile; `effectiveMode` is the one that applies (`mode`, else the profile's;
+delegated work also runs no looser than the profiles it passed through, see Approvals). In YOLO the always-ask list and changes to the gateway
 still ask, and the gateway's own files stay refused.
 
-`wakeUps` (feature `wakeups`) are the chat's pending wake-ups, soonest first; empty when there are none. A bot
+`wakeUps` (feature `wakeups`) are the chat's pending wake-ups, soonest first; empty when there are none. A profile
 sets one with its `wake_me` tool to be woken later in the same chat instead of waiting in a shell: at `at` its
-`note` is posted into the chat as a message (`user.from` `{kind: "wake"}`, see Turns) and the bot carries on
+`note` is posted into the chat as a message (`user.from` `{kind: "wake"}`, see Turns) and the profile carries on
 from there. `setAt` is when it was set; both are Unix milliseconds. A wake-up is at most a day away. The list
 changes with `session.updated`: when one is set, fires or is cancelled (`sessions.cancelWakeUp`, Stop, or the
-bot itself). One set before the gateway restarts is pending again once the gateway is back.
+profile itself). One set before the gateway restarts is pending again once the gateway is back.
 
 `ephemeral` and `context` are the chat's quick-chat options (feature `sessions.quick`, below).
 
@@ -342,24 +346,24 @@ on the gateway like a deleted chat's.
 - It is reachable by id (`sessions.get`, `subscribe`, `submit`, `delete` and the rest) and listed nowhere:
   not in `sessions.list` (whatever the filters, even with an approval waiting; the approval itself is in
   `approvals.list`), not in the panel, usage analytics, a scheduled task's "latest chat", or a project.
-- No other chat or bot sees it: it is not in later chats' recent-chats recap, `chat_search` or `chat_read`.
-- Its bot is not given `remember`, `memory_update` or `forget`, so nothing is remembered from it. Reading
+- No other chat or profile sees it: it is not in later chats' recent-chats recap, `chat_search` or `chat_read`.
+- Its profile is not given `remember`, `memory_update` or `forget`, so nothing is remembered from it. Reading
   memory follows `context`.
 - It gets no title (neither the first line nor a generated one) and cannot be put in a project
   (`not_allowed`).
 - Its `session.updated` events go only to sockets that follow it (`sessions.subscribe`), so another client
   never adds it to its list. Its per-chat events and the finished-turn push work as usual; `session.deleted`
   goes to every socket, like any chat's.
-- Work its bot delegates to another bot is not kept either and has the same `context` (on another machine, one
+- Work its profile delegates to another profile is not kept either and has the same `context` (on another machine, one
   that has `sessions.quick`; an older one ignores both).
 - **Keep:** `sessions.update {ephemeral: false}` makes it an ordinary chat from then on: listed, named from its
-  first message if it has no title, and in later chats' recaps. Its bot gets the memory tools from its next
+  first message if it has no title, and in later chats' recaps. Its profile gets the memory tools from its next
   turn; nothing is remembered from what came before. A kept chat cannot be made ephemeral again
   (`ephemeral: true` on it is `not_allowed`).
 - An ephemeral chat idle for 24 hours (the app quit or crashed with it open) is deleted by the gateway, the
   ordinary way (`session.deleted`). A running one waits for its turn to end.
 
-**`context: false`: memory off.** The bot starts fresh: none of the owner's memories (pinned or recalled,
+**`context: false`: memory off.** The profile starts fresh: none of the owner's memories (pinned or recalled,
 shared spaces included) and none of their past chats reach it. Its prompt has no pinned memories and no recap,
 and it is not given `recall`, `memory_list`, `chat_search`, `chat_read`, `remember`, `memory_update` or
 `forget`. Its instructions, skills and other tools stay. `context` is set when the chat is created and does
@@ -367,13 +371,13 @@ not change: what a chat has seen cannot be taken back, and its prompt stays the 
 cache. `sessions.update` with a different `context` is `invalid_params`. Such a chat cannot be in a project
 (`not_allowed`).
 
-With a member's bot both options travel with the chat and the member enforces them; Keep and delete reach it.
-Creating such a chat with the bot of a member that does not list `sessions.quick` is refused with
+With a member's profile both options travel with the chat and the member enforces them; Keep and delete reach it.
+Creating such a chat with the profile of a member that does not list `sessions.quick` is refused with
 `not_available` ("Update … first").
 
 ## Turns
 
-A chat is a list of turns. A turn opens with each of the owner's messages and holds what the bot did in
+A chat is a list of turns. A turn opens with each of the owner's messages and holds what the profile did in
 answer, in order.
 
 ```json
@@ -399,12 +403,12 @@ answer, in order.
   none), in history and in `turn.started`, so the client that sent it knows its turn, even one that waited
   behind a run or started before a snapshot.
 - `user.from` is set when the gateway posted the message for someone other than the owner; absent for the
-  owner's own messages. `{kind: "delegate", bot, task, call, failed?}`: a bot's answer to a task this chat's
-  bot handed it in the background (`delegate` with `wait: false`); `bot` is the bot's name as in the `delegate`
-  call's `args.bot`, `task` what it was asked (up to 1000 characters), `call` the `delegate` call's tool item
+  owner's own messages. `{kind: "delegate", profile, task, call, failed?}`: a profile's answer to a task this chat's
+  profile handed it in the background (`delegate` with `wait: false`); `profile` is the profile's name as in the `delegate`
+  call's `args.profile`, `task` what it was asked (up to 1000 characters), `call` the `delegate` call's tool item
   `id`, and `failed: true` when it could not finish, with the reason as the text. `{kind: "schedule", job,
   name}`: a scheduled task's run, with the task's prompt as the text. `{kind: "wake", id, note, setAt}`: a
-  wake-up the chat's bot set (`id` and `setAt` as in the session's `wakeUps`), with its note as the text. The content is what was posted, without
+  wake-up the chat's profile set (`id` and `setAt` as in the session's `wakeUps`), with its note as the text. The content is what was posted, without
   the line the model reads before it.
 - Content blocks: `{type: "text", text}`, `{type: "attachment", attachment: {id, kind, name, pages?}}`
   (`kind`: `image`, `pdf`, `file`; `id` is `null` only when an old upload's file is gone).
@@ -413,7 +417,7 @@ answer, in order.
   (`{message, at}`). A notice with `call` says that the
   background task handed over by that `delegate` call (the tool item's `id`) was stopped without an answer.
 - A `reasoning` or `text` item's `at` is when its model call began: the same in `item.started`, `item.finished`
-  and history, so the time between two reply parts says how long the bot went without writing.
+  and history, so the time between two reply parts says how long the profile went without writing.
 - A tool item's `status`: `running`, `done`, `failed`, `blocked` (refused: the owner denied it or a rule
   did; it never ran), `unknown` (the run ended before it reported). `durationMs` is `null` when it never
   ran. `result.text` is cut at the hello's `toolResultChars` (`truncated`, `length` say so;
@@ -437,21 +441,21 @@ Nothing is removed from the chat; clients show where it happened and can offer t
 
 ## Cards
 
-A bot can show the owner a tool's result as a card. A tool that returns structured data (an MCP server's
+A profile can show the owner a tool's result as a card. A tool that returns structured data (an MCP server's
 `structuredContent`) keeps it in the tool item's `result.json`; whether the owner sees it as a card is the
-bot's choice, made with its `show` tool, so a client draws a card only for a `card` item, not for every tool
+profile's choice, made with its `show` tool, so a client draws a card only for a `card` item, not for every tool
 item that has `result.json`. The model is told what was shown and does not repeat it. A result is offered to the
-bot only when the app has a card for it, and the line that offers it names the card, for example
+profile only when the app has a card for it, and the line that offers it names the card, for example
 `(The owner can be shown this as a Weather card: show {from: "c1a2b3"})`. The card is the tool's own (MacBridge's
 Calendar, Reminders, Contacts, Weather, Places, Travel time and MacBridge status; the map is `MCP_CARDS` in
 `src/core/cards.ts`) or, for any other tool, one by the result's shape: **List** (an object with exactly one
 top-level array, of at least one object, all with a string `id` and a string `title` or `name`; other keys may
 hold anything) or **Facts** (an object of 1
 to 30 values that are strings of at most 200 characters, finite numbers or booleans; `null` values do not
-count). Any other result has no card and no line, so the bot writes it into its reply. A listing tool's result
+count). Any other result has no card and no line, so the profile writes it into its reply. A listing tool's result
 whose lists are all empty (no events, no reminders, no scheduled tasks) has no card either: "you have none" reads
 better in the reply. Where a card shows less than its name suggests, the line says so: a Page card shows the page's
-title, summary and picture, not what the page says, so the bot puts the contents in words or in a card it builds.
+title, summary and picture, not what the page says, so the profile puts the contents in words or in a card it builds.
 
 The scheduler tools keep their result as structured data in the client API's own shapes (see Scheduled tasks), so
 a card's `data` decodes with the types a client already has: `schedule_list` gives `{"jobs": [Job]}`,
@@ -462,7 +466,7 @@ a card's `data` decodes with the types a client already has: `schedule_list` giv
 status, and, for an HTML page, what it says about itself (`<title>`, Open Graph tags, `meta description`; the picture
 is an absolute http(s) address). Its card is "Page". A failed fetch keeps the data but gets no handle.
 
-The bot picks the most specific card there is: the tool's own card (`show {from}` on a result whose line names it),
+The profile picks the most specific card there is: the tool's own card (`show {from}` on a result whose line names it),
 then the generic List or Facts card of a result's shape (also `from`), then a card it builds (`show {card}`: `weather`
 for the conditions or forecast somewhere, `chart` for numbers, then `list`, `facts` or `links`), then `html` for a diagram or layout nothing else fits, else words
 only. The gateway enforces one part: a built `list` or `links` card whose item titles repeat a result that offered
@@ -480,16 +484,16 @@ that space's `sessions.viewSpace` answer.
 
 - `kind: "result"` is a tool's structured result. A client decodes `data` by `source.name` (the tool that
   made it); `source.item` is that tool item's id and `source.args` its arguments. `data` may be narrowed by the
-  bot to some of the items; then `filtered` is `true`, and counts or "more" flags in `data` describe the whole
-  result, not the card (absent when the result is whole). `caption` is one line written by the bot: show it where the client cannot draw the
+  profile to some of the items; then `filtered` is `true`, and counts or "more" flags in `data` describe the whole
+  result, not the card (absent when the result is whole). `caption` is one line written by the profile: show it where the client cannot draw the
   card (an unknown `source.name`, a notification, an accessibility label).
-- `kind: "weather"`, `"list"`, `"facts"`, `"links"`, `"chart"` and `"html"` are cards the bot built itself with `show {card}` from what it found (a
+- `kind: "weather"`, `"list"`, `"facts"`, `"links"`, `"chart"` and `"html"` are cards the profile built itself with `show {card}` from what it found (a
   search, a command, several sources). They have no `source`; `data` is the card, without its kind. Strings are
   trimmed and cut (titles at 200 characters, everything else at 500); addresses are http(s) only. Text fallback:
   the caption, as for every card.
   - `weather`: `{"place", "timeZone"?, "units": {"temperature", "windSpeed"?}, "current"?, "hourly"?, "daily"?,
     "alerts"?, "source"?}`: the conditions and forecast for a place, from any source (a weather site, an API, a
-    search), so every bot can show weather, with or without MacBridge. At least one of `current`, `hourly` and
+    search), so every profile can show weather, with or without MacBridge. At least one of `current`, `hourly` and
     `daily`. The field names are MacBridge's (`mac_weather_get`), so one decoder reads both; only `place` (MacBridge
     has a `location` object) and `source` (MacBridge's `attribution`) differ. `units.temperature` is `"°C"` or
     `"°F"`; `timeZone` an IANA name. `current`: `{"condition", "temperature", "feelsLike"?, "humidityPercent"?,
@@ -498,7 +502,7 @@ that space's `sessions.viewSpace` answer.
     `{"date", "condition", "high", "low", "precipitationChancePercent"?, "sunrise"?, "sunset"?}`. `alerts`: up to 5
     `{"summary", "severity"?, "detailsURL"?}`. `source`: `{"name", "url"?}`, to be credited with the data.
     `condition` is a few words ("Partly Cloudy", "Heavy Rain"). Times are RFC 3339 with an offset (the gateway turns
-    a local time the bot gave into one, with `timeZone`), dates `YYYY-MM-DD`, percentages whole numbers from 0 to
+    a local time the profile gave into one, with `timeZone`), dates `YYYY-MM-DD`, percentages whole numbers from 0 to
     100, and a day's `high` is never below its `low`.
   - `list`: `{"title", "subtitle"?, "items": [{"title", "detail"?, "url"?, "done"?}]}`, 1 to 50 items. `done`
     (a boolean) shows a check state; absent for a plain list.
@@ -516,21 +520,21 @@ that space's `sessions.viewSpace` answer.
     only http(s); SVG `#fragment` references stay). A fragment that is empty after that is refused. A client must
     still draw it with scripts off and no network, and may give it these CSS variables for the theme:
     `--nh-canvas --nh-surface --nh-text --nh-secondary --nh-accent --nh-stroke`.
-- `kind: "image"` is a picture the bot shows the owner. It comes from a tool result that holds a picture (a
+- `kind: "image"` is a picture the profile shows the owner. It comes from a tool result that holds a picture (a
   desktop or browser screenshot, an MCP tool's image; `show {from}`), and then has a `source` like a `result` card,
-  or from a picture file on the bot's machine (`show {card: {kind: "image", path}}`), and then has none.
+  or from a picture file on the profile's machine (`show {card: {kind: "image", path}}`), and then has none.
   `data` is `{"attachment": {"id", "kind": "image", "name", "mime", "size"}}`: the picture is kept as an
   attachment of the chat (see Attachments), so open it with `attachments.content` and the chat's id. It counts
   as already sent, so `sessions.detach` refuses it. PNG, JPEG, GIF, WebP or BMP, up to the hello's `imageBytes`.
   In a member's chat the attachment is on that member, and `attachments.content` reaches it the same way.
-- `kind: "question"` is a question the bot asked with its `ask` tool, and the owner's answers (see Questions).
+- `kind: "question"` is a question the profile asked with its `ask` tool, and the owner's answers (see Questions).
   It has no `source`.
-- `kind: "space"` is one of the bot's spaces (a disposable desktop) the owner can watch live and take control of,
-  offered with the bot's `space_view` tool. `data` is `{"space": "s-1a2b"}`, the space's id, and nothing else: open it
-  with `sessions.viewSpace` (see Watching a space). It has no `source`. The bot carries on after it, so it may sit
+- `kind: "space"` is one of the profile's spaces (a disposable desktop) the owner can watch live and take control of,
+  offered with the profile's `space_view` tool. `data` is `{"space": "s-1a2b"}`, the space's id, and nothing else: open it
+  with `sessions.viewSpace` (see Watching a space). It has no `source`. The profile carries on after it, so it may sit
   anywhere in a turn.
 - Future kinds may be added: skip a card whose `kind` you do not know (or show its caption).
-- The card is a turn item of its own, placed where the bot's `show` call was, usually after the reply text. The
+- The card is a turn item of its own, placed where the profile's `show` call was, usually after the reply text. The
   `show` call is not also a tool item. A `show` call that fails stays a tool item (named `show`, `status`
   `failed`) with the reason in `result.text`. The same holds for `ask` and `space_view`.
 - Live, a card arrives as `item.started` and `item.finished` back to back, both with the whole item, when the
@@ -540,9 +544,9 @@ that space's `sessions.viewSpace` answer.
 
 ## Watching a space
 
-A bot's spaces are the bot's, not one chat's: every chat with the bot sees the same ones. With feature
+A profile's spaces are the profile's, not one chat's: every chat with the profile sees the same ones. With feature
 `spaces.list`, `sessions.spaces` lists them and a followed chat gets `spaces.changed` with the whole list whenever
-it changes, so a client can keep the bot's open spaces in view while it shows any of its chats and drop one the
+it changes, so a client can keep the profile's open spaces in view while it shows any of its chats and drop one the
 moment it closes. A space is:
 
 ```json
@@ -550,14 +554,14 @@ moment it closes. A space is:
 ```
 
 - `openedAt` is milliseconds. `watching` counts the views showing it now, on any device; `controlling` counts
-  those with `control` (while it is above 0 the bot cannot click or type there).
-- Ask for the list after subscribing and after each reconnect; the event then keeps it current. A bot has at most
-  a few spaces at once (the gateway's per-bot limit).
+  those with `control` (while it is above 0 the profile cannot click or type there).
+- Ask for the list after subscribing and after each reconnect; the event then keeps it current. A profile has at most
+  a few spaces at once (the gateway's per-profile limit).
 - With feature `spaces.close`, `sessions.closeSpace` deletes one of them for good: the desktop and everything open
-  in it, and any view of it. Ask the owner first. If the bot uses that space again it is told the owner closed it.
-  `not_found` when it is already closed or not the chat's bot's.
+  in it, and any view of it. Ask the owner first. If the profile uses that space again it is told the owner closed it.
+  `not_found` when it is already closed or not the chat's profile's.
 
-A `space` card (see Cards) names a space the chat's bot has open, where the bot wanted the owner to look. `sessions.viewSpace` with the chat's id and the
+A `space` card (see Cards) names a space the chat's profile has open, where the profile wanted the owner to look. `sessions.viewSpace` with the chat's id and the
 space's id makes a view of it and answers `{view: {path, expiresAt}}`:
 
 ```json
@@ -570,28 +574,28 @@ space's id makes a view of it and answers `{view: {path, expiresAt}}`:
   path as a secret: never log it, keep it, or share it. Make a new view each time the owner opens one.
 - `control: true` lets the owner's clicks, keys and clipboard reach the space (to sign in, solve a captcha, or
   help); without it the view only watches. Files and the microphone are always off. While a control view is
-  showing, the bot's own clicks and typing in that space are refused and it is told the owner has control; closing
+  showing, the profile's own clicks and typing in that space are refused and it is told the owner has control; closing
   the view, or switching to a watch-only one, hands the space back.
 - `expiresAt` (milliseconds) is when the view stops opening new connections, about 10 minutes on. A view already
   showing carries on. A view that drops after that ends; make a new one.
-- While a view is open, the space is not deleted as unused. The bot's own `space_close` and the gateway stopping
+- While a view is open, the space is not deleted as unused. The profile's own `space_close` and the gateway stopping
   still delete it; the page then shows that it ended, and `sessions.viewSpace` answers `not_found`.
-- A chat with a member's bot works the same: the view is made on the member and served through this gateway, so
+- A chat with a member's profile works the same: the view is made on the member and served through this gateway, so
   the client only ever reaches the gateway it is connected to.
 - The page comes from inside the space and runs sandboxed (an opaque origin): it cannot read the client's cookies
   or reach the gateway's other routes. A client that embeds it should not give it any other access either.
-- Errors: `not_found` (the space is closed, or is not the chat's bot's), `not_available` (spaces are not set up on
-  the machine that runs the bot), `member_offline`.
+- Errors: `not_found` (the space is closed, or is not the chat's profile's), `not_available` (spaces are not set up on
+  the machine that runs the profile), `member_offline`.
 
-### Every bot's spaces
+### Every profile's spaces
 
 With feature `spaces.all` (`spaces.list` above is the chat's list), the owner sees the open spaces of all of
-this gateway's bots at once, without a chat: `spaces.list` answers `{spaces, idleMinutes}`, each space as above
-with `botId` and `lastUsedAt` (milliseconds). A space unused for `idleMinutes` is deleted, unless something
+this gateway's profiles at once, without a chat: `spaces.list` answers `{spaces, idleMinutes}`, each space as above
+with `profileId` and `lastUsedAt` (milliseconds). A space unused for `idleMinutes` is deleted, unless something
 runs in it or a view of it is open. `spaces.close` and `spaces.view` take the space's `id` and work as
 `sessions.closeSpace` and `sessions.viewSpace` do (ask the owner before closing; `not_found` once it is closed,
-`not_available` when spaces are not set up here). A member's bots' spaces are on its machine and are not listed
-here. There is no event for this list: ask again while it is shown (a followed chat of the bot still gets
+`not_available` when spaces are not set up here). A member's profiles' spaces are on its machine and are not listed
+here. There is no event for this list: ask again while it is shown (a followed chat of the profile still gets
 `spaces.changed`).
 
 ## Permission reviews
@@ -600,7 +604,7 @@ With feature `reviews`, `reviews.list` answers what the permission review (Jev) 
 approval guard would have asked the owner about, on this gateway:
 
 ```json
-{"items": [{"id": 41, "at": 1761139200000, "sessionId": "…", "callSessionId": "…", "botId": "ops",
+{"items": [{"id": 41, "at": 1761139200000, "sessionId": "…", "callSessionId": "…", "profileId": "ops",
    "tool": "bash", "command": "rm -r /tmp/build", "reasons": "recursive delete", "outcome": "asked",
    "pAllow": 0.21, "pDeny": 0.79, "confidence": 0.7, "detail": "…", "elapsedMs": 900,
    "ownerChoice": "deny"}],
@@ -619,14 +623,14 @@ approval guard would have asked the owner about, on this gateway:
 
 ## Questions
 
-When a bot needs the owner's choice before going on, it asks with its `ask` tool instead of listing options in
+When a profile needs the owner's choice before going on, it asks with its `ask` tool instead of listing options in
 its reply. The run waits for the answer, on the same path approvals take: the question is a pending request
 (`kind: "question"`, see Approvals) with the same events, the same listing in `GET /approvals` and the
-snapshot, the same withdrawal on stop, and a notification. The answer is the `ask` call's result and the bot
+snapshot, the same withdrawal on stop, and a notification. The answer is the `ask` call's result and the profile
 carries on in the same turn.
 
 ```json
-{"id": "q1w2e3r4t5y6", "sessionId": "…", "botId": "main", "kind": "question", "toolName": "ask",
+{"id": "q1w2e3r4t5y6", "sessionId": "…", "profileId": "main", "kind": "question", "toolName": "ask",
  "description": "Dinner plans", "caption": "Dinner plans", "choices": ["answer", "dismiss"],
  "questions": [
    {"id": "cuisine", "prompt": "Which cuisine?", "kind": "single", "other": true,
@@ -662,8 +666,8 @@ carries on in the same turn.
 
   `answers` is `null` when it was dismissed, timed out or withdrawn. An `ask` call the gateway refused (a
   malformed question) stays a tool item named `ask` with `status` `failed`.
-- A member's bot's question in a chat run through this gateway is asked here like its approvals, with
-  `description` saying which machine it came from, and the answer goes back. A delegated bot's question is
+- A member's profile's question in a chat run through this gateway is asked here like its approvals, with
+  `description` saying which machine it came from, and the answer goes back. A delegated profile's question is
   asked in the chat the work started in.
 - Where cards are not drawn (a notification, a transcript), a question reads as its caption and its questions.
 - Only gateways that list `questions` in `features` ask questions.
@@ -705,21 +709,21 @@ A followed chat's events (with `sessionId` and `seq`):
 | `usage.updated` | `{usage}` |
 | `session.notice` | `{kind: "compacting" \| "compacted" \| "notice", text, call?}`; `call` as on a notice item; the first two under Compaction |
 | `session.stale` | `{}`: events of this chat may have been missed (a member's link dropped); subscribe again |
-| `spaces.changed` | `{spaces: [space]}`: the chat's bot's open spaces, the whole list, after one opened or closed or a view of one opened or closed (feature `spaces.list`) |
+| `spaces.changed` | `{spaces: [space]}`: the chat's profile's open spaces, the whole list, after one opened or closed or a view of one opened or closed (feature `spaces.list`) |
 
 Every owner socket also gets, without subscribing:
 
 | Event | Data |
 |---|---|
 | `session.updated` | `{session}`: a chat's row changed (title, a run starting or ending, pins, settings, project assignment or privacy, its `wakeUps`). For an ephemeral chat, only to sockets that follow it (see Quick chats) |
-| `session.deleted` | `{id, botId}` |
-| `sessions.changed` | `{botId}`: several of a bot's chats may have changed; list them again |
+| `session.deleted` | `{id, profileId}` |
+| `sessions.changed` | `{profileId}`: several of a profile's chats may have changed; list them again |
 | `approval.requested` | `{approval}` |
 | `approval.resolved` | `{id, sessionId, choice, reason}`: `reason` is `answered` (on any device), `timeout` or `cancelled` (interrupt); a question's `choice` is `answer` or `dismiss` |
 | `jobs.changed` | `{}` |
 | `projects.changed` | `{}` for the owner when project settings, notes or files change or a project is created or deleted. Reload the catalogue |
-| `bots.changed` | `{}`: bots' settings changed, or a member machine's list of bots did; list them again |
-| `logins.changed` | `{provider}`: a provider on this gateway changed: signed in or out, a sign-in or renewal failed, it works again, a key it reads was set, replaced or removed, or its models appeared with a new key or could not be fetched; list sign-ins and bots again (their `signIn`). Not sent for a member's sign-ins or keys (feature `logins`) |
+| `profiles.changed` | `{}`: profiles' settings changed, or a member machine's list of profiles did; list them again |
+| `logins.changed` | `{provider}`: a provider on this gateway changed: signed in or out, a sign-in or renewal failed, it works again, a key it reads was set, replaced or removed, or its models appeared with a new key or could not be fetched; list sign-ins and profiles again (their `signIn`). Not sent for a member's sign-ins or keys (feature `logins`) |
 | `mcp.changed` | `{name}`: an MCP server on this gateway signed in or out, a sign-in opened, showed its link, asked for the pasted address or ended, a renewal was refused, or its connection state changed; read the server again (`mcp.get`, `mcp.list`). Owner only. Not sent for a member's servers: read them again when a sign-in you ran there ends (feature `mcp.oauth`). For a server shared with this machine, `name` is its local name (`<server>-<home>`): its list, tools or state changed (feature `mcp.shared`) |
 | `pi.changed` | `{}`: a newer Pi was found, a release was dismissed, or a Pi update started or ended; read `pi.status` again (feature `pi.updates`) |
 | `room.updated` | `{room}`: a group chat was created or disbanded |
@@ -747,8 +751,8 @@ POST /api/v1/sessions/<id>/submit
 - Other files: up to `fileBytes`; a text file's contents go to the model with the message, any other file
   as a note saying where it is.
 - An upload belongs to its chat. It can go with more than one message; until it has gone with one,
-  `sessions.detach` takes it back. Uploads are kept in the bot's workspace `uploads/` folder.
-- Attachments also come from the bot: a picture it shows the owner is kept as an attachment of the chat and
+  `sessions.detach` takes it back. Uploads are kept in the profile's workspace `uploads/` folder.
+- Attachments also come from the profile: a picture it shows the owner is kept as an attachment of the chat and
   named by an `image` card (see Cards). It is already sent, so it can't be taken back.
 - In a turn, `user.content` names each attachment by id; `attachments.content` (with the chat's id) opens
   it. Chats from before
@@ -756,13 +760,13 @@ POST /api/v1/sessions/<id>/submit
 
 ## Group chats
 
-A room is 2-6 bots and one ordered log. The owner's message is answered by the bots it @mentions (all of
-them when it mentions none, `@all`, `@everyone`), one at a time, then up to two more rounds for bots another
-bot @mentioned; a bot may pass. At most 3 rounds and 10 bot messages answer one message. A member machine's
-bot answers on its own machine.
+A room is 2-6 profiles and one ordered log. The owner's message is answered by the profiles it @mentions (all of
+them when it mentions none, `@all`, `@everyone`), one at a time, then up to two more rounds for profiles another
+profile @mentioned; a profile may pass. At most 3 rounds and 10 profile messages answer one message. A member machine's
+profile answers on its own machine.
 
 ```json
-{"id": "room-abc123", "name": "Main, Ops", "members": [{"id": "main", "botId": "main", "handle": "main", "displayName": "Main"}],
+{"id": "room-abc123", "name": "Main, Ops", "members": [{"id": "main", "profileId": "main", "handle": "main", "displayName": "Main"}],
  "createdAt": 1761139200000, "updatedAt": 1761139260000, "disbandedAt": null, "latestSeq": 8}
 ```
 
@@ -770,32 +774,32 @@ A log event: `{roomId, seq, id, kind, actor: {kind, id}, data, at}`. Kinds: `mes
 threadId}`), `turn.started` (`{memberId, turnId, threadId, discussionEventId, roundIndex, …}`),
 `message.member` (`{text, memberId, turnId, threadId, discussionEventId}`), `turn.settled` (`{turnId,
 messageEventId, passed}`), `turn.failed` (`{turnId, error}`), `room.activity` (`{status: "settled" |
-"bounded" | …, threadId, discussionEventId, memberId?}`, for example a bot waiting for an approval in its own
+"bounded" | …, threadId, discussionEventId, memberId?}`, for example a profile waiting for an approval in its own
 room session), `room.disbanded`. Each new event is pushed to owner sockets as `room.event`; `rooms.events`
 reads the log from any `seq`.
 
-## Bot settings
+## Profile settings
 
-`bots.settings` answers `{botId, config, effective, editableKeys, choices}`: `config` is the bot's entry as the
+`profiles.settings` answers `{profileId, config, effective, editableKeys, choices}`: `config` is the profile's entry as the
 gateway keeps it, `effective` what is in force (`displayName`, `description`, `model` as `provider/id`,
 `thinking`, `tools`, `approvals`, `recentChats`, `audience`, `default`, `instructions`,
 `instructionsFrom`), `editableKeys` what may be changed from here, and `choices` the models, tool groups and
-shared memory spaces to pick from, and for this gateway's bots the keys it can be given (`keys`, see Keys for bots). For a member's bot it comes from that machine, which shows only what members
+shared memory spaces to pick from, and for this gateway's profiles the keys it can be given (`keys`, see Keys for profiles). For a member's profile it comes from that machine, which shows only what members
 may change (never its host, workspace or keys), and changes need its "Let my other machines manage this
-one" switch (`not_allowed` until it is on). Without the switch a client can still read a shared bot's skills
-(`bots.skills`) and prompt (`bots.prompt`), list that machine's MCP servers and test one.
+one" switch (`not_allowed` until it is on). Without the switch a client can still read a shared profile's skills
+(`profiles.skills`) and prompt (`profiles.prompt`), list that machine's MCP servers and test one.
 
-`bots.choices` answers `{node, machines, models, toolGroups, spaces, defaults, editableKeys}`: `node` is the
+`profiles.choices` answers `{node, machines, models, toolGroups, spaces, defaults, editableKeys}`: `node` is the
 machine the choices are for, `machines` this gateway and its network members (`[{name, self, online}]`) to
-pick from, and `defaults` what a new bot there gets for the settings it leaves out (`{model, thinking,
+pick from, and `defaults` what a new profile there gets for the settings it leaves out (`{model, thinking,
 approvals, tools, recentChats}`).
 
 An MCP server: `{name, group, url, description, enabled, exposure, timeoutS, maxTimeoutS, healthCheckS, maxResultKB, tools:
-{include, exclude, readOnly}, trustReadOnlyHint, headers: [{name, value}], auth?, share?, unknownShare?, secrets: [{name, set}], botIds,
+{include, exclude, readOnly}, trustReadOnlyHint, headers: [{name, value}], auth?, share?, unknownShare?, secrets: [{name, set}], profileIds,
 warnings, status: {state, since, lastError, lastConnectedAt, offlineSince, nextAttemptAt, …}, toolCount,
-exposedCount, readOnlyCount, enabledForBot?}` (a server shared with this machine has `home` instead of `url`: see Shared MCP servers). A header value is a `{{secret:NAME}}` reference, a harmless
+exposedCount, readOnlyCount, enabledForProfile?}` (a server shared with this machine has `home` instead of `url`: see Shared MCP servers). A header value is a `{{secret:NAME}}` reference, a harmless
 literal, or `null` when its name looks like a credential; no key is ever returned. `maxResultKB` (whole number,
-4 to 256, default 64) is the most text of one result the bots get from the server, in KB of 1,024 bytes; a longer
+4 to 256, default 64) is the most text of one result the profiles get from the server, in KB of 1,024 bytes; a longer
 result reaches them cut to whole entries, with a note saying so. A member on an older version leaves it out of its
 servers and refuses it in an edit (`invalid_params`), so send it only when the owner changed it.
 
@@ -817,29 +821,29 @@ client secret is ever returned.
 ## Shared MCP servers
 
 With feature `mcp.shared`, the owner can let other machines use an MCP server that one machine runs (its **home**).
-The home keeps the URL, headers, keys and sign-in; the other machine's bots call its tools through the home.
+The home keeps the URL, headers, keys and sign-in; the other machine's profiles call its tools through the home.
 
 - **On the home**, `share` on the server: `"all"` (every machine, including ones that join later) or a list of machine
   names; absent when the server is local. Send `share` in `mcp.create` or `mcp.update` (`null` or `[]` stops sharing).
   `unknownShare` lists names that are not machines of this network (yet); they are also in `warnings`, and nothing is
-  refused for them. From another machine, a change to a member's `share` is any other edit of its servers: pass `botId`
-  of one of that member's bots; it is refused (`not_allowed`) until its "Let my other machines manage this one" switch
+  refused for them. From another machine, a change to a member's `share` is any other edit of its servers: pass `profileId`
+  of one of that member's profiles; it is refused (`not_allowed`) until its "Let my other machines manage this one" switch
   is on.
-- **On a machine the server is shared with**, `mcp.list` and `mcp.get` (also with `botId` of that machine's bots) show it
+- **On a machine the server is shared with**, `mcp.list` and `mcp.get` (also with `profileId` of that machine's profiles) show it
   after the machine's own servers as an `MCPServer`-like entry: `name` is `<server>-<home>` (what its tool group
   `mcp:<name>` and its tools `mcp__<name>__<tool>` use), `home: {node, server}` (`node` is the home's name, `server`
   its own name for it), `reachable` (the home answers now), `description` (the owner's), `exposure`, `timeoutS`,
-  `maxTimeoutS`, `maxResultKB`, `botIds` (this machine's bots that have it, and `enabledForBot` with `botId`),
+  `maxTimeoutS`, `maxResultKB`, `profileIds` (this machine's profiles that have it, and `enabledForProfile` with `profileId`),
   `status.state` as the home published it, or `offline` while the home is not reachable (calls then fail with
   "nothing was sent"; the last known tools stay listed), `toolCount`, `exposedCount`, `readOnlyCount`, and `toolList`:
   `[{name, readOnly}]` in `mcp.list`; `mcp.get` adds `modelName`, `title`, `description`, `exposed: true` and
   `inputSchema` (text from another machine, shown as such). `readOnly` is a boolean here (the home's published flag),
   where a local server's `toolList` has `"owner" | "hint" | false`. There is no `url`, `headers`, `secrets`, `auth`,
   `share` or `changes` (empty) on it; a client tells it by `home`.
-- **`mcp.setForBot`** with a shared name adds or removes `mcp:<name>` on a bot of that machine, as for a local server.
+- **`mcp.setForProfile`** with a shared name adds or removes `mcp:<name>` on a profile of that machine, as for a local server.
 - **Settings, Test, Sign In and Remove are the home's.** `mcp.update`, `mcp.delete`, `mcp.action` and the sign-in
   operations for a shared name answer `conflict`: `"cal-alpha" runs on alpha; change it there.`, with
-  `details: {home, server}`. A client sends the change to the home itself (`botId` of one of the home's bots, which needs
+  `details: {home, server}`. A client sends the change to the home itself (`profileId` of one of the home's profiles, which needs
   its manage switch, as for any member's server).
 - **`collisions`** in `mcp.list`: `[{home, server, localName, reason: "taken" | "invalid"}]`, shared servers left out
   because this machine already has a server by that name, or the name is not a valid one.
@@ -851,14 +855,14 @@ The home keeps the URL, headers, keys and sign-in; the other machine's bots call
 `{node, timeZone, defaults: {model, thinking, approvals, approvalTimeoutS, questionTimeoutS},
 chatTitles: {enabled, model}, hiddenModelProviders, addedRules, builtInGroundRules, review: {enabled, allowThreshold, timeoutMs, keyEnv,
 keySet}}`. `node` is the machine the settings are for. `builtInGroundRules` come with the software and cannot be
-changed; `addedRules` is the owner's text told to every bot after them (`null` for none; send `null` or "" to
+changed; `addedRules` is the owner's text told to every profile after them (`null` for none; send `null` or "" to
 remove it). `keySet` is whether the review's key is set on that machine. Both calls take `node` to read or
 change a network member's settings instead, which needs that machine's "Let other machines manage this
-machine" switch (`not_allowed` until it is on); its answer, `restartNeeded` included, is that machine's. `questionTimeoutS` is how long a bot's question waits (a day by default;
+machine" switch (`not_allowed` until it is on); its answer, `restartNeeded` included, is that machine's. `questionTimeoutS` is how long a profile's question waits (a day by default;
 it applies at once). `restartNeeded` names the settings that take effect only after a restart (time zone,
 approval timeout); until then the answer shows the values in force.
 
-`chatTitles` controls automatic naming of new chats on the machine running the bot. Both fields apply
+`chatTitles` controls automatic naming of new chats on the machine running the profile. Both fields apply
 immediately and may be patched independently. `enabled` defaults to `false`. Set `model` to `null` (the
 default) to use each chat's own model, or to a `provider/model` from that machine's available models.
 Choosing an unavailable model returns `invalid_params`. A generated title updates the existing chat title
@@ -881,7 +885,7 @@ which the gateway answers nothing: allow the call a long timeout (five minutes o
 (when `canRestart`), and the action stays `running` until the new process answers `actions.get`; otherwise it
 is `done` at once and its lines say to restart the gateway on its machine.
 
-**Configuration.** `gateway.reload` re-reads `config.yaml`: `added`, `removed` and `changed` are bot ids, and
+**Configuration.** `gateway.reload` re-reads `config.yaml`: `added`, `removed` and `changed` are profile ids, and
 `restartNeeded` names the changed settings that wait for a restart (empty when all applied). A file that does not
 load answers `invalid_params` with why, and the running configuration stays.
 
@@ -904,7 +908,7 @@ is `conflict` when the service's own environment sets the token (change it there
 
 ## Pi updates
 
-With feature `pi.updates`. Pi is the engine the gateway runs its bots on: six packages released together. The
+With feature `pi.updates`. Pi is the engine the gateway runs its profiles on: six packages released together. The
 gateway asks npm once a day for the newest release all six have; `pi.check` asks now.
 
 `pi.status`: `installed` is the release this gateway runs and `pinned` the one its code names; they differ after
@@ -939,9 +943,9 @@ The variables of the gateway's `secrets.env` and the ones its software looks for
 comes out: only whether it is set, where from, and its last characters.
 
 - **Listed**: every name in `secrets.env`, and every name the gateway's own features, `models.json`, fetched
-  model lists, bots and MCP servers refer to, set or not. A model provider's own key (the `keyEnv` of
+  model lists, profiles and MCP servers refer to, set or not. A model provider's own key (the `keyEnv` of
   `logins.list`) is listed when it is set (in `secrets.env` or by the environment), and while it is unset only
-  if a local bot's model is on that provider and the provider has no credential at all: not for the many
+  if a local profile's model is on that provider and the provider has no credential at all: not for the many
   providers nothing uses, nor for one signed in another way. Hidden model providers (`hiddenModelProviders`)
   follow the same rule: hiding changes the pickers, not what a key is for.
 - `usedBy` names a provider's key `models: <provider id>`, once for each provider that reads it, and
@@ -952,13 +956,13 @@ comes out: only whether it is set, where from, and its last characters.
   environment: `keys.set` and `keys.delete` answer `conflict`; change it there) or `unset`.
 - `hint`: the last four characters (`…7890`), `(short value)` for a value of 8 characters or fewer, `null`
   when not set. `keys.hint` answers the same for one key (`not_found` when it is not set).
-- A provider counts a key as soon as `keys.set` or `keys.delete` answers: `logins.list` and bots' `signIn` on
+- A provider counts a key as soon as `keys.set` or `keys.delete` answers: `logins.list` and profiles' `signIn` on
   that gateway (a member's too, for a key set or sent there) already reflect it. `logins.changed` names each
-  provider that reads the key or whose status changed, and `bots.changed` follows when a local bot's `signIn`
+  provider that reads the key or whose status changed, and `profiles.changed` follows when a local profile's `signIn`
   appeared, went or changed. A provider whose model list is fetched with its key (Neuralwatt) appears when the
   list has arrived, with its own `logins.changed`, and goes when the key is removed; `logins.list` keeps it, as
-  needing the key, while a local bot is on it (see Provider sign-ins). A list that arrives or fails to is also
-  followed by `bots.changed` when a local bot is on that provider. A key replaced while its list is being
+  needing the key, while a local profile is on it (see Provider sign-ins). A list that arrives or fails to is also
+  followed by `profiles.changed` when a local profile is on that provider. A key replaced while its list is being
   fetched is tried as soon as that fetch ends: what the old key brought, a list or a failure, is dropped, and
   the list stays on its way until the new key's fetch ends.
 - With feature `keys.send`, a key can go to network members over the encrypted link. `keys.set`'s `alsoOn`
@@ -976,26 +980,26 @@ comes out: only whether it is set, where from, and its last characters.
   with `alsoOn` is `invalid_params`. Without `node`, or with this gateway's own name, it is this gateway, as
   above. A member's keys are not listed here.
 
-### Keys for bots
+### Keys for profiles
 
-A key in Keys is only on the machine. A bot puts one in its web requests as `{{secret:NAME}}` (the
-`http_request` tool) once the owner has given it to that bot: the bot's `secrets` list in its config. The bot never
+A key in Keys is only on the machine. A profile puts one in its web requests as `{{secret:NAME}}` (the
+`http_request` tool) once the owner has given it to that profile: the profile's `secrets` list in its config. The profile never
 sees the value, but it can send it to any address, so nHermes's own keys (the gateway token, the notification,
-push and review keys, and every model provider's key, set or not) are never given to a bot. With feature
-`keys.bots`:
+push and review keys, and every model provider's key, set or not) are never given to a profile. With feature
+`keys.profiles`:
 
-- `keys.list` gives each key `botIds`, this gateway's bots that may use it, and `forBots`, false for nHermes's own
+- `keys.list` gives each key `profileIds`, this gateway's profiles that may use it, and `forProfiles`, false for nHermes's own
   keys.
-- `keys.setBots` gives the key to exactly the bots in `botIds` and takes it from the others. A key not set yet can
-  be given (the bots use it once it is). `invalid_params` for one of nHermes's own keys, a bad name or a member's bot
-  (its machine gives it keys in its own settings), `bot_not_found` for an unknown bot.
-- A bot's settings: `config.secrets` is its list, `choices.keys` (`[{name, set, description}]`) the keys it can be
-  given, and `bots.update` and `bots.create` take `secrets`. Adding one of nHermes's own keys is `invalid_params`;
-  a list that already names one keeps it. A member's bot has neither, and `secrets` is not among its
+- `keys.setProfiles` gives the key to exactly the profiles in `profileIds` and takes it from the others. A key not set yet can
+  be given (the profiles use it once it is). `invalid_params` for one of nHermes's own keys, a bad name or a member's profile
+  (its machine gives it keys in its own settings), `profile_not_found` for an unknown profile.
+- A profile's settings: `config.secrets` is its list, `choices.keys` (`[{name, set, description}]`) the keys it can be
+  given, and `profiles.update` and `profiles.create` take `secrets`. Adding one of nHermes's own keys is `invalid_params`;
+  a list that already names one keeps it. A member's profile has neither, and `secrets` is not among its
   `editableKeys`.
-- A bot that names a key from Keys it has not been given (set, and not one of nHermes's own) asks the owner first,
+- A profile that names a key from Keys it has not been given (set, and not one of nHermes's own) asks the owner first,
   in every mode, never Jev: an approval with `choices: ["once", "deny"]`, `keys: []` and `allowLabel` ("Let Ops use
-  WEATHER_API_KEY"). Allowing it adds the key to the bot's list for good, and the request then runs as any other
+  WEATHER_API_KEY"). Allowing it adds the key to the profile's list for good, and the request then runs as any other
   (a change still asks in Ask mode). Denying refuses the request. Work another machine started asks only when this
   machine lets other machines manage it (`managed`, see Network); otherwise the request is refused. A name not in
   Keys, or one of nHermes's own, is not asked about: the tool fails and says why.
@@ -1008,16 +1012,16 @@ an `items` array. Pages contain up to eight projects, pinned first, then by name
 
 - `name` is required (up to 120 characters). `instructions` defaults to empty (up to 16,000).
   `icon` and `color` default to `folder` and `caramel` (each up to 64). `archived` and `pinned` default to false.
-- `defaultBotId` defaults to null. Clients can offer this bot first and pass the chosen `botId` to
-  `sessions.create`. A project may contain chats with several local or member bots.
-- `mode` defaults to `standard` (the bot can also consult its usual memories). Use `project` to exclude
+- `defaultProfileId` defaults to null. Clients can offer this profile first and pass the chosen `profileId` to
+  `sessions.create`. A project may contain chats with several local or member profiles.
+- `mode` defaults to `standard` (the profile can also consult its usual memories). Use `project` to exclude
   those memories. Both modes restrict conversation recall to the project's shared chats and direct
   new memories to the project brief.
 - Each item has `id`, `kind` (`file` or `note`), `title` (up to 200), `body` (text up to 200,000) and
   `pinned` (false on creation unless supplied, preserved on replacement if omitted). A project holds
   up to 256 items with at most 1,000,000 characters of body text in total. Lengths count UTF-16 units.
 
-One owner chat can have one `projectId`. The same session stays in ordinary bot and activity lists.
+One owner chat can have one `projectId`. The same session stays in ordinary profile and activity lists.
 Assigning it shares the earlier conversation too. A `projectPrivate` chat can draw on project context
 but other chats cannot retrieve it. Setting this to true requires a project. Detaching clears it.
 Archiving a project keeps its context available. Archiving a chat excludes it from recall. A change of
@@ -1029,7 +1033,7 @@ still belong to the same project on this gateway and that the target is shared a
 
 **Member sockets.** A member sets `projectRelay: true` on `sessions.create` with `relay: true`, or on
 `sessions.update` for its own relayed owner chat. Both ends need the `projects` feature. The member
-running the bot requests `sessions.projectContext` with `id` and `action` (`prompt`, `search`, `read` or
+running the profile requests `sessions.projectContext` with `id` and `action` (`prompt`, `search`, `read` or
 `remember`), plus `query?`, `page?`, `ref?` (chat or item id), `title?`, `body?` and `pinned?` as needed.
 The initiating gateway verifies the member and derives the project from that chat. It returns
 `{mode, text}`, with a null mode after detachment. In the other direction, the initiating gateway can
@@ -1038,9 +1042,9 @@ it relayed. This returns `{text}`. Pages start at one.
 
 ## Memory
 
-With feature `memory`, the owner reads and edits what this gateway's bots remember. Each item belongs to one
-owner: a local bot (`owner` is its id) or a shared space (`owner` is `shared:<space>`), which the bots that list
-it can all read and write. A bot's list holds its own items only, not its spaces'. An item:
+With feature `memory`, the owner reads and edits what this gateway's profiles remember. Each item belongs to one
+owner: a local profile (`owner` is its id) or a shared space (`owner` is `shared:<space>`), which the profiles that list
+it can all read and write. A profile's list holds its own items only, not its spaces'. An item:
 
 ```json
 {"id": 12, "owner": "main", "kind": "fact", "title": "Router", "body": "The router is in the hall.",
@@ -1048,17 +1052,17 @@ it can all read and write. A bot's list holds its own items only, not its spaces
 ```
 
 - `id` is a number. `kind` is `fact` or `note`; `title` and `tags` may be empty. `source` says where it came
-  from: `owner` (added here or in the panel), `session:<chat id>` (the bot saved it in that chat) or empty.
-  Pinned items are kept in front of the bot in every chat. Items added here are `fact`s with no tags.
+  from: `owner` (added here or in the panel), `session:<chat id>` (the profile saved it in that chat) or empty.
+  Pinned items are kept in front of the profile in every chat. Items added here are `fact`s with no tags.
 - `memory.list` answers pinned items first, then the newest changed, at most 300 (`limit` up to 500). With `q`
   it searches instead and answers the best matches first, at most 50. There are no further pages
   (`nextCursor` is `null`).
 - `memory.update` changes only what it is given. `body` cannot be blank; `title` can be emptied.
 - Naming the `owner` is required for every change, and another owner's item answers `not_found`.
-- `memory.spaces` lists the spaces this gateway's bots name, and any that still hold items though no bot lists
-  them (`bots: []`). An `owner` for a space not listed there answers `not_found`.
-- A network member's bot keeps its memory on its own machine: `not_available` (connect to that machine).
-  `bot_not_found` for an unknown bot.
+- `memory.spaces` lists the spaces this gateway's profiles name, and any that still hold items though no profile lists
+  them (`profiles: []`). An `owner` for a space not listed there answers `not_found`.
+- A network member's profile keeps its memory on its own machine: `not_available` (connect to that machine).
+  `profile_not_found` for an unknown profile.
 - A key the gateway knows is shown as `[redacted]`.
 - There is no event when memory changes: list again.
 
@@ -1083,7 +1087,7 @@ With feature `network`, the owner manages the network of machines this gateway i
   `encrypted: false` is a member joined by an old version: it cannot be reached until it is removed and joined
   again. Members' versions are not known.
 - **`managed`** ("Let my other machines manage this one") is off until the owner turns it on, and is about this
-  gateway only: what *other* machines may do *here*. Create, edit and remove its bots (also ones not shared with
+  gateway only: what *other* machines may do *here*. Create, edit and remove its profiles (also ones not shared with
   the network), switch skills, read their system prompts, add, edit, remove and test its MCP servers, change its
   gateway settings, start and answer sign-ins to model providers here (no token leaves this machine), set keys
   in its secrets.env, and, in work another machine started here, ask the owner to change its settings (each
@@ -1096,7 +1100,7 @@ With feature `network`, the owner manages the network of machines this gateway i
   `invalid_params`; an inviter that cannot be reached `member_offline`.
 - **Leaving** (`network.leave`) forgets every member here and tells each one it can reach. A member that is
   off at that moment is not told later: it keeps listing this machine until it is removed there. Joining again
-  needs a new code. Chats with the members' bots stay in the list but can no longer be answered.
+  needs a new code. Chats with the members' profiles stay in the list but can no longer be answered.
 - **Removing** (`network.remove`) takes a member out of the whole network. The others are told, now or when
   they are next reachable; the removed machine only if it is reachable now (otherwise it keeps its list until
   its owner leaves there). It has to join again with a new code.
@@ -1104,7 +1108,7 @@ With feature `network`, the owner manages the network of machines this gateway i
   reachable (`member_offline` otherwise, and this side keeps the old key). The old one keeps open links alive
   for ten minutes. If the member took the new key but its answer was lost, the link stops working after those
   ten minutes: remove the machine and join it again.
-- Errors: `not_found` for a name that is not a member. A membership change also sends `bots.changed`.
+- Errors: `not_found` for a name that is not a member. A membership change also sends `profiles.changed`.
 
 ## Provider sign-ins
 
@@ -1139,7 +1143,7 @@ order, and one more kind that is not on the machine yet (below):
   owner has to sign in again, and a time near or past is no problem by itself. Absent when unknown, or when the
   sign-in never runs out.
 - `lastError` (absent otherwise): why the last renewal of the stored sign-in failed (a model call could not
-  use it), in words. While there is one, bots on the provider say `needs signing in again`. Signing in,
+  use it), in words. While there is one, profiles on the provider say `needs signing in again`. Signing in,
   signing out or a working model call clears it; a restart forgets it until the next failure. A sign-in
   attempt that fails does not set it: the stored sign-in may still work, and the failure is that attempt's own
   `state: "failed"` and `message`.
@@ -1147,9 +1151,9 @@ order, and one more kind that is not on the machine yet (below):
   or another device; a client may show it instead of starting one.
 
 A provider whose model list is fetched with its key (Neuralwatt) is not on the machine while that key is
-unset. It is listed all the same while one of that machine's own bots is set to one of its models, as
+unset. It is listed all the same while one of that machine's own profiles is set to one of its models, as
 `{id, name, oauth: null, apiKey: true, keyEnv, status: {kind: "none"}}`, so a client can point out the
-missing key. No such bot, no entry (a bot moved on or off it sends `bots.changed`, not `logins.changed`). With
+missing key. No such profile, no entry (a profile moved on or off it sends `profiles.changed`, not `logins.changed`). With
 the key set it is listed once the model list has arrived, and not while the list is fetched or after it could
 not be.
 
@@ -1188,7 +1192,7 @@ not be.
 
 ## MCP server sign-ins
 
-With feature `mcp.oauth`, an MCP server that signs in with OAuth (`auth` on the server, see Bot settings) is
+With feature `mcp.oauth`, an MCP server that signs in with OAuth (`auth` on the server, see Profile settings) is
 signed in to from the app, the panel or `nhermes mcp sign-in`. The server is `needs_sign_in` until then: it has
 no connection, its tools stay declared from the last time it was connected, and a call to one answers that the
 server needs a sign-in. The sign-in is made on the machine that uses the server and its tokens stay there; only
@@ -1210,27 +1214,27 @@ optional and `server` added.
   10 minutes fails; one open per server and four per machine (`conflict`). When it is done the server connects at
   once: read it with `mcp.get`.
 - A server open for sign-in shows its session id as `auth.open`; a client that is told `conflict` joins that session.
-- **Machines:** pass `botId` of a member's bot to act on that machine's server, as the other `mcp.*` operations do
+- **Machines:** pass `profileId` of a member's profile to act on that machine's server, as the other `mcp.*` operations do
   (`name` is the member's server name). The member refuses (`not_allowed`, with a message to show) until its "Let
   my other machines manage this one" switch is on; `member_offline` when it cannot be reached. Pass the same
-  `botId` to `mcp.signInGet`, `mcp.signInAnswer` and `mcp.signInCancel`. The pasted address carries a one-time
+  `profileId` to `mcp.signInGet`, `mcp.signInAnswer` and `mcp.signInCancel`. The pasted address carries a one-time
   code that only that machine can use; no token crosses the link, and the member logs the calling machine's name.
 - **A renewal that fails for good** ends in `needs_sign_in` with `auth.lastError`, one notification, and a push of
   kind `signin` (see Push notifications) with `mcpServer` in place of `provider`.
 
 ## Scheduled tasks
 
-A job: `{id, name, botId, prompt, schedule, scheduleDetail: {kind, timezone}, timezone, deliver, notify,
+A job: `{id, name, profileId, prompt, schedule, scheduleDetail: {kind, timezone}, timezone, deliver, notify,
 context, mode, model, skills, enabled, state: "active" | "running" | "paused" | "completed", nextRunAt,
 lastRunAt, lastStatus, lastError, sessionId, createdAt, updatedAt}`. `mode` is the task's own approval mode, set
-only by the owner (the bot's schedule tools cannot), or `null` for its bot's. A run's card waits, and notifies, until the task comes due again. A run: `{id, jobId, trigger, status,
+only by the owner (the profile's schedule tools cannot), or `null` for its profile's. A run's card waits, and notifies, until the task comes due again. A run: `{id, jobId, trigger, status,
 startedAt, finishedAt, summary, error, notified, sessionId}`. `sessionId` is the job's chat, where its runs are.
 
 ## Usage analytics
 
 `{days, daily: [{day, input, output, cacheRead, reasoning, cost, calls, sessions}], byModel: [{model, …}],
-totals: {…}}`: every model call in the bots' chats over the last `days` (in the gateway's time zone), cost in
-USD. A member's bot's chats are on its own machine and count there.
+totals: {…}}`: every model call in the profiles' chats over the last `days` (in the gateway's time zone), cost in
+USD. A member's profile's chats are on its own machine and count there.
 
 ## Push notifications
 
@@ -1239,24 +1243,24 @@ registered with `devices.register` (register again on every connection: tokens c
 `{id, platform, environment, bundleId, name, tokenEnd, createdAt, lastSeenAt, lastError}`; the token itself
 never comes back. A token Apple says is gone is removed.
 
-Chat alerts keep a short topic in the heading with the bot. Their body starts with the final answer,
+Chat alerts keep a short topic in the heading with the profile. Their body starts with the final answer,
 the question, the approval reason or the failure. The full command stays in the approval card. When
 naming is still pending, a shortened opening line provides context without delaying the notification.
 
 Each notification carries `aps` (alert, sound, `category`, `thread-id`: the chat, `interruption-level`) and
-`nh: {kind, gateway, sessionId?, botId?, approvalId?, provider?, mcpServer?, node?}`. `kind`: `approval` (category
+`nh: {kind, gateway, sessionId?, profileId?, approvalId?, provider?, mcpServer?, node?}`. `kind`: `approval` (category
 `NH_APPROVAL`, for
 actions Approve once and Deny, answered with `approvals.answer`), `settled` (the same approval answered, timed
 out or withdrawn: it replaces the approval's notification quietly, `NH_INFO`), `turn` and `notice`
-(`NH_TURN`), `error` (`NH_ERROR`), `cron` (a scheduled task's result), `test`, `question` (a bot's question,
+(`NH_TURN`), `error` (`NH_ERROR`), `cron` (a scheduled task's result), `test`, `question` (a profile's question,
 `NH_QUESTION`, time-sensitive and without actions: tapping it opens the chat at the question; a `settled`
 replaces it the same way), `signin` (`NH_SIGNIN`: a provider's or an MCP server's sign-in can no longer be renewed, sent once
 until it works again). A `signin` notification has no chat: `provider` is the provider's id and `node` the name of the
 machine to sign in (the sending gateway's own name, or a member's when its notification was forwarded), as the
 `logins.*` operations take it, so tapping it opens that sign-in; its collapse id is `signin-<node>-<provider>`.
 For an MCP server, `mcpServer` (its name) is sent instead of `provider`, `node` is the machine that has it, and the
-collapse id is `signin-<node>-mcp-<server>`: tapping it opens that server's sign-in (`mcp.signIn`, with `botId` of one
-of that machine's bots when it is not this gateway).
+collapse id is `signin-<node>-mcp-<server>`: tapping it opens that server's sign-in (`mcp.signIn`, with `profileId` of one
+of that machine's profiles when it is not this gateway).
 An approval's notification has
 the collapse id `approval-<id>`, so a client's own notification for it with that identifier is replaced
 rather than doubled. A chat another network member started here is that member's to notify.
@@ -1265,7 +1269,7 @@ rather than doubled. A chat another network member started here is that member's
 
 ```json
 {
-  "id": "a1b2c3d4e5f6", "sessionId": "…", "botId": "main", "kind": "approval", "toolName": "bash",
+  "id": "a1b2c3d4e5f6", "sessionId": "…", "profileId": "main", "kind": "approval", "toolName": "bash",
   "command": "rm -rf ./tmpdir; echo cleaned", "description": "run rm (it may change something)",
   "choices": ["once", "chat", "deny"], "keys": ["rm"], "chatLabel": "Allow all rm commands in this chat",
   "allowLabel": null, "createdAt": 1761139200000, "toolCallId": "call_7", "callSessionId": "…"
@@ -1276,15 +1280,15 @@ rather than doubled. A chat another network member started here is that member's
 call runs in (a delegated task's own session) and `toolCallId` the tool item it holds. `once` lets this call
 run, `chat` allows every later call with the same `keys` for the rest of the chat (a client labels that button
 with `chatLabel`), `deny` refuses it. `allowLabel`, when not `null`, is how the client labels the `once` button
-because allowing does more than run this call: a bot's request for a key (see Keys for bots) gives it the key. `choices` lists what the card offers: the always-ask list (wiping disks,
+because allowing does more than run this call: a profile's request for a key (see Keys for profiles) gives it the key. `choices` lists what the card offers: the always-ask list (wiping disks,
 rebooting, SSH access) offers only `once` and `deny`. A request no one answers is denied when the gateway's approval timeout passes.
-`kind` is `approval`, or `question` for a bot's question (see Questions), which carries `caption` and
+`kind` is `approval`, or `question` for a profile's question (see Questions), which carries `caption` and
 `questions` instead of `command`, `keys` and `chatLabel`.
 
 When an approval is asked depends on the work's mode (`docs/SECURITY.md`): reading never asks; a change asks
 in `ask` mode, goes to the permission review first in `smart` mode, and runs in `yolo`; the always-ask list,
-changes to the gateway and a bot's request for a key ask in every mode; the gateway's own files are refused. Delegated work runs in the
-strictest mode of its chat and every bot it passed through.
+changes to the gateway and a profile's request for a key ask in every mode; the gateway's own files are refused. Delegated work runs in the
+strictest mode of its chat and every profile it passed through.
 
 ## Usage
 

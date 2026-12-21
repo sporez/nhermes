@@ -1,5 +1,5 @@
 // Picture cards (src/tools/cards.ts, src/core/attachments.ts keepPicture): a screenshot a tool returned, shown by
-// its handle, or a picture file on the bot's machine, shown by path. The picture is kept as an attachment of the
+// its handle, or a picture file on the profile's machine, shown by path. The picture is kept as an attachment of the
 // chat that the card names; it counts as sent, so it can't be withdrawn.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -29,7 +29,7 @@ async function setup() {
 	const { models, faux } = fauxModels();
 	const config = testConfig(t.dir, [{ name: "main", default: true, instructions: "test", tools: ["shots"] }]);
 	const core = await testCore(t.dir, { models, config, features: () => [{ groups: new Map([["shots", [shot]]]) }] });
-	const workspace = core.bots.require("main").workspace!;
+	const workspace = core.profiles.require("main").workspace!;
 	mkdirSync(workspace, { recursive: true });
 	return {
 		core,
@@ -109,7 +109,7 @@ test("show with only on a picture is refused plainly", async () => {
 	}
 });
 
-test("show {card: image, path} reads a picture file on the bot's machine", async () => {
+test("show {card: image, path} reads a picture file on the profile's machine", async () => {
 	const s = await setup();
 	try {
 		const path = join(s.workspace, "chart.png");

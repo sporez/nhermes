@@ -1,11 +1,11 @@
-// The owner's chats with a network member's bot, on the client API (docs/API.md "Chats with a member's bot").
+// The owner's chats with a network member's profile, on the client API (docs/API.md "Chats with a member's profile").
 // The chat is catalogued here (title, preview, pins) under the id its conversation has on the member;
 // everything else is the member's: this gateway passes the app's calls on over the member's /api/v1 socket
-// (TLS-PSK) and its events back, with the member's bot ids turned into the `<bot>-<node>` ids used here. The
-// member's approval requests and its bots' questions for these chats are asked here through this gateway's own
-// approvals, so they reach the owner the same way a local bot's do, and the answer goes back.
+// (TLS-PSK) and its events back, with the member's profile ids turned into the `<profile>-<node>` ids used here. The
+// member's approval requests and its profiles' questions for these chats are asked here through this gateway's own
+// approvals, so they reach the owner the same way a local profile's do, and the answer goes back.
 import { type Approvals, forwardedRequest, fromMachine } from "../core/approvals.ts";
-import type { Bot, Bots } from "../core/bots.ts";
+import type { Profile, Profiles } from "../core/profiles.ts";
 import type { ProjectAnswer, ProjectRequest } from "../core/project-context.ts";
 import { cardNote } from "../core/cards.ts";
 import type { Hub } from "../core/events.ts";
@@ -21,7 +21,7 @@ const log = logger("member-chats");
 
 export type MemberChatsDeps = {
 	sessions: () => Sessions;
-	bots: Bots;
+	profiles: Profiles;
 	members: Members;
 	approvals: Approvals;
 	hub: Hub;
@@ -53,11 +53,11 @@ class Link {
 	async call<T = Record<string, unknown>>(op: string, params: Record<string, unknown>, timeoutMs?: number): Promise<T> {
 		const c = await this.connect();
 		if (params.projectRelay && (!Array.isArray(c.hello.features) || !c.hello.features.includes("projects"))) {
-			throw new RemoteError("not_available", `Update ${this.name} before using its bots in a project.`);
+			throw new RemoteError("not_available", `Update ${this.name} before using its profiles in a project.`);
 		}
 		// A member that does not know a quick chat's options would keep the chat, or give it the owner's memory.
 		if ((params.ephemeral === true || params.context === false) && (!Array.isArray(c.hello.features) || !c.hello.features.includes("sessions.quick"))) {
-			throw new RemoteError("not_available", `Update ${this.name} before starting a quick chat with its bots.`);
+			throw new RemoteError("not_available", `Update ${this.name} before starting a quick chat with its profiles.`);
 		}
 		return c.call<T>(op, params, timeoutMs);
 	}
@@ -116,7 +116,7 @@ export class MemberChats {
 	private readonly links = new Map<string, Link>();
 	private readonly listeners = new Map<string, Set<Listener>>();
 	private readonly running = new Set<string>();
-	/** The wake-ups each chat's bot has set on the member, as it last reported them. */
+	/** The wake-ups each chat's profile has set on the member, as it last reported them. */
 	private readonly wakes = new Map<string, WakeUpJson[]>();
 	/** Keep all parts for the catalogue and the start of just the final reply for its notification. */
 	private readonly replies = new Map<string, { parts: string[]; start: number }>();
@@ -155,12 +155,12 @@ export class MemberChats {
 		return this.link(node).call("sessions.projectContext", { id, ...request });
 	}
 
-	/** Starts a chat with a member's bot; it is the owner's own chat there (`relay`), not delegated work. */
-	async create(bot: Bot, opts: ProjectAssignment & { title?: string; source?: string; ephemeral?: boolean; context?: boolean }): Promise<SessionRow> {
-		const remote = this.remoteOf(bot);
+	/** Starts a chat with a member's profile; it is the owner's own chat there (`relay`), not delegated work. */
+	async create(profile: Profile, opts: ProjectAssignment & { title?: string; source?: string; ephemeral?: boolean; context?: boolean }): Promise<SessionRow> {
+		const remote = this.remoteOf(profile);
 		quickAllowed(opts);
 		const r = await this.link(remote.nodeId).call<{ session: { id: string } }>("sessions.create", {
-			botId: remote.bot,
+			profileId: remote.profile,
 			relay: true,
 			...(opts.projectId ? { projectRelay: true } : {}),
 			...(opts.title ? { title: opts.title } : {}),
@@ -169,12 +169,12 @@ export class MemberChats {
 		});
 		const id = r.session.id;
 		if (!id) throw new RemoteError("internal", `${remote.node} did not start a chat`);
-		return this.d.sessions().registerRemote(id, bot.name, remote.nodeId, { ...opts, source: opts.source ?? "app" });
+		return this.d.sessions().registerRemote(id, profile.name, remote.nodeId, { ...opts, source: opts.source ?? "app" });
 	}
 
-	/** Passes one call about a chat with a member's bot to the member; its answer comes back with local ids. */
+	/** Passes one call about a chat with a member's profile to the member; its answer comes back with local ids. */
 	async forward(row: SessionRow, op: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
-		const bot = this.botOf(row);
+		const profile = this.profileOf(row);
 		const r = await this.link(row.remote_node!).call<Record<string, unknown>>(op, { ...params, id: row.id });
 		if (op === "sessions.submit" || op === "sessions.steer") {
 			const text = typeof params.text === "string" ? params.text : "";
@@ -189,13 +189,13 @@ export class MemberChats {
 			const model = typeof provider === "string" && provider && typeof id === "string" && id ? `${provider}/${id}`.slice(0, 200) : undefined;
 			this.d.sessions().recordRemote(row.id, { model, thinking: thinkingLevel(s.thinking), title: typeof s.title === "string" ? s.title : undefined });
 		}
-		return localize(r, bot);
+		return localize(r, profile);
 	}
 
-	/** A call about one of a member's bots that is not about a chat (its models). */
-	async forBot(bot: Bot, op: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
-		const remote = this.remoteOf(bot);
-		return localize(await this.link(remote.nodeId).call<Record<string, unknown>>(op, { ...params, botId: remote.bot }), bot);
+	/** A call about one of a member's profiles that is not about a chat (its models). */
+	async forProfile(profile: Profile, op: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+		const remote = this.remoteOf(profile);
+		return localize(await this.link(remote.nodeId).call<Record<string, unknown>>(op, { ...params, profileId: remote.profile }), profile);
 	}
 
 	/** The chat was deleted here: delete it on the member too (best effort). */
@@ -306,7 +306,7 @@ export class MemberChats {
 			case "session.deleted":
 				return;
 		}
-		if (e.sessionId) this.emit(id, localize(e as unknown as Record<string, unknown>, this.botOf(row)) as unknown as ApiEvent);
+		if (e.sessionId) this.emit(id, localize(e as unknown as Record<string, unknown>, this.profileOf(row)) as unknown as ApiEvent);
 	}
 
 	private emit(id: string, e: ApiEvent): void {
@@ -323,7 +323,7 @@ export class MemberChats {
 		if (next.length) this.wakes.set(id, next);
 		else this.wakes.delete(id);
 		const row = this.d.sessions().get(id);
-		if (row) this.d.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+		if (row) this.d.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
 	}
 
 	private setRunning(id: string, running: boolean): void {
@@ -334,7 +334,7 @@ export class MemberChats {
 			this.release(id);
 		}
 		const row = this.d.sessions().get(id);
-		if (row) this.d.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+		if (row) this.d.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
 	}
 
 	/** A member's approval request for a chat catalogued here is asked here, and the answer goes back. */
@@ -347,7 +347,7 @@ export class MemberChats {
 		this.asks.set(a.id, controller);
 		try {
 			const request = forwardedRequest(a);
-			const answer = await this.d.approvals.relay(request, { sessionId: row.id, bot: row.bot, description: fromMachine(node, request.description) }, controller.signal);
+			const answer = await this.d.approvals.relay(request, { sessionId: row.id, profile: row.profile, description: fromMachine(node, request.description) }, controller.signal);
 			if (!controller.signal.aborted) await this.link(nodeId).call("approvals.answer", { id: a.id, ...answer });
 		} catch (error) {
 			log.warn("approval for a member's chat not answered there", { session: row.id, error: String(error) });
@@ -367,27 +367,27 @@ export class MemberChats {
 		return link;
 	}
 
-	private remoteOf(bot: Bot): NonNullable<Bot["remote"]> {
-		if (!bot.remote) throw new RemoteError("bot_not_found", `No bot with id ${bot.name}.`);
-		return bot.remote;
+	private remoteOf(profile: Profile): NonNullable<Profile["remote"]> {
+		if (!profile.remote) throw new RemoteError("profile_not_found", `No profile with id ${profile.name}.`);
+		return profile.remote;
 	}
 
-	private botOf(row: SessionRow): Bot {
-		const bot = this.d.bots.get(row.bot);
-		if (!bot?.remote) throw new RemoteError("bot_not_found", `${row.bot} is no longer in the network`);
-		return bot;
+	private profileOf(row: SessionRow): Profile {
+		const profile = this.d.profiles.get(row.profile);
+		if (!profile?.remote) throw new RemoteError("profile_not_found", `${row.profile} is no longer in the network`);
+		return profile;
 	}
 }
 
 type RemoteApproval = { id: string; sessionId: string } & Record<string, unknown>;
 
-/** The member names its bot by its own name; here it is `<bot>-<node>`. */
-function localize<T>(value: T, bot: Bot): T {
+/** The member names its profile by its own name; here it is `<profile>-<node>`. */
+function localize<T>(value: T, profile: Profile): T {
 	const fix = (v: unknown): void => {
 		if (!v || typeof v !== "object") return;
 		if (Array.isArray(v)) return v.forEach(fix);
 		const o = v as Record<string, unknown>;
-		if (o.botId === bot.remote?.bot) o.botId = bot.name;
+		if (o.profileId === profile.remote?.profile) o.profileId = profile.name;
 		for (const x of Object.values(o)) if (x && typeof x === "object") fix(x);
 	};
 	fix(value);

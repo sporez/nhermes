@@ -1,7 +1,7 @@
-// Questions (src/tools/ask.ts, src/core/questions.ts): the bot's `ask` waits on the approvals path, in Waiting for
+// Questions (src/tools/ask.ts, src/core/questions.ts): the profile's `ask` waits on the approvals path, in Waiting for
 // You and the chat's snapshot, until the owner answers by values or by typing in the chat, dismisses it, stops
-// the run, or the timeout passes; the answer is the call's result and the bot carries on in the same turn; the
-// call is a `question` card item live and in history; a restart asks again; a member's bot's question is asked
+// the run, or the timeout passes; the answer is the call's result and the profile carries on in the same turn; the
+// call is a `question` card item live and in history; a restart asks again; a member's profile's question is asked
 // on the gateway the app is connected to; and a question notifies.
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
@@ -56,7 +56,7 @@ const replyWithAnswer: FauxResponseFactory = (context) => {
 	return fauxAssistantMessage([fauxText(`Planned. (${text.split("\n")[0]})`)]);
 };
 
-type Approval = { id: string; sessionId: string; botId: string; kind: string; toolName: string; description: string; caption: string; questions: unknown[]; choices: string[]; toolCallId: string | null; command?: string };
+type Approval = { id: string; sessionId: string; profileId: string; kind: string; toolName: string; description: string; caption: string; questions: unknown[]; choices: string[]; toolCallId: string | null; command?: string };
 type Item = { type: string; id: string; kind?: string; caption?: string; data?: { questions: unknown[]; answers: unknown }; name?: string; status?: string; result?: { text: string } };
 
 async function start(c: ApiSocketClient, steps: (ReturnType<typeof fauxAssistantMessage> | FauxResponseFactory)[]) {
@@ -71,7 +71,7 @@ async function start(c: ApiSocketClient, steps: (ReturnType<typeof fauxAssistant
 const finished = (sid: string) => (e: ApiEvent) => e.event === "turn.finished" && e.sessionId === sid;
 const lastTurn = async (sid: string) => (await api()<{ items: { status: string; items: Item[] }[] }>(`GET /sessions/${sid}/turns`)).items.at(-1)!;
 
-test("a question waits in Waiting for You and the snapshot; values answer it and the bot carries on in the same turn", async () => {
+test("a question waits in Waiting for You and the snapshot; values answer it and the profile carries on in the same turn", async () => {
 	const a = await ApiSocketClient.connect(server.port);
 	const b = await ApiSocketClient.connect(server.port);
 	try {
@@ -127,7 +127,7 @@ test("a question waits in Waiting for You and the snapshot; values answer it and
 	}
 });
 
-test("dismissed: the bot is told the owner didn't answer, and the card shows no answers", async () => {
+test("dismissed: the profile is told the owner didn't answer, and the card shows no answers", async () => {
 	const a = await ApiSocketClient.connect(server.port);
 	try {
 		const { sid, approval } = await start(a, [askCall(), replyWithAnswer]);
@@ -245,7 +245,7 @@ test("a question notifies at once, without approval actions, and its banner is r
 });
 
 test("in a scheduled run, a question waits no longer than the task's next occurrence", async () => {
-	const job = core.scheduler.create({ name: "Dinner", bot: "main", prompt: "plan dinner", schedule: "every 1h", notify: "never" });
+	const job = core.scheduler.create({ name: "Dinner", profile: "main", prompt: "plan dinner", schedule: "every 1h", notify: "never" });
 	// The next occurrence is moments away; the question timeout (30 s here) is not what ends it.
 	core.db.run("UPDATE jobs SET next_run_at = ? WHERE id = ?", Date.now() / 1000 + 0.3, job.id);
 	faux.setResponses([askCall(), replyWithAnswer]);
@@ -267,7 +267,7 @@ test("in a scheduled run, a question waits no longer than the task's next occurr
 	}
 });
 
-test("a question waiting at a restart is asked again, and its answer reaches the bot", async () => {
+test("a question waiting at a restart is asked again, and its answer reaches the profile", async () => {
 	const { dir, cleanup } = await tempDir();
 	const config = testConfig(dir);
 	try {
@@ -303,14 +303,14 @@ test("a question waiting at a restart is asked again, and its answer reaches the
 	}
 });
 
-test("a member's bot asks: the question is asked on the gateway the app is connected to, and answered back there", async () => {
+test("a member's profile asks: the question is asked on the gateway the app is connected to, and answered back there", async () => {
 	const { dir, cleanup } = await tempDir();
-	const gw = async (name: string, bots: Parameters<typeof testConfig>[1]) => {
+	const gw = async (name: string, profiles: Parameters<typeof testConfig>[1]) => {
 		const d = join(dir, name);
 		const f = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }], tokensPerSecond: 400 });
 		const m = createModels();
 		m.setProvider(f.provider);
-		const c = await testCore(d, { models: m, config: testConfig(d, bots, { node: { name } }) });
+		const c = await testCore(d, { models: m, config: testConfig(d, profiles, { node: { name } }) });
 		const s = await startServer(c, { host: "127.0.0.1", port: 0 });
 		return { core: c, server: s, faux: f };
 	};
@@ -320,7 +320,7 @@ test("a member's bot asks: the question is asked on the gateway the app is conne
 	try {
 		await beta.core.members.join(alpha.core.members.invite().code);
 		await alpha.core.roster.sync();
-		const { session } = await app.call<{ session: { id: string } }>("sessions.create", { botId: "nasbot-beta" });
+		const { session } = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "nasbot-beta" });
 		const sid = session.id;
 		await app.call("sessions.subscribe", { id: sid });
 		told.length = 0;
@@ -330,10 +330,10 @@ test("a member's bot asks: the question is asked on the gateway the app is conne
 		const q = asked.data.approval as Approval;
 		assert.equal(q.kind, "question");
 		assert.equal(q.sessionId, sid);
-		assert.equal(q.botId, "nasbot-beta");
+		assert.equal(q.profileId, "nasbot-beta");
 		assert.equal(q.description, "from beta: Dinner plans");
 		assert.deepEqual(q.questions, QUESTIONS);
-		assert.equal(beta.core.approvals.allPending().length, 1, "beta's bot waits on its own question");
+		assert.equal(beta.core.approvals.allPending().length, 1, "beta's profile waits on its own question");
 		await app.call("approvals.answer", { id: q.id, values: { cuisine: "pizza", time: "8" } });
 		await app.waitEvent(finished(sid), 20000);
 		assert.equal(told[0], "The owner answered:\nWhich cuisine? Pizza\nWhat time? \"8\"");

@@ -1,11 +1,11 @@
 // Provider sign-ins on the client API: the owner lists providers, signs this machine in (a device code, prompts,
-// a pasted address), cancels and signs out, bots on a provider that needs signing in say so, and the same calls
+// a pasted address), cancels and signs out, profiles on a provider that needs signing in say so, and the same calls
 // reach a network member that allows it. A member never calls them and never sees which sign-ins are missing.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { BotConfig } from "../../src/config.ts";
+import type { ProfileConfig } from "../../src/config.ts";
 import { ApiClient } from "../../src/remote/api-client.ts";
 import { startServer } from "../../src/server.ts";
 import { fauxModels, tempDir, testConfig, testCore } from "../helpers.ts";
@@ -14,7 +14,7 @@ import { fakeLogins } from "./fake-logins.ts";
 
 type Obj = Record<string, any>;
 
-async function gateway(dir: string, name: string, spare: string[] = [], extra: BotConfig[] = []) {
+async function gateway(dir: string, name: string, spare: string[] = [], extra: ProfileConfig[] = []) {
 	const d = join(dir, name);
 	const fake = fakeLogins(fauxModels().models, spare);
 	const config = testConfig(d, [{ name: `${name}main`, default: true }, { name: `${name}ops`, model: "dev/dev-1" }, ...extra], { node: { name } });
@@ -23,7 +23,7 @@ async function gateway(dir: string, name: string, spare: string[] = [], extra: B
 	return { core, config, server, fake, port: server.port, api: http(server.port) };
 }
 
-async function alone(spare: string[] = [], extra: BotConfig[] = []) {
+async function alone(spare: string[] = [], extra: ProfileConfig[] = []) {
 	const t = await tempDir();
 	const g = await gateway(t.dir, "alpha", spare, extra);
 	return {
@@ -39,7 +39,7 @@ async function alone(spare: string[] = [], extra: BotConfig[] = []) {
 const login = async (p: Promise<Obj>) => (await p).login as Obj;
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code: string }) => e.code);
 const provider = async (api: ReturnType<typeof http>, id: string) => ((await api<Obj>("GET /logins")).providers as Obj[]).find((p) => p.id === id)!;
-const signInOf = async (api: ReturnType<typeof http>, id: string) => ((await api<Obj>(`GET /bots/${id}`)).bot as Obj).signIn as Obj | undefined;
+const signInOf = async (api: ReturnType<typeof http>, id: string) => ((await api<Obj>(`GET /profiles/${id}`)).profile as Obj).signIn as Obj | undefined;
 /** Resolves with the `n`th `logins.changed` event the socket has had. */
 const changed = (app: ApiSocketClient, n: number) => app.waitEvent((e) => e.event === "logins.changed" && app.eventsOf("logins.changed").indexOf(e) === n - 1);
 
@@ -57,8 +57,8 @@ test("the app lists providers, signs one in with a device code, and signs it out
 		assert.deepEqual(await provider(g.api, "keyonly"), { id: "keyonly", name: "Key Co", oauth: null, apiKey: true, keyEnv: "KEYONLY_API_KEY", status: { kind: "none" } });
 		assert.deepEqual(await signInOf(g.api, "alphaops"), { provider: "dev", name: "Device Co", reason: "not signed in", kind: "oauth" });
 		assert.equal(await signInOf(g.api, "alphamain"), undefined);
-		const bots = ((await app.call<Obj>("bots.list")).items as Obj[]).map((b) => [b.id, b.signIn?.provider]);
-		assert.deepEqual(bots, [["alphamain", undefined], ["alphaops", "dev"]]);
+		const profiles = ((await app.call<Obj>("profiles.list")).items as Obj[]).map((b) => [b.id, b.signIn?.provider]);
+		assert.deepEqual(profiles, [["alphamain", undefined], ["alphaops", "dev"]]);
 
 		const before = Date.now();
 		const started = await login(g.api("POST /logins", { provider: "dev" }));
@@ -82,7 +82,7 @@ test("the app lists providers, signs one in with a device code, and signs it out
 		assert.equal((await provider(g.api, "dev")).open, undefined);
 		assert.equal(await signInOf(g.api, "alphaops"), undefined);
 
-		// A refresh that fails is a change too, and marks the bots; a working call clears it.
+		// A refresh that fails is a change too, and marks the profiles; a working call clears it.
 		g.core.logins.modelOutcome({ provider: "dev", stopReason: "error", errorMessage: "OAuth refresh failed for dev" });
 		await changed(app, 2);
 		assert.match((await provider(g.api, "dev")).lastError, /OAuth refresh failed/);
@@ -101,13 +101,13 @@ test("the app lists providers, signs one in with a device code, and signs it out
 	}
 });
 
-test("a bot on a provider that only takes a key says it needs a key, not a sign-in", async () => {
+test("a profile on a provider that only takes a key says it needs a key, not a sign-in", async () => {
 	const g = await alone([], [{ name: "alphawriter", model: "keyonly/k-1" }]);
 	const app = await ApiSocketClient.connect(g.port);
 	try {
 		const need = { provider: "keyonly", name: "Key Co", reason: "not signed in", kind: "key" };
 		assert.deepEqual(await signInOf(g.api, "alphawriter"), need);
-		const listed = ((await app.call<Obj>("bots.list")).items as Obj[]).find((b) => b.id === "alphawriter")!;
+		const listed = ((await app.call<Obj>("profiles.list")).items as Obj[]).find((b) => b.id === "alphawriter")!;
 		assert.deepEqual(listed.signIn, need);
 		assert.equal((await signInOf(g.api, "alphaops"))!.kind, "oauth");
 	} finally {
@@ -199,11 +199,11 @@ test("a member's machine is signed in from the app once it allows it; a member n
 		assert.deepEqual(await a.api("DELETE /logins/providers/ask", { node }), { loggedOut: true });
 		assert.deepEqual([...b.fake.signedIn], []);
 
-		// Alpha, as a member of beta, has none of these, and sees no sign-in marks on the shared bots.
-		const { items } = await asMember.call<{ items: Obj[] }>("bots.list", {});
+		// Alpha, as a member of beta, has none of these, and sees no sign-in marks on the shared profiles.
+		const { items } = await asMember.call<{ items: Obj[] }>("profiles.list", {});
 		assert.ok(items.some((x) => x.id === "alphaops"));
 		assert.ok(items.every((x) => !("signIn" in x)));
-		assert.ok(!("signIn" in (await asMember.call<{ bot: Obj }>("bots.get", { id: "alphaops" })).bot));
+		assert.ok(!("signIn" in (await asMember.call<{ profile: Obj }>("profiles.get", { id: "alphaops" })).profile));
 		for (const op of ["logins.list", "logins.start", "logins.get", "logins.answer", "logins.cancel", "logins.logout"]) {
 			await assert.rejects(asMember.call(op, { provider: "dev", id: "x", value: "" }), (e: { code: string }) => e.code === "unknown_op", op);
 		}

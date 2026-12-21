@@ -1,5 +1,5 @@
 // The panel's shared pieces: DOM helpers, the API client, toast and in-page questions, formatting, and the
-// shell (sign-in, tab bar, routing, the update badge). Screens live in one module each (bots.js, network.js,
+// shell (sign-in, tab bar, routing, the update badge). Screens live in one module each (profiles.js, network.js,
 // and so on) and this file never imports them.
 //
 // Adding a tab:
@@ -20,8 +20,8 @@ export const MODE_LABELS = { ask: "Ask: every change asks", smart: "Smart: Jev a
 export const view = document.getElementById("view");
 export let state = null;
 let timer = null;
-export let tab = "bots";
-export const ui = { bot: null, owner: null, sessionBot: "", archived: "exclude", memoryQ: "", reviewFilter: "", mcpOpen: null, mcpEditing: null };
+export let tab = "profiles";
+export const ui = { profile: null, owner: null, sessionProfile: "", archived: "exclude", memoryQ: "", reviewFilter: "", mcpOpen: null, mcpEditing: null };
 
 /**
  * Adds a tab; call it once from the screen's module. `label` replaces the capitalized name in the tab bar.
@@ -224,7 +224,7 @@ export function renderTabs() {
 export async function route() {
 	if (!state) return;
 	const name = location.hash.slice(1);
-	tab = TABS.includes(name) ? name : "bots";
+	tab = TABS.includes(name) ? name : "profiles";
 	stopTimer();
 	renderTabs();
 	fill(view);

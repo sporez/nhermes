@@ -1,8 +1,8 @@
-// The models a bot can use (docs/API.md "Models"): what the gateway's providers offer, minus the providers the
+// The models a profile can use (docs/API.md "Models"): what the gateway's providers offer, minus the providers the
 // owner hid, grouped by provider, with what each model can do.
 import { THINKING_LEVELS } from "../../config.ts";
 import { pickableModels } from "../../models/pickable.ts";
-import { botOf } from "../lookup.ts";
+import { profileOf } from "../lookup.ts";
 import type { Op } from "../ops.ts";
 
 export const modelOps: Op[] = [
@@ -11,9 +11,9 @@ export const modelOps: Op[] = [
 		http: "GET /models",
 		members: true,
 		handle: async (p, cx) => {
-			const bot = botOf(cx, p.optStr("botId"));
-			if (bot.remote) return cx.core.memberChats.forBot(bot, "models.list", {});
-			const current = bot.model;
+			const profile = profileOf(cx, p.optStr("profileId"));
+			if (profile.remote) return cx.core.memberChats.forProfile(profile, "models.list", {});
+			const current = profile.model;
 			const models = await pickableModels(cx.core.models, cx.core.config.modelLists.hide, current);
 			const byProvider = new Map<string, typeof models>();
 			for (const m of models) byProvider.set(m.provider, [...(byProvider.get(m.provider) ?? []), m]);

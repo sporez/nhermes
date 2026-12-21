@@ -1,7 +1,7 @@
 # Architecture
 
 nHermes is a small, self-hosted personal agent platform. Pi Durable does the agent work; this
-project adds what Pi Durable deliberately leaves to its host (bots, sessions as products, approvals,
+project adds what Pi Durable deliberately leaves to its host (profiles, sessions as products, approvals,
 memory, schedules, notifications, remote hosts) and its own client API (`docs/API.md`), which the nHermes app
 for Mac, iPhone and iPad speaks.
 
@@ -16,8 +16,8 @@ for Mac, iPhone and iPad speaks.
  │  federation/    members: invite/join, roster, member chats, /federation/manage;         │
  │                 TLS-PSK between members on the encrypted port (federation/psk.ts)       │
  │──────────────────────────────────────────────────────────────────────────────────────── │
- │  core/          bots · sessions · runs/events hub · approvals · scheduler · notifier     │
- │  memory/        per-bot memory + explicit shared notes (SQLite FTS5)                    │
+ │  core/          profiles · sessions · runs/events hub · approvals · scheduler · notifier     │
+ │  memory/        per-profile memory + explicit shared notes (SQLite FTS5)                    │
  │  tools/         memory, skills, web/http, schedule, delegate, notify, browser, desktop  │
 │  mcp/           MCP server connections: availability, tool snapshots (pi-mcp client)    │
  │──────────────────────────────────────────────────────────────────────────────────────── │
@@ -29,7 +29,7 @@ for Mac, iPhone and iPad speaks.
                  │ data/durable.sqlite           │ data/app.sqlite
                  ▼ (Pi Durable owns)             ▼ (we own)
                                   SSH ──► managed hosts (Mode A: tools run there)
-                                  TLS-PSK ─► network members (Mode B: their bots, on their machines)
+                                  TLS-PSK ─► network members (Mode B: their profiles, on their machines)
 ```
 
 ## Principles applied
@@ -57,16 +57,17 @@ for Mac, iPhone and iPad speaks.
 
 | Concept | What it is | Where it lives |
 |---|---|---|
-| **Bot** | A persistent agent identity: name, display name, instructions (SOUL), default model + thinking level, tool groups, skills, execution target (local dir or SSH host), approval policy, memory scope, optional peer URL | `config.yaml` (`bots:`); per-bot skill toggles in `app.sqlite` |
-| **Session** | One conversation belonging to one bot. Kinds: `chat` (the owner's), `job` (scheduled runs), `delegate` (work another bot asked for), `room` (a bot's own session for a group chat thread); the app's chat list leaves out `delegate` and `room` sessions unless one waits for an approval (the panel lists them) | A Pi Durable conversation, plus an `app.sessions` row (bot, title, kind, timestamps, preview, archived/pinned) |
+| **Profile** | A persistent agent identity: name, display name, instructions (SOUL), default model + thinking level, tool groups, skills, execution target (local dir or SSH host), approval policy, memory scope, optional peer URL | `config.yaml` (`profiles:`); per-profile skill toggles in `app.sqlite` |
+| **Session** | One conversation belonging to one profile. Kinds: `chat` (the owner's), `job` (scheduled runs), `delegate` (work another profile asked for), `room` (a profile's own session for a group chat thread); the app's chat list leaves out `delegate` and `room` sessions unless one waits for an approval (the panel lists them) | A Pi Durable conversation, plus an `app.sessions` row (profile, title, kind, timestamps, preview, archived/pinned) |
 | **Run** | One answered input: a Durable submission and the turns it took | Durable (`pi.inbox`, tasks, entries). We only keep ids |
-| **Job** | A schedule with a prompt, target bot, optional model/skills, notification policy | `app.jobs`, `app.job_runs` |
-| **Memory item** | A fact or Markdown note owned by one bot, or by a named shared space | `app.memories` + FTS5 index |
-| **Project** | Owner instructions, notes and documents shared by selected chats across bots | `app.projects`, `app.project_items`, membership on `app.sessions` |
-| **Room** | A group chat of 2-6 bots (this gateway's or members'): its members and one ordered log of typed events | `app.rooms`, `app.room_events`, `app.room_sessions`, `app.room_turns` |
+| **Job** | A schedule with a prompt, target profile, optional model/skills, notification policy | `app.jobs`, `app.job_runs` |
+| **Memory item** | A fact or Markdown note owned by one profile, or by a named shared space | `app.memories` + FTS5 index |
+| **Project** | Owner instructions, notes and documents shared by selected chats across profiles | `app.projects`, `app.project_items`, membership on `app.sessions` |
+| **Room** | A group chat of 2-6 profiles (this gateway's or members'): its members and one ordered log of typed events | `app.rooms`, `app.room_events`, `app.room_sessions`, `app.room_turns` |
 
-A bot's identity is separate from all of its sessions. Resetting, compacting, archiving or deleting a
-session never touches the bot, its memory or its jobs. There is no other "worker/agent/profile" concept.
+A profile's identity is separate from all of its sessions. Resetting, compacting, archiving or deleting a
+session never touches the profile, its memory or its jobs. Profiles were called bots until
+2026-12-21; "bot" now names a persistent background assistant made from a profile (`docs/PERSISTENT-BOTS.md`).
 
 A session id is a string mapped to its Durable conversation id (`app.sessions`).
 
@@ -77,15 +78,15 @@ Durable's extension API, `defineTool`/`hook`/`section`, since that is how tools 
 `api/` never import it.) It exposes a narrow interface:
 
 - `open()` / `close()`; `resume()` on start so interrupted runs continue.
-- `createConversation(botId, agentConfig)`, `configure(id, change)`, `submit(id, content, requestId, mode)`
+- `createConversation(profileId, agentConfig)`, `configure(id, change)`, `submit(id, content, requestId, mode)`
   (text, or text and image blocks; pictures are shrunk by Pi Durable's Photon processor, `engine/images.ts`),
   `updateWaiting(id, requestId, change)` (edits the Durable inbox in a single commit, preserving submission identity),
   `abort(id)`, `entries(id)`, `watch(id, listener)` (events derived per commit from Durable's conversation view, `engine/events.ts`), `usage(id)`.
 - Extensions installed in the registry: core tools (`read/write/edit/bash`), our tool groups, the
-  `persona` section (bot instructions + pinned memory + recent chats + skill index), and the `guard` extension whose
+  `persona` section (profile instructions + pinned memory + recent chats + skill index), and the `guard` extension whose
   `beforeTool` hook is the approval gate.
-- `env` callback: resolves the conversation's bot and returns its execution environment
-  (`NodeExecutionEnv` with the bot's workspace, or a cached `RemoteExecutionEnv` for an SSH host).
+- `env` callback: resolves the conversation's profile and returns its execution environment
+  (`NodeExecutionEnv` with the profile's workspace, or a cached `RemoteExecutionEnv` for an SSH host).
 
 `test/upstream/` exercises exactly this surface against the real packages with the faux provider, so a
 Pi upgrade that changes it fails there first.
@@ -93,7 +94,7 @@ Pi upgrade that changes it fails there first.
 ## Chat titles
 
 The session catalogue holds one title and its source. A new unnamed chat gets the start of its first
-message immediately. When enabled on the bot's machine, `core/chat-titles.ts` asks Pi's authenticated
+message immediately. When enabled on the profile's machine, `core/chat-titles.ts` asks Pi's authenticated
 model runtime for a brief topic in parallel with the reply. It makes a tool-free completion using the
 chat model or a configured alternative. Only visible owner text is eligible, with known secrets removed.
 An attachment without text or a model response of `WAIT` leaves one more message eligible. Title
@@ -135,7 +136,7 @@ records the call's intent:
 2. `src/core/policy.ts` applies the work's mode (`docs/SECURITY.md`): reads run; the gateway's own files are
    refused; the always-ask list asks the owner in every mode; a change runs in `yolo`, asks in `ask`, and
    goes to Jev first in `smart`. The mode is the strictest of the chat's (its own mode, a scheduled task's, or
-   its bot's) and every bot the work passed through (`workMode` in `src/agent/extensions.ts`).
+   its profile's) and every profile the work passed through (`workMode` in `src/agent/extensions.ts`).
 3. `ask` creates an approval request, announces it to every owner socket (`approval.requested`, for every
    chat, followed or not), and waits (cancellable by interrupt, with a timeout that fails closed). The
    answer is an ordinary call from any device; every socket hears `approval.resolved`.
@@ -145,52 +146,52 @@ records the call's intent:
 
 If the gateway restarts while a call waits, the call has no intent yet, so Pi Durable reruns the `call`
 phase and the question is asked again; nothing ran. A scheduled run is a chat that started itself: it runs
-in its task's own mode (set only by the owner) or its bot's, Jev reads the task's prompt as the owner's words,
+in its task's own mode (set only by the owner) or its profile's, Jev reads the task's prompt as the owner's words,
 and its card notifies and waits until the task comes due again; a run reports the steps that were not
 approved. A chat's own mode is kept on the session (`sessions.mode`).
 
-A bot's question (its `ask` tool, `src/tools/ask.ts`) waits on the same broker as a second kind of request,
+A profile's question (its `ask` tool, `src/tools/ask.ts`) waits on the same broker as a second kind of request,
 so it travels the same path: the same events, listing, withdrawal on interrupt, notification and forwarding
 between machines. It has its own timeout (`questionTimeoutS`, capped at a scheduled task's next occurrence),
 ends unanswered rather than denied, and its answer is the call's result. The tool is replay-safe, so a
 restart asks it again. A message typed in the chat while it waits is taken as its answer.
 
-Every bot's prompt carries fixed ground rules (`groundRules` in `src/agent/extensions.ts`): do ordinary
+Every profile's prompt carries fixed ground rules (`groundRules` in `src/agent/extensions.ts`): do ordinary
 work on the owner's machine and apps with the tools it has, but say so rather than fake a missing reach
-(another bot, gateway or machine), reach other bots only through `delegate`, and leave the gateway's own
-config, secrets, databases and API alone. A bot's shell runs as the gateway's user, so these
+(another profile, gateway or machine), reach other profiles only through `delegate`, and leave the gateway's own
+config, secrets, databases and API alone. A profile's shell runs as the gateway's user, so these
 rules, the approval guard and the operating-system user are what keep it from the gateway's secrets.
 
 Jev permission review (`src/core/review.ts`): in Smart mode, every change (not the always-ask list; not work
-another machine's bot started) goes to Jev first. It gets the call, the bot's description and last few
-calls, the owner's recent messages from the chat where the work started, the bot's reply just before the
+another machine's profile started) goes to Jev first. It gets the call, the profile's description and last few
+calls, the owner's recent messages from the chat where the work started, the profile's reply just before the
 latest of them (so "yes, option 1" has a meaning; it authorizes nothing), and the delegated task texts
 (marked as not the owner's). It judges what a call does rather than how it gets there, allows ordinary work
 and refuses only concrete harm. A confident allow runs; anything else is the card, with Jev's odds (it gives
 no reason). Without its key, Smart asks like Ask. Reviews are logged in `app.sqlite` (`reviews`) and listed
 in the panel. The instructions were measured on a live gateway's history before use (`docs/PERMISSIONS.md`).
 
-Trust boundaries: bot instructions and configured hosts are owner-trusted. Tool output (web pages, files,
+Trust boundaries: profile instructions and configured hosts are owner-trusted. Tool output (web pages, files,
 logs, API responses) is untrusted content; it never changes policy, and approvals are keyed on what the
-call does, not on what a page said. The gateway-wide tools (other bots, gateway settings, shared skills,
+call does, not on what a page said. The gateway-wide tools (other profiles, gateway settings, shared skills,
 software) are a tool group, `gateway` ("Manage nHermes"); every change through them asks the owner, so handing
-work to such a bot gains nothing a card would not show. Work another machine started cannot use them.
+work to such a profile gains nothing a card would not show. Work another machine started cannot use them.
 
 ## Tools
 
 | Group | Tools | Notes |
 |---|---|---|
-| `files`, `shell` | `read`, `write`, `edit`, `bash` | Pi Durable's own, run in the bot's env (local or SSH) |
-| `web` | `web_fetch`, `http_request` | `fetch` with size/time limits; credentials as `{{secret:NAME}}` for env vars the bot lists under `secrets:`, scrubbed from results. `core/bot-keys.ts` owns those lists: the owner gives keys from Keys or a bot's settings, or allows the guard's card when a bot names a key it lacks; nHermes's own keys are never given |
-| `memory` | `remember`, `recall`, `forget`, `memory_list`, `memory_update`, `chat_search`, `chat_read` | Scoped to the bot; shared spaces only when granted; chats are the bot's own with the owner |
+| `files`, `shell` | `read`, `write`, `edit`, `bash` | Pi Durable's own, run in the profile's env (local or SSH) |
+| `web` | `web_fetch`, `http_request` | `fetch` with size/time limits; credentials as `{{secret:NAME}}` for env vars the profile lists under `secrets:`, scrubbed from results. `core/profile-keys.ts` owns those lists: the owner gives keys from Keys or a profile's settings, or allows the guard's card when a profile names a key it lacks; nHermes's own keys are never given |
+| `memory` | `remember`, `recall`, `forget`, `memory_list`, `memory_update`, `chat_search`, `chat_read` | Scoped to the profile; shared spaces only when granted; chats are the profile's own with the owner |
 | `skills` | `skill` (load a SKILL.md by name) | The prompt lists names + descriptions only |
-| `schedule` | `schedule_create/list/update/delete/run/history`, `wake_me`, `wake_cancel` | Same service the app's Scheduled section uses. `wake_me` (`src/tools/wake.ts`) wakes the bot later in the same chat: a background `nh.wake` task owned by the chat's conversation sleeps (Durable's task `sleep`), then posts the bot's note as a follow-up. The task is the only record; `core/wakeups.ts` lists the ones sleeping for clients, so a restart refills it as Durable resumes them, and Stop aborts them with the chat's other background work |
-| `delegate` | `delegate` (ask another bot, wait or not) | Durable child conversations / peer HTTP |
+| `schedule` | `schedule_create/list/update/delete/run/history`, `wake_me`, `wake_cancel` | Same service the app's Scheduled section uses. `wake_me` (`src/tools/wake.ts`) wakes the profile later in the same chat: a background `nh.wake` task owned by the chat's conversation sleeps (Durable's task `sleep`), then posts the profile's note as a follow-up. The task is the only record; `core/wakeups.ts` lists the ones sleeping for clients, so a restart refills it as Durable resumes them, and Stop aborts them with the chat's other background work |
+| `delegate` | `delegate` (ask another profile, wait or not) | Durable child conversations / peer HTTP |
 | `notify` | `notify` (push to the owner's devices, and/or Pushover) | |
-| `browser` | `browser_open/snapshot/click/type/select/press/scroll/back/wait/screenshot/tabs` | Playwright, persistent isolated profile per bot |
-| `desktop` | `desktop_screenshot/click/type/key/scroll/windows/focus/launch/accessibility` | X11 on the bot's host (gateway or SSH): `import`, `xdotool`, `wmctrl`, AT-SPI |
+| `browser` | `browser_open/snapshot/click/type/select/press/scroll/back/wait/screenshot/tabs` | Playwright, persistent isolated profile per profile |
+| `desktop` | `desktop_screenshot/click/type/key/scroll/windows/focus/launch/accessibility` | X11 on the profile's host (gateway or SSH): `import`, `xdotool`, `wmctrl`, AT-SPI |
 | `mcp:<server>` | `mcp__<server>__<tool>` for each tool the server lists (narrowed by its include/exclude) | One group per configured MCP server (`src/tools/mcp.ts`). The server's last known list, kept while it is offline; re-installed as Durable's `mcp` extension when a list or the config changes. `exposure: deferred` leaves them out of the request until `tool_search` loads them. Not read-only (by the owner's `tools.readOnly`) → asks; read-only → `replay: "safe"` |
-| `self` | `self_info`, `self_models` (the pickers' model list), `nhermes_docs`, `self_update`, `self_skill_write/delete`; with the `gateway` group ("Manage nHermes") also `gateway_bot_update/add/remove`, `gateway_update`, `gateway_reload`, `gateway_skill_write/delete`, `gateway_software` | Adds the `about` prompt section (what nHermes is, the bot's live settings, a docs map). Edits go through `Settings`; every change asks the owner with a diff (never Jev, no "always"); refused in work another machine started unless this machine lets the others manage it. `src/tools/self.ts` |
+| `self` | `self_info`, `self_models` (the pickers' model list), `nhermes_docs`, `self_update`, `self_skill_write/delete`; with the `gateway` group ("Manage nHermes") also `gateway_profile_update/add/remove`, `gateway_update`, `gateway_reload`, `gateway_skill_write/delete`, `gateway_software` | Adds the `about` prompt section (what nHermes is, the profile's live settings, a docs map). Edits go through `Settings`; every change asks the owner with a diff (never Jev, no "always"); refused in work another machine started unless this machine lets the others manage it. `src/tools/self.ts` |
 
 Long-running tools stream output through Pi Durable's `api.output()`, honour cancellation through the
 call's context, declare timeouts, and are `replay: "unsafe"` unless they are read-only
@@ -220,7 +221,7 @@ that refuses both is reported as set up wrong).
   tell the owner "the calendar is offline" instead of believing it never had one, and no chat's tool list
   churns as a laptop sleeps and wakes. Tools leave only when the owner changes the config or a fresh list
   drops them (Durable answers a stale call with `tool_unavailable`). A call on an idle connection is preceded
-  by a `ping`, so a dead pooled connection fails there and the call is reported as not sent. The bot's prompt
+  by a `ping`, so a dead pooled connection fails there and the call is reported as not sent. The profile's prompt
   names its servers and the owner's descriptions, never live status.
 - **Tool snapshots**: the last tool list per server is kept in `app.sqlite` (`mcp_snapshots`), so its tools
   are known while it is offline and after a restart, with a log of what changed between lists
@@ -235,27 +236,27 @@ that refuses both is reported as set up wrong).
 
 Standard `SKILL.md` directories, loaded with Pi's loader:
 
-- `skills/` (global; a bot opts in with `skills: ["*"]` or a list), `bots/<name>/skills/` (per bot),
+- `skills/` (global; a profile opts in with `skills: ["*"]` or a list), `__KEEP_DIR_PROFILES__/<name>/skills/` (per profile),
   and `skills:` on a job (attached to that job's runs only).
 - The system prompt carries only the index (name, description); the `skill` tool returns the body when
-  the model decides it is relevant. `GET /api/v1/bots/:id/skills` shows which are active for a bot, and
-  `PUT /api/v1/bots/:id/skills/:name` enables or disables one; the panel's Skills section uses the same
-  service (`Skills.setEnabled`, stored as bot overrides).
+  the model decides it is relevant. `GET /api/v1/profiles/:id/skills` shows which are active for a profile, and
+  `PUT /api/v1/profiles/:id/skills/:name` enables or disables one; the panel's Skills section uses the same
+  service (`Skills.setEnabled`, stored as profile overrides).
 
 ## Projects
 
 `core/projects.ts` owns the catalogue on the gateway where the owner created the project.
-A session keeps its id, bot and history when assigned. The bot list and project list query the same
+A session keeps its id, profile and history when assigned. The profile list and project list query the same
 sessions. Deleting a project detaches its chats and deletes the project items in one transaction.
 
 `core/project-context.ts` builds context on each model call from the current assignment, instructions,
 the ten most recent shared chat previews and a bounded index of files and notes, with pinned items first.
-The bot gets `project_search` and `project_read` even when general memory is off. They read visible
+The profile gets `project_search` and `project_read` even when general memory is off. They read visible
 conversation text from the existing Durable histories, with up to 20 chats and 20 items per search page
 and 12,000 characters per read page. Chat reads start at the newest end. File reads start at the beginning.
 The tools check sharing again after asynchronous reads. The model can cite a chat by session id.
 
-For a member bot the initiating gateway keeps the project id and privacy setting. The host records
+For a member profile the initiating gateway keeps the project id and privacy setting. The host records
 `project_relay` and requests context for the relayed chat over the authenticated member socket.
 The initiating gateway can fetch a transcript excerpt from a host only for a chat it relayed.
 Neither operation accepts a project id. An unavailable member cannot silently open general memory.
@@ -264,24 +265,24 @@ On detachment the next prompt refresh clears the host's relay flag. See `docs/AP
 ## Memory
 
 `app.sqlite` table `memories(id, owner, kind, title, body, tags, source, pinned, created_at, updated_at)`
-with an FTS5 index. `owner` is a bot name or `shared:<space>`. A bot reads its own memories and the
+with an FTS5 index. `owner` is a profile name or `shared:<space>`. A profile reads its own memories and the
 shared spaces listed in its config; nothing is merged automatically. Pinned items render into the
 `persona` section (small budget), so they survive compaction; everything else is reached through
 `recall`. Provenance: `source` records the session and entry (or "user", "job:<id>").
 Conversation history stays in Pi Durable and is not copied into memory.
 
-**Recent chats.** A new chat of a bot with the memory tools gets a "Recent chats" section: its latest
+**Recent chats.** A new chat of a profile with the memory tools gets a "Recent chats" section: its latest
 `recentChats` chats with the owner (default 5, `0` turns it off), each with its id, date, title, last
 question and the start of the last answer. Jobs, delegated tasks, archived chats, chats with a member's
-bot, project chats and work a member started are left out. The section is worked out at the chat's first prompt and kept
+profile, project chats and work a member started are left out. The section is worked out at the chat's first prompt and kept
 in `sessions.recap`. Assigning a chat to a project invalidates cached lists containing it. Chats from
 before this feature keep `''`. `chat_search` (whole text of the latest 40 chats, titles and last answers
 of older ones) and `chat_read` (one chat in pages, latest first) reach the rest, limited to the same chats.
-In the panel: Recent chats in the bot editor, the section in its System prompt view, and each chat's
+In the panel: Recent chats in the profile editor, the section in its System prompt view, and each chat's
 saved list under Sessions.
 
 **Quick chats.** Two per-chat options on `app.sessions`, set when the chat is created. An ephemeral chat
-(`ephemeral`) is left out of every list and every other chat's recap and search, its bot gets no
+(`ephemeral`) is left out of every list and every other chat's recap and search, its profile gets no
 memory-writing tools, and an hourly sweep deletes one idle for a day; Keep clears the flag for good. A chat
 with memory off (`context` 0) gets no pinned memories, no recap and no memory tools, for its whole life.
 Both are applied where a chat's tools are worked out (`agentFor`, from `chatScope`), travel to work it
@@ -306,7 +307,7 @@ delegates and to a member that runs it, and are described in `docs/API.md` "Quic
   context (Durable reset), so runs are independent while their history stays readable. `context: continue`
   skips the reset so runs share one thread (Durable compacts it as it grows); switching a job to it
   continues from the last run. `deliver: chat`
-  also posts a notice into the bot's most recent chat; `notify: never|always|on_error|on_change|agent`
+  also posts a notice into the profile's most recent chat; `notify: never|always|on_error|on_change|agent`
   decides the notification (`agent`: the run calls `notify` itself).
 
 Exactly-once is **not** claimed for side effects: Durable request deduplication only guarantees the
@@ -318,7 +319,7 @@ run is not submitted twice.
 it is answered, times out or is withdrawn), a chat's turn that finished or failed, and, through the
 `Notifier` interface, scheduled-task results and the `notify` tool. A chat another
 network member started here is that member's to notify, so a phone registered with both gets each one once.
-The chat alert puts a compact topic beside the bot. Its body leads with the question, approval reason,
+The chat alert puts a compact topic beside the profile. Its body leads with the question, approval reason,
 failure or final answer. The live projection tracks the last response boundary for `answer` while `text`
 keeps the full run. A relayed chat tracks that boundary from the member's item events.
 `notify/apns.ts` delivers it straight to Apple (token authentication with the owner's `.p8` key, HTTP/2, a
@@ -329,80 +330,80 @@ has one (`federation/notify.ts`), one hop at most.
 ## Delegation and remote agents
 
 - **Local delegation:** the `delegate` tool creates a Durable conversation owned by the calling tool
-  task for the target bot (pattern of Pi's `22-subagent-foreground`), configured with the target bot's
-  model, instructions and tools, and records it as a `delegate` session of the target bot. The result
+  task for the target profile (pattern of Pi's `22-subagent-foreground`), configured with the target profile's
+  model, instructions and tools, and records it as a `delegate` session of the target profile. The result
   returns to the caller as the tool result. `wait: false` uses a background task that posts the answer
   back into the caller's session as a follow-up (pattern `23-subagent-background`).
-- **Mode A (remote execution):** a bot with `host: { ssh: ... }` runs its file and shell tools on that
+- **Mode A (remote execution):** a profile with `host: { ssh: ... }` runs its file and shell tools on that
   host through `pi-env`'s `RemoteExecutionEnv`; conversations, credentials and state stay central.
   Host keys are pinned in the gateway's own known-hosts file.
-- **Mode B (a bot on another machine):** another `nhermes serve` in the network, with its own Durable
-  database and bots. No second protocol: this gateway talks to it over its client API (`/api/v1/ws`,
+- **Mode B (a profile on another machine):** another `nhermes serve` in the network, with its own Durable
+  database and profiles. No second protocol: this gateway talks to it over its client API (`/api/v1/ws`,
   `src/remote/peer.ts`, `src/remote/api-client.ts`) as any client does (`sessions.create`, `sessions.submit`
   with a `requestId` → the other side's Durable request id, `sessions.subscribe` after a dropped connection),
-  over the members' TLS-PSK link. Local bots reach its bots with `delegate`, and its approval requests are
-  relayed to the owner's chat here. Bots listed by hand as `peer:` (another gateway's token in config.yaml)
-  are gone: such an entry is skipped with a warning at load; join that machine to the network instead. `wait: false` works for bots on other machines
+  over the members' TLS-PSK link. Local profiles reach its profiles with `delegate`, and its approval requests are
+  relayed to the owner's chat here. Profiles listed by hand as `peer:` (another gateway's token in config.yaml)
+  are gone: such an entry is skipped with a warning at load; join that machine to the network instead. `wait: false` works for profiles on other machines
   too: a background task (`nh.delegate-remote`) starts the chat there, records its id, submits under a
   fixed key and waits (reconnecting, for up to a day), then posts the answer into the caller's chat; a
   restart of either side resumes it without sending the task twice.
-- **The owner's chats with a member's bot (`src/federation/chats.ts`):** on the client API, the chat is
+- **The owner's chats with a member's profile (`src/federation/chats.ts`):** on the client API, the chat is
   catalogued here under the id its conversation has on the member, and every call about it goes to the
-  member over its `/api/v1/ws` socket, with the member's events coming back (bot ids made local). The
+  member over its `/api/v1/ws` socket, with the member's events coming back (profile ids made local). The
   member's approval requests are asked here and answered there. A dropped link sends the app
   `session.stale`, so it subscribes again.
 - **Network of members (`src/federation/`, `docs/FEDERATION.md`):** gateways join one network of equals
   with `nhermes invite` / `join`; each pair shares a generated secret (`members`) that keys a TLS-PSK
   link on the encrypted port; it never travels. Members reach only `/federation/*` and the client API's
   socket (the operations marked for members), never its HTTP routes or `/admin/*`. Each member publishes its
-  shareable bots (`/federation/roster`); the others list them as `<bot>-<node>` (`remote_bots`, kept while a
+  shareable profiles (`/federation/roster`); the others list them as `<profile>-<node>` (`remote_profiles`, kept while a
   member is offline) and delegate to them over that socket like a peer. On the owning gateway such a chat has source `member:<node id>`: a
-  member's connection sees only those chats and shareable bots and cannot change a chat's mode. The
+  member's connection sees only those chats and shareable profiles and cannot change a chat's mode. The
   member sends the mode the work ran in there (`sessions.create` `mode`); here it runs in the stricter of that
-  and this machine's bot's mode (`workMode` in `src/agent/extensions.ts`), with cards asked in the chat that
+  and this machine's profile's mode (`workMode` in `src/agent/extensions.ts`), with cards asked in the chat that
   started it. The work can use the gateway-wide tools or change settings only when this machine lets the
   others manage it, and each such change asks the owner.
-- **Editing members' bots (`src/federation/manage.ts`, `docs/REMOTE-BOT-EDITS.md`):** when a gateway's
+- **Editing members' profiles (`src/federation/manage.ts`, `docs/REMOTE-PROFILE-EDITS.md`):** when a gateway's
   owner allows it ("Let my other machines manage this one", panel, Network; one switch for edits, sign-ins and
-  keys), the other members' panels list its bots, whoever can use them, with
-  the same editor as local bots. The panel calls `/federation/manage/*` on the owning gateway with the
+  keys), the other members' panels list its profiles, whoever can use them, with
+  the same editor as local profiles. The panel calls `/federation/manage/*` on the owning gateway with the
   pair secret, which applies the edit through its own `Settings` and skills; host, workspace, keys and
-  gateway settings stay editable only on that machine. The client API's bot settings for a `<bot>-<node>`
+  gateway settings stay editable only on that machine. The client API's profile settings for a `<profile>-<node>`
   follow the same path (`src/federation/manage-client.ts`), under the same switch. The same switch covers its MCP servers (`/federation/manage/mcp/*`); key values never travel.
-- **MCP servers belong to the machine that configures them**: only its bots call them, and the calls go
-  out from that machine. Another machine reaches them by delegating to such a bot, so the work runs
+- **MCP servers belong to the machine that configures them**: only its profiles call them, and the calls go
+  out from that machine. Another machine reaches them by delegating to such a profile, so the work runs
   there no looser than it did where it started, and its approvals come back to that chat; there is no second path.
 - **Signing members in (`src/federation/logins.ts`, `docs/LOGINS.md`):** when a gateway's owner allows it
   (the same switch), other members' panels, their apps (`logins.*` with `node`) and `nhermes auth --machine`
   call `/federation/logins/*` over the pair secret. The login runs in that gateway's `core/logins.ts`; codes and prompts travel, credentials do not.
-- **Who can use a bot (`audience`):** `network` (the default) shares it with this machine's bots and the
-  network's; `bots` keeps it to this machine's bots (it is left out of the roster members see); `me` also
-  leaves it out of the other bots' roster, and `delegate` answers as if it did not exist. Any bot can still
+- **Who can use a profile (`audience`):** `network` (the default) shares it with this machine's profiles and the
+  network's; `profiles` keeps it to this machine's profiles (it is left out of the roster members see); `me` also
+  leaves it out of the other profiles' roster, and `delegate` answers as if it did not exist. Any profile can still
   delegate to others and is still listed on its own gateway. Older configs' `private: true` is `me`.
 - **Privileges never escalate through delegation:** a delegated task runs under the strictest approval mode
-  of its chat and every bot in the chain, on this machine or another (the mode travels with `sessions.create`).
+  of its chat and every profile in the chain, on this machine or another (the mode travels with `sessions.create`).
 
 ## Group chats (`src/core/rooms.ts`)
 
-A room of 2-6 bots and its log (`rooms.*` on the client API). The room log is the state: after every change the
+A room of 2-6 profiles and its log (`rooms.*` on the client API). The room log is the state: after every change the
 room's driver replays it with `planNextTurn` (`src/core/room-plan.ts`, a port of Hermes'
-`plan_next_task`) and runs at most one member turn at a time. Round 0 is the bots the owner's message
-@mentions (everyone when it mentions none); rounds 1-2 are bots another bot @mentioned and that have not
+`plan_next_task`) and runs at most one member turn at a time. Round 0 is the profiles the owner's message
+@mentions (everyone when it mentions none); rounds 1-2 are profiles another profile @mentioned and that have not
 answered since; a `(pass)` reply files nothing; a silent round settles the discussion, and 3 rounds or 10
-bot messages bound it.
+profile messages bound it.
 
-- **A turn:** `turn.started`, the prompt (the thread's messages since that bot last read, and the rules)
-  submitted to the bot's own room session (kind `room`, one per room thread, configured like any session
-  of that bot), then `message.member` + `turn.settled`, or `turn.failed`, in one transaction.
+- **A turn:** `turn.started`, the prompt (the thread's messages since that profile last read, and the rules)
+  submitted to the profile's own room session (kind `room`, one per room thread, configured like any session
+  of that profile), then `message.member` + `turn.settled`, or `turn.failed`, in one transaction.
 - **Restarts:** the submission uses the request id `room:<room>:<turn>` and is kept in `room_turns`; a
   restart waits for that submission instead of sending the turn again. A turn left open that a newer
   message has overtaken is still finished from its submission.
 - **Approvals** are the guard's, unchanged: asked in the member's room session (listed in the chat list
   while it waits), with a `room.activity` line saying who waits. Jev reads the owner's words from
-  the room log, since a turn's prompt also carries other bots' words; later lines of a message are
-  indented in prompts so a bot cannot write a line that reads as the owner's.
-- **Notifications:** one when an exchange settles or is bounded with new bot replies.
-- **Members' bots** answer on their own machine: their room session is made there with `sessions.create
+  the room log, since a turn's prompt also carries other profiles' words; later lines of a message are
+  indented in prompts so a profile cannot write a line that reads as the owner's.
+- **Notifications:** one when an exchange settles or is bounded with new profile replies.
+- **Members' profiles** answer on their own machine: their room session is made there with `sessions.create
   {kind: "room"}` (as work this gateway started: it runs no looser there than here, and its approvals come back here),
   catalogued here under the same id so the app opens it through the member, and each turn runs with
   `runOnPeer` keyed by the turn. Its prompt is kept in `room_turns`, so a restart sends it again under the
@@ -420,9 +421,9 @@ run with `cua sb exec -i`, so a space is a `RemoteExecutionEnv` like a remote ho
 ## Persistence and operations
 
 `data/` holds `durable.sqlite` (Pi Durable), `app.sqlite` (ours, with a `schema_version` table and
-forward-only migrations; it also keeps MCP servers' last tool lists), `workspaces/<bot>/`, `browser/<bot>/` (Playwright profiles), `ssh/known_hosts`;
+forward-only migrations; it also keeps MCP servers' last tool lists), `workspaces/<profile>/`, `browser/<profile>/` (Playwright profiles), `ssh/known_hosts`;
 logs go to stderr (journal / launchd log), with the last 500 lines kept in memory for `gateway.logs`. Files and pictures sent
-from a client are written to the bot's workspace `uploads/` folder, never over another file, and recorded
+from a client are written to the profile's workspace `uploads/` folder, never over another file, and recorded
 with an id (`attachments`); a message names them by id, and `src/core/attachments.ts` expands only the
 `@file:` references of the session's own uploads.
 Secrets come from `secrets.env` (provider keys, Pushover, gateway token) or Pi's `auth.json`;

@@ -207,7 +207,7 @@ test("tokens and the client secret never appear in logs, the server's view or th
 		const file = readFileSync(s.path, "utf8");
 		assert.ok(file.includes(fake.accessToken!) && file.includes(fake.currentRefreshToken!), "the file holds the tokens (so the checks below mean something)");
 
-		const view = JSON.stringify(mcpServerView({ mcp: s.servers, mcpSignIns: { openFor: () => undefined }, bots: { list: () => [] } } as unknown as Core, s.state.configs[0]!));
+		const view = JSON.stringify(mcpServerView({ mcp: s.servers, mcpSignIns: { openFor: () => undefined }, profiles: { list: () => [] } } as unknown as Core, s.state.configs[0]!));
 		const parsed = JSON.parse(view) as { auth: { signedIn: boolean; expiresAt: number; settings: { clientSecret: string } } };
 		assert.equal(parsed.auth.signedIn, true);
 		assert.equal(typeof parsed.auth.expiresAt, "number");

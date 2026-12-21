@@ -16,7 +16,7 @@ export function roomJson(r: RoomJson) {
 	return {
 		id: r.room_id,
 		name: r.name,
-		members: r.members.map((m) => ({ id: m.member_id, botId: m.profile, handle: m.handle, displayName: m.display_name })),
+		members: r.members.map((m) => ({ id: m.member_id, profileId: m.profile, handle: m.handle, displayName: m.display_name })),
 		createdAt: Math.round(r.created_at * 1000),
 		updatedAt: Math.round(r.updated_at * 1000),
 		disbandedAt: r.disbanded_at === null ? null : Math.round(r.disbanded_at * 1000),

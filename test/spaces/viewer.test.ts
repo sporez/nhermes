@@ -1,7 +1,7 @@
 // Live views of spaces (src/spaces/viewer.ts): the link behind a `space` card, served through the gateway with no
 // token, to a fake viewer standing in for the one inside a space (an HTTP server and a WebSocket on loopback).
 // Only the viewer's page, its gRPC calls and the media socket pass; cookies and the token never reach the space;
-// a watched space is not deleted as idle; a closed space ends its views; every followed chat with the bot hears
+// a watched space is not deleted as idle; a closed space ends its views; every followed chat with the profile hears
 // about its spaces; and the app on one gateway lists and watches a space on a member through that gateway.
 import assert from "node:assert/strict";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import WebSocket, { WebSocketServer } from "ws";
 import type { Core } from "../../src/app.ts";
-import type { BotConfig } from "../../src/config.ts";
+import type { ProfileConfig } from "../../src/config.ts";
 import type { CuaRun } from "../../src/spaces/cua.ts";
 import { parseViewLink } from "../../src/spaces/spaces.ts";
 import { type GatewayServer, startServer } from "../../src/server.ts";
@@ -69,11 +69,11 @@ function memoryCua(viewerPort: () => number) {
 
 type Gw = { core: Core; server: GatewayServer; port: number; cua: ReturnType<typeof memoryCua>; skew: { ms: number } };
 
-async function gateway(dir: string, name: string, bots: BotConfig[], viewerPort: () => number): Promise<Gw> {
+async function gateway(dir: string, name: string, profiles: ProfileConfig[], viewerPort: () => number): Promise<Gw> {
 	const d = join(dir, name);
 	const cua = memoryCua(viewerPort);
 	const skew = { ms: 0 };
-	const config = testConfig(d, bots, { node: { name }, spaces: { cua: "cua", image: "linux", perBot: 2, total: 3, idleMinutes: 30 } });
+	const config = testConfig(d, profiles, { node: { name }, spaces: { cua: "cua", image: "linux", perProfile: 2, total: 3, idleMinutes: 30 } });
 	const core = await testCore(d, { config, spaces: { run: cua.run, now: () => Date.now() + skew.ms } });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0 });
 	return { core, server, port: server.port, cua, skew };
@@ -120,7 +120,7 @@ async function changed(c: ApiSocketClient, sessionId: string, n: number): Promis
 	return (e.data.spaces as Listed[]).map((x) => `${x.id} ${x.watching}/${x.controlling}`);
 }
 
-test("a view's link is made on request, watch only or with control, and only for the chat's bot's own space", async () => {
+test("a view's link is made on request, watch only or with control, and only for the chat's profile's own space", async () => {
 	const s = await setup();
 	try {
 		const { id: space, name } = await s.core.spaces.open("main");
@@ -134,7 +134,7 @@ test("a view's link is made on request, watch only or with control, and only for
 		assert.deepEqual(s.cua.views[1]?.slice(3, 5), ["--files", "none"]);
 		assert.notEqual(keyed(control.view.path), keyed(watch.view.path), "each view has its own key");
 
-		// Another bot's chat, a space that does not exist, and no token.
+		// Another profile's chat, a space that does not exist, and no token.
 		const other = await s.core.sessions.create("other");
 		await assert.rejects(api(`POST /sessions/${other.id}/spaces/${space}/view`), (e: ApiCallError) => e.code === "not_found");
 		await assert.rejects(api(`POST /sessions/${chat.id}/spaces/s-0000/view`), (e: ApiCallError) => e.code === "not_found");
@@ -238,7 +238,7 @@ test("a watched space is not deleted as idle; closing a space ends its views", a
 	}
 });
 
-test("every followed chat with the bot is told when its spaces open, close and are watched; the list is asked for too", async () => {
+test("every followed chat with the profile is told when its spaces open, close and are watched; the list is asked for too", async () => {
 	const s = await setup();
 	const c = await ApiSocketClient.connect(s.port);
 	try {
@@ -251,7 +251,7 @@ test("every followed chat with the bot is told when its spaces open, close and a
 
 		const { id: first } = await s.core.spaces.open("main");
 		assert.deepEqual(await changed(c, one.id, 1), [`${first} 0/0`]);
-		assert.deepEqual(await changed(c, two.id, 1), [`${first} 0/0`], "a space is the bot's, so each of its chats hears");
+		assert.deepEqual(await changed(c, two.id, 1), [`${first} 0/0`], "a space is the profile's, so each of its chats hears");
 		const { id: second } = await s.core.spaces.open("main");
 		assert.deepEqual(await changed(c, one.id, 2), [`${first} 0/0`, `${second} 0/0`], "the whole list, oldest first");
 
@@ -266,7 +266,7 @@ test("every followed chat with the bot is told when its spaces open, close and a
 
 		await s.core.spaces.close("main", first);
 		assert.deepEqual(await changed(c, two.id, 5), [`${second} 0/0`]);
-		assert.deepEqual(c.eventsOf("spaces.changed", other.id), [], "another bot's chat hears nothing");
+		assert.deepEqual(c.eventsOf("spaces.changed", other.id), [], "another profile's chat hears nothing");
 		assert.deepEqual(await api(`GET /sessions/${other.id}/spaces`), { spaces: [] });
 		await assert.rejects(http(s.port, null)(`GET /sessions/${one.id}/spaces`), (e: ApiCallError) => e.status === 401);
 	} finally {
@@ -275,7 +275,7 @@ test("every followed chat with the bot is told when its spaces open, close and a
 	}
 });
 
-test("the owner closes a space from any chat with its bot; the bot is told who closed it", async () => {
+test("the owner closes a space from any chat with its profile; the profile is told who closed it", async () => {
 	const s = await setup();
 	const c = await ApiSocketClient.connect(s.port);
 	try {
@@ -285,7 +285,7 @@ test("the owner closes a space from any chat with its bot; the bot is told who c
 		const { id: space } = await s.core.spaces.open("main");
 		const { id: kept } = await s.core.spaces.open("main");
 		const api = http(s.port);
-		await assert.rejects(api(`DELETE /sessions/${other.id}/spaces/${space}`), (e: ApiCallError) => e.code === "not_found", "not another bot's chat");
+		await assert.rejects(api(`DELETE /sessions/${other.id}/spaces/${space}`), (e: ApiCallError) => e.code === "not_found", "not another profile's chat");
 		await assert.rejects(http(s.port, null)(`DELETE /sessions/${chat.id}/spaces/${space}`), (e: ApiCallError) => e.status === 401);
 
 		assert.deepEqual(await api(`DELETE /sessions/${chat.id}/spaces/${space}`), {});
@@ -322,7 +322,7 @@ test("cua's view is used only when it is a viewer on this host's loopback with a
 	assert.equal(parseViewLink("not json"), undefined);
 });
 
-test("the app on alpha watches a space of beta's bot through alpha", async () => {
+test("the app on alpha watches a space of beta's profile through alpha", async () => {
 	const t = await tempDir();
 	const viewer = await fakeViewer();
 	const a = await gateway(t.dir, "alpha", [{ name: "main", default: true }], () => viewer.port);
@@ -333,10 +333,10 @@ test("the app on alpha watches a space of beta's bot through alpha", async () =>
 		await b.core.members.join(code);
 		await a.core.roster.sync();
 		const api = http(a.port);
-		const { session } = await api<{ session: { id: string } }>("POST /sessions", { botId: "nasbot-beta" });
+		const { session } = await api<{ session: { id: string } }>("POST /sessions", { profileId: "nasbot-beta" });
 		await c.call("sessions.subscribe", { id: session.id });
 		const { id: space } = await b.core.spaces.open("nasbot");
-		assert.deepEqual(await changed(c, session.id, 1), [`${space} 0/0`], "beta's news of its bot's space reaches the app on alpha");
+		assert.deepEqual(await changed(c, session.id, 1), [`${space} 0/0`], "beta's news of its profile's space reaches the app on alpha");
 		assert.deepEqual((await api<{ spaces: Listed[] }>(`GET /sessions/${session.id}/spaces`)).spaces.map((x) => x.id), [space]);
 
 		const { view } = await api<View>(`POST /sessions/${session.id}/spaces/${space}/view`, { control: true });
@@ -368,7 +368,7 @@ test("the app on alpha watches a space of beta's bot through alpha", async () =>
 		const mine = await api<View>(`POST /sessions/${session.id}/spaces/${second}/view`);
 		assert.equal((await fetch(`${base(a.port)}${page(mine.view.path)}`)).status, 200);
 
-		// The owner closes beta's bot's space from alpha.
+		// The owner closes beta's profile's space from alpha.
 		await api(`DELETE /sessions/${session.id}/spaces/${second}`);
 		assert.deepEqual(b.core.spaces.list(), []);
 	} finally {

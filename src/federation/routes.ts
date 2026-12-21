@@ -40,7 +40,7 @@ export function federationRoutes(core: Core): Router {
 	r.on("GET", "/federation/hello", () => m.hello());
 	r.on("POST", "/federation/join", (q) => federationCall(() => m.acceptJoin(obj(q.body), q.psk ?? "")));
 	r.on("GET", "/federation/ping", (q) => ({ name: m.self().name, from: member(q).name }));
-	r.on("GET", "/federation/roster", (q) => (member(q), publish(core.bots.list())));
+	r.on("GET", "/federation/roster", (q) => (member(q), publish(core.profiles.list())));
 	// What this machine shares with the caller, and the caller's nudge that the list it holds of ours is stale.
 	// They read and refresh; neither changes a setting, so a connection on a replaced key may use them.
 	r.on("GET", "/federation/mcp/shared", (q) => core.sharedMcp.view(member(q).name));
@@ -66,14 +66,14 @@ export function federationRoutes(core: Core): Router {
 		if (!title || message === undefined) throw new HttpError(400, "title and message are required");
 		const priority = b.priority === -1 || b.priority === 0 || b.priority === 1 ? b.priority : undefined;
 		if (core.localNotifier.name === "none") throw new HttpError(409, `${m.self().name} has no notification transport either`);
-		// The name this gateway shows for that member's bot, so a client can place it; the member's session id is meaningless here.
-		const botName = str(b.bot, 100) ? `${str(b.bot, 100)}-${from.name}` : undefined;
-		const bot = botName && core.bots.get(botName) ? botName : undefined;
+		// The name this gateway shows for that member's profile, so a client can place it; the member's session id is meaningless here.
+		const profileName = str(b.profile, 100) ? `${str(b.profile, 100)}-${from.name}` : undefined;
+		const profile = profileName && core.profiles.get(profileName) ? profileName : undefined;
 		// A provider of that member's that needs signing in: the machine is the caller itself, whatever it says.
 		const provider = str(obj(b.signIn).provider, 100);
 		const mcpServer = str(obj(b.signIn).mcpServer, 100);
 		const signIn = provider ? { provider, node: from.name } : mcpServer ? { mcpServer, node: from.name } : undefined;
-		await core.localNotifier.send({ title, message, priority, url: str(b.url, 512), urlTitle: str(b.urlTitle, 100), bot, signIn });
+		await core.localNotifier.send({ title, message, priority, url: str(b.url, 512), urlTitle: str(b.urlTitle, 100), profile, signIn });
 		log.info("notification forwarded", { from: from.name, title: title.slice(0, 80) });
 		return { ok: true };
 	});

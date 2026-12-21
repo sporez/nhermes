@@ -1,18 +1,18 @@
 // Standard SKILL.md skills (Agent Skills spec), discovered with Pi's loader. Two sources: the global
-// skills directory (a bot opts in by name or "*") and each bot's own bots/<name>/skills (always on
+// skills directory (a profile opts in by name or "*") and each profile's own __KEEP_DIR_PROFILES__/<name>/skills (always on
 // unless switched off). A job can attach extra skills to its session. Only names and descriptions go
 // into the prompt; the `skill` tool loads a body when the model decides it is relevant.
 import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { loadSkillsFromDir, type Skill } from "@earendil-works/pi-coding-agent";
-import type { Bot, Bots } from "../core/bots.ts";
+import type { Profile, Profiles } from "../core/profiles.ts";
 import { logger } from "../log.ts";
 import type { AppDb } from "../store/db.ts";
 
 const log = logger("skills");
 
-export type SkillEntry = { name: string; description: string; filePath: string; baseDir: string; source: "global" | "bot"; modelInvocable: boolean };
+export type SkillEntry = { name: string; description: string; filePath: string; baseDir: string; source: "global" | "profile"; modelInvocable: boolean };
 
 export const SKILL_FILE_MAX = 64 * 1024;
 /** The largest supporting file the skill tool hands a model. */
@@ -126,36 +126,36 @@ export class Skills {
 		return this.load(this.globalDir, "global");
 	}
 
-	ofBot(bot: Bot): SkillEntry[] {
-		return this.load(bot.skillsDir, "bot");
+	ofProfile(profile: Profile): SkillEntry[] {
+		return this.load(profile.skillsDir, "profile");
 	}
 
-	/** Every skill a bot could use, with whether it is active for it. Per-bot skills shadow global ones. */
-	catalog(bot: Bot): (SkillEntry & { active: boolean })[] {
-		const own = this.ofBot(bot);
+	/** Every skill a profile could use, with whether it is active for it. Per-profile skills shadow global ones. */
+	catalog(profile: Profile): (SkillEntry & { active: boolean })[] {
+		const own = this.ofProfile(profile);
 		const ownNames = new Set(own.map((s) => s.name));
 		const all = [...own, ...this.global().filter((s) => !ownNames.has(s.name))];
-		const wantsAll = bot.globalSkills.includes("*");
+		const wantsAll = profile.globalSkills.includes("*");
 		return all.map((s) => ({
 			...s,
-			active: !bot.disabledSkills.includes(s.name) && (s.source === "bot" || wantsAll || bot.globalSkills.includes(s.name)),
+			active: !profile.disabledSkills.includes(s.name) && (s.source === "profile" || wantsAll || profile.globalSkills.includes(s.name)),
 		}));
 	}
 
-	/** Skills active in one session: the bot's, plus any the session (a job) attached explicitly. */
-	active(bot: Bot, attached: readonly string[] = []): SkillEntry[] {
-		const cat = this.catalog(bot);
+	/** Skills active in one session: the profile's, plus any the session (a job) attached explicitly. */
+	active(profile: Profile, attached: readonly string[] = []): SkillEntry[] {
+		const cat = this.catalog(profile);
 		return cat.filter((s) => s.active || attached.includes(s.name));
 	}
 
 	/**
-	 * Switches one skill on or off for a bot (the client API and the panel), as bot overrides: off
+	 * Switches one skill on or off for a profile (the client API and the panel), as profile overrides: off
 	 * always wins; on clears that and opts into a global skill beyond config.
 	 */
-	setEnabled(bots: Bots, bot: Bot, name: string, enabled: boolean): SkillEntry {
-		const skill = this.catalog(bot).find((s) => s.name === name);
+	setEnabled(profiles: Profiles, profile: Profile, name: string, enabled: boolean): SkillEntry {
+		const skill = this.catalog(profile).find((s) => s.name === name);
 		if (!skill) throw new UnknownSkill(name);
-		const o = bots.overrides(bot.name);
+		const o = profiles.overrides(profile.name);
 		const disabled = new Set(o.disabledSkills ?? []);
 		const on = new Set(o.enabledSkills ?? []);
 		if (enabled) {
@@ -165,12 +165,12 @@ export class Skills {
 			disabled.add(name);
 			on.delete(name);
 		}
-		bots.setOverrides(bot.name, { disabledSkills: [...disabled], enabledSkills: [...on] });
+		profiles.setOverrides(profile.name, { disabledSkills: [...disabled], enabledSkills: [...on] });
 		return skill;
 	}
 
-	find(bot: Bot, name: string, attached: readonly string[] = []): SkillEntry | undefined {
-		return this.active(bot, attached).find((s) => s.name === name);
+	find(profile: Profile, name: string, attached: readonly string[] = []): SkillEntry | undefined {
+		return this.active(profile, attached).find((s) => s.name === name);
 	}
 
 	body(skill: SkillEntry): string {
@@ -221,17 +221,17 @@ export class Skills {
 		return readFileSync(real, "utf8");
 	}
 
-	noteUse(bot: string, skill: string): void {
+	noteUse(profile: string, skill: string): void {
 		this.db.run(
-			"INSERT INTO skill_usage (bot, skill, count, last_used) VALUES (?, ?, 1, ?) ON CONFLICT(bot, skill) DO UPDATE SET count = count + 1, last_used = excluded.last_used",
-			bot,
+			"INSERT INTO skill_usage (profile, skill, count, last_used) VALUES (?, ?, 1, ?) ON CONFLICT(profile, skill) DO UPDATE SET count = count + 1, last_used = excluded.last_used",
+			profile,
 			skill,
 			Date.now() / 1000,
 		);
 	}
 
-	usage(bot: string): Map<string, number> {
-		return new Map(this.db.all<{ skill: string; count: number }>("SELECT skill, count FROM skill_usage WHERE bot = ?", bot).map((r) => [r.skill, r.count]));
+	usage(profile: string): Map<string, number> {
+		return new Map(this.db.all<{ skill: string; count: number }>("SELECT skill, count FROM skill_usage WHERE profile = ?", profile).map((r) => [r.skill, r.count]));
 	}
 }
 

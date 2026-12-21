@@ -204,7 +204,7 @@ const probe = defineTool({
 	execute: async (_args, api) => ({ output: [{ type: "text" as const, text: `one item\n\n${cardableLine(api.callId)}` }], details: { structured: { items: [{ id: "i1", title: "Milk" }] } } }),
 });
 
-test("a delegated bot's card reaches the caller as its caption", async () => {
+test("a delegated profile's card reaches the caller as its caption", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const config = testConfig(dir, [
@@ -216,7 +216,7 @@ test("a delegated bot's card reaches the caller as its caption", async () => {
 		const s = await core.sessions.create("main");
 		const c = collect(core.hub, s.id);
 		faux.setResponses([
-			fauxAssistantMessage([tool("delegate", { bot: "ops", task: "list it" }, "call_delegate")], { stopReason: "toolUse" }),
+			fauxAssistantMessage([tool("delegate", { profile: "ops", task: "list it" }, "call_delegate")], { stopReason: "toolUse" }),
 			ask(tool("probe", {}, "call_probe")), // ops
 			fauxAssistantMessage([fauxText("Here is the list."), tool("show", { from: cardHandle("call_probe"), caption: "Shopping: 1 item" }, "call_show")], { stopReason: "toolUse" }), // ops, ends its run
 			fauxAssistantMessage([fauxText("Ops showed it.")]),

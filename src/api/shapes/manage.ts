@@ -35,7 +35,7 @@ export function keyJson(core: Core, k: SecretInfo) {
 			// Set in the file but not in this process's environment yet.
 		}
 	}
-	return { name: k.name, set: k.set, source: k.source, description: k.description, usedBy: k.usedBy, hint, botIds: core.botKeys.botsWith(k.name), forBots: k.forBots };
+	return { name: k.name, set: k.set, source: k.source, description: k.description, usedBy: k.usedBy, hint, profileIds: core.profileKeys.profilesWith(k.name), forProfiles: k.forProfiles };
 }
 
 export function softwareJson(core: Core, s: SoftwareStatus) {
@@ -80,7 +80,7 @@ export function reviewJson(r: ReviewRow) {
 		at: ms(r.at),
 		sessionId: r.attention_id,
 		callSessionId: r.session_id,
-		botId: r.bot,
+		profileId: r.profile,
 		tool: r.tool,
 		command: redact(r.command),
 		reasons: r.reasons,

@@ -3,11 +3,11 @@
 // kept. Usage: node scripts/api-fixtures.ts <output folder>. One JSON file per answer, and `events.jsonl` with
 // the socket frames of a turn that streams, reasons, calls a tool, asks for an approval and finishes;
 // `events-card.jsonl` is a turn that reads a list and shows it as a card; `turns-card.json` holds that turn and
-// seven more in the same chat: a card the bot built (`list`), a scheduler result shown (`schedule_list`), a `chart`,
+// seven more in the same chat: a card the profile built (`list`), a scheduler result shown (`schedule_list`), a `chart`,
 // an `html` card, an `image` card (a screenshot, kept as an attachment), a `space` card (a space to watch,
 // whose view `space-view.json` is; the space is a stand-in, its viewer never opened; `spaces.json` lists the
-// bot's open spaces and `event-spaces-changed.json` is the event the chat got when it opened) and a `weather`
-// card the bot built;
+// profile's open spaces and `event-spaces-changed.json` is the event the chat got when it opened) and a `weather`
+// card the profile built;
 // `events-question.jsonl` and `turns-question.json` a turn that asks the owner a question and carries on with
 // the answer (`approvals-question.json`, `subscribe-question.json` while it waits), and `submit-answered.json` a
 // typed reply taken as a question's answer. Wake-ups: `turns-wake.json` (a turn a wake-up started, `user.from`
@@ -15,11 +15,11 @@
 // `events-compact.jsonl` (`/compact` on an idle chat: begun, its turn, over) and `turns-compact.json` (the last turn).
 // Provider sign-ins, from a third gateway with fake providers:
 // `logins.json` (signed in with an expiry, a key, not signed in, a last failure, one open sign-in, a
-// key-only provider that names its key, and Neuralwatt, which a bot is on and which is not on the gateway while
+// key-only provider that names its key, and Neuralwatt, which a profile is on and which is not on the gateway while
 // its key is unset),
 // `login-device.json`, `login-prompt.json` (a choice), `login-paste.json` (a link and a pasted address),
-// `login-done.json`, `event-logins-changed.json`, `bot-signin.json` (a bot whose provider needs signing in),
-// `bot-needs-key.json` (one whose provider only takes a key) and `bot-provider-gone.json` (one on a provider the
+// `login-done.json`, `event-logins-changed.json`, `profile-signin.json` (a profile whose provider needs signing in),
+// `profile-needs-key.json` (one whose provider only takes a key) and `profile-provider-gone.json` (one on a provider the
 // gateway does not have).
 // MCP servers that sign in with OAuth, from a fourth gateway with fake OAuth servers: `mcp-servers.json` (one
 // signed in with its tools, one that needs a sign-in), `mcp-server-signing-in.json` (`auth.open` while a sign-in
@@ -29,22 +29,22 @@
 // MCP servers shared between machines, from zeta (which runs `cal` and shares it with eta) and eta: `mcp-shared-home.json`
 // (the home's server with `share`), `mcp-shared-update.json` (`share` changed in memory, with a name that is no machine, so
 // `unknownShare`; the shape `mcp.update` answers with), `mcp-shared-list.json` (eta's list with the shared entry and its `home`, `collisions`),
-// `mcp-shared-list-bot.json` (the same with `botId` of eta's bot: `enabledForBot`), `mcp-shared-server.json` (`mcp.get`
-// of it, with its tools), `mcp-shared-set-for-bot.json`, `mcp-shared-refused.json` (a change made on eta: `conflict`
-// with `details.home`), `mcp-shared-from-home.json` (zeta reading eta's list through eta's bot) and
+// `mcp-shared-list-profile.json` (the same with `profileId` of eta's profile: `enabledForProfile`), `mcp-shared-server.json` (`mcp.get`
+// of it, with its tools), `mcp-shared-set-for-profile.json`, `mcp-shared-refused.json` (a change made on eta: `conflict`
+// with `details.home`), `mcp-shared-from-home.json` (zeta reading eta's list through eta's profile) and
 // `mcp-shared-offline.json` (the entry while its home does not answer).
 // Projects: `projects.json` (instructions and a shared note), `session-project.json` (assigned chat).
 // Quick chats: `session-quick.json` (not kept, memory off), `session-kept.json` (that chat kept) and
 // `sessions-quick.json` (the list filtered by `source: "quick"`).
-// Memory: `memory-spaces.json`, `memory.json` (a bot's items, pinned first), `memory-search.json`,
+// Memory: `memory-spaces.json`, `memory.json` (a profile's items, pinned first), `memory-search.json`,
 // `memory-item.json` (one added), `memory-shared.json` (a shared space's) and `memory-delete.json`.
 // Network, from alpha with beta: `network.json`, `network-update.json` (a switch turned on),
 // `network-invite.json` (its code replaced by a stand-in), `network-preview.json` (gamma looking at alpha's
 // code) and `network-offline.json` (beta switched off). Keys: `keys.json`, `key-set.json` (set here and on
 // beta), `key-send-refused.json` (beta not accepting keys), `key-send.json` (one machine unknown),
 // `key-set-member.json` (set on beta only), `error-key-member-refused.json` (that refused), `key-hint.json`,
-// `key-set-bots.json` (the bots that may use a key) and `approvals-key.json` (a bot's card for a key it lacks,
-// with `allowLabel`). Every bot's spaces: `spaces-all.json`, `spaces-all-view.json` and `spaces-close.json`;
+// `key-set-profiles.json` (the profiles that may use a key) and `approvals-key.json` (a profile's card for a key it lacks,
+// with `allowLabel`). Every profile's spaces: `spaces-all.json`, `spaces-all-view.json` and `spaces-close.json`;
 // permission reviews: `reviews.json`. Upkeep, from a gateway running from files on disk with a throwaway
 // checkout: `gateway-connect.json`, `gateway-token.json`, `gateway-new-token.json` (the token replaced by a
 // stand-in), `gateway-token-pending.json` (one waiting for the restart), `gateway-reload.json`,
@@ -57,7 +57,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxThinkin
 import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-durable";
 import { createCore } from "../src/app.ts";
-import { DEFAULT_TOOL_GROUPS } from "../src/core/bots.ts";
+import { DEFAULT_TOOL_GROUPS } from "../src/core/profiles.ts";
 import { cardableLine, cardHandle, pictureLine } from "../src/core/cards.ts";
 import { loadConfig } from "../src/config.ts";
 import { encodeInvite } from "../src/federation/members.ts";
@@ -139,7 +139,7 @@ async function upkeep(): Promise<void> {
 	commit("two", "feat: a newer version");
 
 	const configPath = join(d, "config.yaml");
-	const yaml = (bots: string, extra = "") => `server:\n  host: 127.0.0.1\n  port: 9119\nnode:\n  name: delta\n  url: http://delta.example.com:9119\ndataDir: data\npi:\n  authPath: auth.json\n  modelsPath: models.json\nspaces:\n  cua: ./no-such-cua\ndefaults:\n  model: faux/faux-1\n${extra}bots:\n${bots}`;
+	const yaml = (profiles: string, extra = "") => `server:\n  host: 127.0.0.1\n  port: 9119\nnode:\n  name: delta\n  url: http://delta.example.com:9119\ndataDir: data\npi:\n  authPath: auth.json\n  modelsPath: models.json\nspaces:\n  cua: ./no-such-cua\ndefaults:\n  model: faux/faux-1\n${extra}profiles:\n${profiles}`;
 	writeFileSync(configPath, yaml("  - name: main\n    default: true\n"));
 	writeFileSync(join(d, "secrets.env"), `NHERMES_TOKEN=${TOKEN}\n`);
 	mkdirSync(join(d, "data"));
@@ -157,7 +157,7 @@ async function upkeep(): Promise<void> {
 		const made = await api<{ token: string }>("POST /gateway/token/new");
 		save("gateway-new-token.json", { ...made, token: "fixture-new-token-0123456789abcd" });
 		save("gateway-token-pending.json", await api("POST /gateway/token"));
-		writeFileSync(configPath, yaml("  - name: main\n    default: true\n    description: The everyday bot\n  - name: helper\n", "timezone: Europe/Lisbon\n"));
+		writeFileSync(configPath, yaml("  - name: main\n    default: true\n    description: The everyday profile\n  - name: helper\n", "timezone: Europe/Lisbon\n"));
 		save("gateway-reload.json", await api("POST /gateway/reload"));
 		await api("POST /actions", { kind: "check" });
 		await api("POST /actions", { kind: "update" });
@@ -174,14 +174,14 @@ async function upkeep(): Promise<void> {
 		await core.close();
 	}
 }
-const gateway = async (name: string, bots: Parameters<typeof testConfig>[1], extra: Parameters<typeof testConfig>[2] = {}) => {
+const gateway = async (name: string, profiles: Parameters<typeof testConfig>[1], extra: Parameters<typeof testConfig>[2] = {}) => {
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1", reasoning: true }, { id: "faux-2" }], tokensPerSecond: 400 });
 	const models = createModels();
 	models.setProvider(faux.provider);
-	// Fake sign-in providers, which also say the faux provider is set up (so its bots carry no `signIn`).
+	// Fake sign-in providers, which also say the faux provider is set up (so its profiles carry no `signIn`).
 	const fake = fakeLogins(models);
 	const d = join(dir, name);
-	const config = testConfig(d, bots, { node: { name }, ...extra });
+	const config = testConfig(d, profiles, { node: { name }, ...extra });
 	// wake_me reads a clock 9.8 s behind, so a "10s" wake-up fires at once.
 	const core = await createCore(config, { models: fake.models, renderPdf: async () => [pngBytes(10, 14)], spaces: { run: cua }, features: () => [{ groups: new Map([["reminders", [reminders, screenshot]]]) }], wakeClock: () => Date.now() - 9_800 });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0 });
@@ -189,11 +189,11 @@ const gateway = async (name: string, bots: Parameters<typeof testConfig>[1], ext
 };
 
 const a = await gateway("alpha", [
-	{ name: "main", displayName: "Main", default: true, description: "The everyday bot", instructions: "You are the main test bot.", tools: [...DEFAULT_TOOL_GROUPS, "reminders", "spaces"], sharedMemory: ["house"] },
-	{ name: "ops", displayName: "Ops", description: "Runs the servers", instructions: "You are the ops test bot.", tools: [...DEFAULT_TOOL_GROUPS, "gateway"], sharedMemory: ["house"] },
+	{ name: "main", displayName: "Main", default: true, description: "The everyday profile", instructions: "You are the main test profile.", tools: [...DEFAULT_TOOL_GROUPS, "reminders", "spaces"], sharedMemory: ["house"] },
+	{ name: "ops", displayName: "Ops", description: "Runs the servers", instructions: "You are the ops test profile.", tools: [...DEFAULT_TOOL_GROUPS, "gateway"], sharedMemory: ["house"] },
 ]);
 const b = await gateway("beta", [{ name: "nasbot", displayName: "Nasbot", default: true, description: "Runs on the NAS" }]);
-// Its own gateway, so the bot that needs a sign-in appears only in the sign-in fixtures.
+// Its own gateway, so the profile that needs a sign-in appears only in the sign-in fixtures.
 const c = await gateway("gamma", [
 	{ name: "main", displayName: "Main", default: true },
 	{ name: "coder", displayName: "Coder", description: "Writes code", model: "dev/dev-1" },
@@ -216,13 +216,13 @@ try {
 	const app = await ApiSocketClient.connect(a.server.port);
 
 	save("hello.json", await a.api("GET /"));
-	save("bots.json", await a.api("GET /bots"));
-	save("models.json", await a.api("GET /models", { botId: "main" }));
+	save("profiles.json", await a.api("GET /profiles"));
+	save("models.json", await a.api("GET /models", { profileId: "main" }));
 
 	// A turn that reasons, calls a tool that asks for approval, and answers. Smart mode with no review key asks
 	// the owner about a change; the other fixtures run in the tests' YOLO default.
 	a.core.config.defaults.approvals = "smart";
-	const { session } = await app.call<{ session: { id: string } }>("sessions.create", { botId: "main" });
+	const { session } = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "main" });
 	save("session-create.json", { session });
 	await app.call("sessions.subscribe", { id: session.id });
 	a.faux.setResponses([
@@ -250,7 +250,7 @@ try {
 	writeFileSync(join(out, "events.jsonl"), `${app.events.map((e) => JSON.stringify(e)).join("\n")}\n`);
 	save("turns.json", await a.api(`GET /sessions/${session.id}/turns`));
 	save("subscribe.json", await app.call("sessions.subscribe", { id: session.id }));
-	save("sessions.json", await a.api("GET /sessions", { botId: "main" }));
+	save("sessions.json", await a.api("GET /sessions", { profileId: "main" }));
 	save("session.json", await a.api(`GET /sessions/${session.id}`));
 	save("session-usage.json", await a.api(`GET /sessions/${session.id}/usage`));
 	save("session-context.json", await a.api(`GET /sessions/${session.id}/context`));
@@ -263,8 +263,8 @@ try {
 		save("error-session-not-found.json", { error: { code: (error as { code: string }).code, message: (error as Error).message } });
 	}
 
-	// A turn that shows a card: the bot reads a list, then answers and shows it in the same message.
-	const { session: cardChat } = await app.call<{ session: { id: string } }>("sessions.create", { botId: "main" });
+	// A turn that shows a card: the profile reads a list, then answers and shows it in the same message.
+	const { session: cardChat } = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "main" });
 	await app.call("sessions.subscribe", { id: cardChat.id });
 	const handle = cardHandle("call_reminders");
 	a.faux.setResponses([
@@ -276,7 +276,7 @@ try {
 	await app.waitEvent((e) => e.event === "turn.finished" && e.sessionId === cardChat.id, 15000);
 	writeFileSync(join(out, "events-card.jsonl"), `${app.events.slice(before).filter((e) => e.sessionId === cardChat.id).map((e) => JSON.stringify(e)).join("\n")}\n`);
 
-	// More turns in the same chat: a card the bot builds, a scheduler result shown, a chart, an html card, a picture,
+	// More turns in the same chat: a card the profile builds, a scheduler result shown, a chart, an html card, a picture,
 	// a space and a weather card.
 	const finishedTurns = () => app.events.filter((e) => e.event === "turn.finished" && e.sessionId === cardChat.id).length;
 	const turn = async (text: string, requestId: string, responses: ReturnType<typeof fauxAssistantMessage>[]) => {
@@ -289,7 +289,7 @@ try {
 	await turn("What should I pack?", "fixture-2a", [
 		shows("Here is a packing list.", { kind: "list", title: "Packing", items: [{ title: "Passport", done: true }, { title: "Charger", detail: "USB-C" }, { title: "Guidebook", url: "https://example.com/guide" }] }, "Packing: 3 items"),
 	]);
-	const brief = a.core.scheduler.create({ name: "Morning brief", prompt: "Summarize the news", schedule: "0 7 * * 1-5", bot: "main" });
+	const brief = a.core.scheduler.create({ name: "Morning brief", prompt: "Summarize the news", schedule: "0 7 * * 1-5", profile: "main" });
 	await turn("What are my scheduled tasks?", "fixture-2b", [
 		fauxAssistantMessage([fauxToolCall("schedule_list", {}, { id: "call_sched" })], { stopReason: "toolUse" }),
 		fauxAssistantMessage([fauxText("One task."), fauxToolCall("show", { from: cardHandle("call_sched"), caption: "Scheduled: 1 task" }, { id: "call_show" })], { stopReason: "toolUse" }),
@@ -339,14 +339,14 @@ try {
 	save("space-view.json", await a.api(`POST /sessions/${cardChat.id}/spaces/${space}/view`));
 	save("spaces.json", await a.api(`GET /sessions/${cardChat.id}/spaces`));
 	save("event-spaces-changed.json", app.eventsOf("spaces.changed", cardChat.id)[0]);
-	// Every bot's spaces in one list, a view from it, and one closed.
+	// Every profile's spaces in one list, a view from it, and one closed.
 	const { id: opsSpace } = await a.core.spaces.open("ops");
 	save("spaces-all.json", await a.api("GET /spaces"));
 	save("spaces-all-view.json", await a.api(`POST /spaces/${opsSpace}/view`, { control: true }));
 	save("spaces-close.json", await a.api(`DELETE /spaces/${opsSpace}`));
 	// Permission reviews, as the approval guard records them.
 	const review = (command: string, outcome: Parameters<typeof a.core.reviewLog.record>[0]["outcome"]) =>
-		a.core.reviewLog.record({ sessionId: cardChat.id, attentionId: cardChat.id, bot: "ops", tool: "bash", command, reasons: "recursive delete", outcome });
+		a.core.reviewLog.record({ sessionId: cardChat.id, attentionId: cardChat.id, profile: "ops", tool: "bash", command, reasons: "recursive delete", outcome });
 	review("rm -r ./build", { kind: "allow", reason: "Removes a build folder the owner asked to rebuild.", elapsedMs: 840, probabilities: { allow: 0.93, deny: 0.07 }, confidence: 0.86 });
 	const asked = review("rm -rf /srv/photos", { kind: "ask", reason: "Deletes data the owner did not ask about.", elapsedMs: 910, probabilities: { allow: 0.08, deny: 0.92 }, confidence: 0.84 });
 	a.core.reviewLog.ownerAnswered(asked, "deny");
@@ -359,7 +359,7 @@ try {
 		{ id: "sides", prompt: "Any sides?", kind: "multiple", options: [{ id: "rice", label: "Rice" }, { id: "salad", label: "Salad" }, { id: "soup", label: "Soup" }] },
 		{ id: "time", prompt: "What time?", kind: "text" },
 	];
-	const { session: askChat } = await app.call<{ session: { id: string } }>("sessions.create", { botId: "main" });
+	const { session: askChat } = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "main" });
 	await app.call("sessions.subscribe", { id: askChat.id });
 	a.faux.setResponses([
 		fauxAssistantMessage([fauxText("A couple of things first."), fauxToolCall("ask", { caption: "Dinner plans", questions } as never, { id: "call_ask" })], { stopReason: "toolUse" }),
@@ -385,7 +385,7 @@ try {
 	await app.waitEvent((e) => e.event === "turn.finished" && e.sessionId === askChat.id && app.events.filter((x) => x.event === "turn.finished" && x.sessionId === askChat.id).length === 2, 15000);
 
 	// A wake-up that fired (its turn's `user.from`), then one pending in the chat's row, and cancelling it.
-	const { session: wakeChat } = await app.call<{ session: { id: string } }>("sessions.create", { botId: "main" });
+	const { session: wakeChat } = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "main" });
 	await app.call("sessions.subscribe", { id: wakeChat.id });
 	const wakeTurns = (n: number) => (e: { event: string; sessionId?: string }) => e.event === "turn.finished" && e.sessionId === wakeChat.id && app.events.filter((x) => x.event === "turn.finished" && x.sessionId === wakeChat.id).length === n;
 	a.faux.setResponses([
@@ -410,7 +410,7 @@ try {
 	save("wakeup-cancel.json", await a.api(`DELETE /sessions/${wakeChat.id}/wakeups/${pendingWake.session.wakeUps[0]!.id}`));
 
 	// A chat compacted by hand: a message too long to keep beside the one before it, then a summary.
-	const { session: longChat } = await app.call<{ session: { id: string } }>("sessions.create", { botId: "main" });
+	const { session: longChat } = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "main" });
 	await app.call("sessions.subscribe", { id: longChat.id });
 	const longTurns = (n: number) => (e: { event: string; sessionId?: string }) => e.event === "turn.finished" && e.sessionId === longChat.id && app.events.filter((x) => x.event === "turn.finished" && x.sessionId === longChat.id).length === n;
 	a.faux.setResponses([
@@ -428,15 +428,15 @@ try {
 	writeFileSync(join(out, "events-compact.jsonl"), `${app.events.slice(beforeCompact).filter((e) => e.sessionId === longChat.id && e.event !== "usage.updated").map((e) => JSON.stringify(e)).join("\n")}\n`);
 	save("turns-compact.json", await a.api(`GET /sessions/${longChat.id}/turns`, { limit: 1 }));
 
-	// A chat with beta's bot through alpha.
-	const remote = await app.call<{ session: { id: string } }>("sessions.create", { botId: "nasbot-beta" });
+	// A chat with beta's profile through alpha.
+	const remote = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "nasbot-beta" });
 	save("session-member.json", remote);
 
 	// Scheduled tasks, group chats, settings and upkeep.
-	const job = await a.api<{ job: { id: string } }>("POST /jobs", { name: "Morning check", prompt: "Check the disks", schedule: "every 1d", botId: "ops" });
+	const job = await a.api<{ job: { id: string } }>("POST /jobs", { name: "Morning check", prompt: "Check the disks", schedule: "every 1d", profileId: "ops" });
 	save("job.json", job);
 	save("jobs.json", await a.api("GET /jobs"));
-	save("rooms-create.json", await a.api("POST /rooms", { name: "Main, Ops", members: [{ botId: "main" }, { botId: "ops" }] }));
+	save("rooms-create.json", await a.api("POST /rooms", { name: "Main, Ops", members: [{ profileId: "main" }, { profileId: "ops" }] }));
 	save("rooms.json", await a.api("GET /rooms"));
 	save("gateway-settings.json", await a.api("GET /gateway/settings"));
 	// A key set here and on beta, which refuses keys until its owner lets other machines manage it.
@@ -448,11 +448,11 @@ try {
 	save("key-set.json", await a.api("PUT /keys/WEATHER_API_KEY", { value: "sk-fixture-weather-000000001234", alsoOn: ["beta"] }));
 	save("key-send.json", await a.api("POST /keys/WEATHER_API_KEY/send", { to: ["beta", "delta"] }));
 	save("key-hint.json", await a.api("POST /keys/WEATHER_API_KEY/hint"));
-	// No config.yaml to edit here: main is given the key in memory, and the answer is what `keys.setBots` gives back.
-	a.core.config.bots.find((x) => x.name === "main")!.secrets = ["WEATHER_API_KEY"];
-	save("key-set-bots.json", { key: (await a.api<{ items: { name: string }[] }>("GET /keys")).items.find((k) => k.name === "WEATHER_API_KEY") });
-	// A bot naming a key it has not been given: the owner's card, with the allow button's own words (denied here).
-	const keyChat = await app.call<{ session: { id: string } }>("sessions.create", { botId: "ops" });
+	// No config.yaml to edit here: main is given the key in memory, and the answer is what `keys.setProfiles` gives back.
+	a.core.config.profiles.find((x) => x.name === "main")!.secrets = ["WEATHER_API_KEY"];
+	save("key-set-profiles.json", { key: (await a.api<{ items: { name: string }[] }>("GET /keys")).items.find((k) => k.name === "WEATHER_API_KEY") });
+	// A profile naming a key it has not been given: the owner's card, with the allow button's own words (denied here).
+	const keyChat = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "ops" });
 	a.faux.setResponses([
 		fauxAssistantMessage([fauxToolCall("http_request", { method: "GET", url: "http://127.0.0.1:9/forecast", headers: { "X-API-KEY": "{{secret:WEATHER_API_KEY}}" } })], { stopReason: "toolUse" }),
 		fauxAssistantMessage([fauxText("I wasn't given the weather key.")]),
@@ -464,7 +464,7 @@ try {
 	await app.waitEvent((e) => e.event === "turn.finished" && e.sessionId === keyChat.session.id, 15000);
 	save("keys.json", await a.api("GET /keys"));
 	save("tool-groups.json", await a.api("GET /tool-groups"));
-	save("bot-settings.json", await a.api("GET /bots/main/settings"));
+	save("profile-settings.json", await a.api("GET /profiles/main/settings"));
 	save("software.json", await a.api("GET /software"));
 	save("usage.json", await a.api("GET /gateway/usage", { days: 7 }));
 
@@ -479,12 +479,12 @@ try {
 	save("memory-shared.json", await a.api("GET /memory", { owner: "shared:house" }));
 	save("memory-delete.json", await a.api(`DELETE /memory/${bins.memory.id}`, { owner: "shared:house" }));
 
-	const { project } = await app.call<{ project: { id: string } }>("projects.create", { name: "Workshop", instructions: "Use metric units.", defaultBotId: "main", mode: "project" });
+	const { project } = await app.call<{ project: { id: string } }>("projects.create", { name: "Workshop", instructions: "Use metric units.", defaultProfileId: "main", mode: "project" });
 	await app.call("projects.save", { id: project.id, kind: "note", title: "Shelving", body: "The shelf is two metres wide.", pinned: true });
 	save("projects.json", await app.call("projects.list", {}));
-	save("session-project.json", await app.call("sessions.create", { botId: "main", projectId: project.id, projectPrivate: true }));
+	save("session-project.json", await app.call("sessions.create", { profileId: "main", projectId: project.id, projectPrivate: true }));
 	// Quick chats: one not kept with memory off, then kept, and the list of kept quick chats.
-	const quick = await app.call<{ session: { id: string } }>("sessions.create", { botId: "main", source: "quick", ephemeral: true, context: false });
+	const quick = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "main", source: "quick", ephemeral: true, context: false });
 	save("session-quick.json", quick);
 	save("session-kept.json", await app.call("sessions.update", { id: quick.session.id, ephemeral: false }));
 	save("sessions-quick.json", await a.api("GET /sessions", { source: "quick" }));
@@ -504,9 +504,9 @@ try {
 	c.fake.signedIn.add("paste").add("ask");
 	c.core.logins.modelOutcome({ provider: "ask", stopReason: "error", errorMessage: "OAuth refresh failed for ask" });
 	save("event-logins-changed.json", await owner.waitEvent("logins.changed"));
-	save("bot-signin.json", await c.api("GET /bots/coder"));
-	save("bot-needs-key.json", await c.api("GET /bots/writer"));
-	save("bot-provider-gone.json", await c.api("GET /bots/drifter"));
+	save("profile-signin.json", await c.api("GET /profiles/coder"));
+	save("profile-needs-key.json", await c.api("GET /profiles/writer"));
+	save("profile-provider-gone.json", await c.api("GET /profiles/drifter"));
 	const device = await c.api<{ login: { id: string } }>("POST /logins", { provider: "dev" });
 	save("login-device.json", await c.api(`GET /logins/${device.login.id}`));
 	save("logins.json", await c.api("GET /logins"));
@@ -556,13 +556,13 @@ try {
 	await eta.core.roster.sync();
 	save("mcp-shared-list.json", await eta.api("GET /mcp/servers"));
 	save("mcp-shared-server.json", await eta.api("GET /mcp/servers/cal-zeta"));
-	// No config.yaml to edit here either: the bot gets the group in memory, and `mcp.setForBot` answers with the entry as it is then.
-	eta.core.bots.get("main")!.toolGroups.push("mcp:cal-zeta");
-	const asBot = await eta.api<{ items: { name: string }[] }>("GET /mcp/servers", { botId: "main" });
-	save("mcp-shared-list-bot.json", asBot);
-	save("mcp-shared-set-for-bot.json", { server: asBot.items.find((x) => x.name === "cal-zeta") });
+	// No config.yaml to edit here either: the profile gets the group in memory, and `mcp.setForProfile` answers with the entry as it is then.
+	eta.core.profiles.get("main")!.toolGroups.push("mcp:cal-zeta");
+	const asProfile = await eta.api<{ items: { name: string }[] }>("GET /mcp/servers", { profileId: "main" });
+	save("mcp-shared-list-profile.json", asProfile);
+	save("mcp-shared-set-for-profile.json", { server: asProfile.items.find((x) => x.name === "cal-zeta") });
 	save("mcp-shared-refused.json", await eta.api("PATCH /mcp/servers/cal-zeta", { description: "Mine now" }).then(() => undefined, (x: { code: string; message: string; details?: unknown }) => ({ error: { code: x.code, message: x.message, details: x.details } })));
-	save("mcp-shared-from-home.json", await zeta.api("GET /mcp/servers", { botId: "main-eta" }));
+	save("mcp-shared-from-home.json", await zeta.api("GET /mcp/servers", { profileId: "main-eta" }));
 	await zeta.server.close();
 	await eta.core.roster.sync();
 	save("mcp-shared-offline.json", await eta.api("GET /mcp/servers/cal-zeta"));

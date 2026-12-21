@@ -10,17 +10,17 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join } from "node:path";
 import { configView } from "../admin.ts";
 import type { Core } from "../app.ts";
-import { APPROVAL_MODES, type ApprovalMode, type BotConfig, ConfigError } from "../config.ts";
-import type { Bot } from "../core/bots.ts";
+import { APPROVAL_MODES, type ApprovalMode, type ProfileConfig, ConfigError } from "../config.ts";
+import type { Profile } from "../core/profiles.ts";
 import { loadAction, pruneActions, startPiUpdate } from "../core/actions.ts";
 import { clientAddresses, gatewayToken } from "../core/connect.ts";
 import { describeSpec } from "../core/schedule.ts";
 import { specOf } from "../core/scheduler.ts";
 import type { SessionSpend } from "../core/sessions.ts";
-import { BotKeyError } from "../core/bot-keys.ts";
+import { ProfileKeyError } from "../core/profile-keys.ts";
 import { SecretError } from "../core/secrets.ts";
 import { UpdateError } from "../core/updates.ts";
-import type { BotPatch, GatewayPatch } from "../core/settings.ts";
+import type { ProfilePatch, GatewayPatch } from "../core/settings.ts";
 import { loginCall, remoteLoginRoutes } from "../federation/logins.ts";
 import { mcpSignInRoutes } from "../federation/mcp-sign-in.ts";
 import { manageCall } from "../federation/manage-client.ts";
@@ -36,7 +36,7 @@ import { modelChoices, promptView, skillsView } from "./views.ts";
 
 const log = logger("panel");
 const STATIC_DIR = join(import.meta.dirname, "static");
-const SCRIPTS = ["panel.js", "core.js", "bots.js", "network.js", "sessions.js", "memory.js", "keys.js", "status.js", "gateway.js", "logins.js", "signin.js", "mcp.js", "mcp-shared.js"];
+const SCRIPTS = ["panel.js", "core.js", "profiles.js", "network.js", "sessions.js", "memory.js", "keys.js", "status.js", "gateway.js", "logins.js", "signin.js", "mcp.js", "mcp-shared.js"];
 const FILES: Record<string, string> = { "": "index.html", "index.html": "index.html", "panel.css": "panel.css", ...Object.fromEntries(SCRIPTS.map((n) => [n, n])) };
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8" };
 const OPEN = new Set(["/panel/api/session", "/panel/api/login"]);
@@ -139,19 +139,19 @@ export class Panel {
 		res.end(data);
 	}
 
-	private bot(name: string): Bot {
-		const bot = this.core.bots.get(name);
-		if (!bot) throw new HttpError(404, `no bot named "${name}"`);
-		return bot;
+	private profile(name: string): Profile {
+		const profile = this.core.profiles.get(name);
+		if (!profile) throw new HttpError(404, `no profile named "${name}"`);
+		return profile;
 	}
 
-	private localBot(name: string): Bot {
-		const bot = this.bot(name);
-		if (bot.remote) throw new HttpError(409, `${bot.displayName} is on ${bot.remote.node}`);
-		return bot;
+	private localProfile(name: string): Profile {
+		const profile = this.profile(name);
+		if (profile.remote) throw new HttpError(409, `${profile.displayName} is on ${profile.remote.node}`);
+		return profile;
 	}
 
-	/** Calls a member's bot management API. Its 401 (it no longer knows this machine) must not read as "sign in to the panel". */
+	/** Calls a member's profile management API. Its 401 (it no longer knows this machine) must not read as "sign in to the panel". */
 	private async remote(node: string, method: string, path: string, body?: unknown, timeoutMs?: number): Promise<Record<string, unknown>> {
 		return manageCall(this.core, node, method, path, body, timeoutMs);
 	}
@@ -163,11 +163,11 @@ export class Panel {
 		return r;
 	}
 
-	/** Who a memory belongs to: a local bot, or a shared space ("shared:<space>"). */
+	/** Who a memory belongs to: a local profile, or a shared space ("shared:<space>"). */
 	private memoryScope(owner: string): ReturnType<typeof ownerScope> {
 		if (!owner.startsWith("shared:")) {
-			const bot = this.bot(owner);
-			if (bot.remote) throw new HttpError(409, `${bot.displayName}'s memory is on ${bot.remote.node}`);
+			const profile = this.profile(owner);
+			if (profile.remote) throw new HttpError(409, `${profile.displayName}'s memory is on ${profile.remote.node}`);
 		}
 		return ownerScope(owner);
 	}
@@ -197,7 +197,7 @@ export class Panel {
 			return { ok: true, passwordSet: auth.passwordSet, setCookie: auth.passwordSet ? PanelAuth.cookie(auth.issue(), viaHttps(q.raw)) : PanelAuth.clearCookie(viaHttps(q.raw)) };
 		});
 
-		// Overview, bots and gateway settings
+		// Overview, profiles and gateway settings
 		r.on("GET", "/panel/api/state", async () => {
 			const view = configView(c);
 			const { models, providers } = await modelChoices(c);
@@ -208,39 +208,39 @@ export class Panel {
 				toolGroups: view.toolGroups,
 				models,
 				modelProviders: providers,
-				bots: view.bots.filter((b) => !c.bots.get(b.name)?.remote).map((b) => {
+				profiles: view.profiles.filter((b) => !c.profiles.get(b.name)?.remote).map((b) => {
 					const signIn = c.logins.signInNeeded(b.effective.model.slice(0, b.effective.model.indexOf("/")));
 					return signIn ? { ...b, signIn } : b;
 				}),
-				remoteBots: c.bots.list().filter((b) => b.remote).map((b) => ({ name: b.name, displayName: b.displayName, description: b.description, node: b.remote!.node, reachable: b.remote!.reachable, model: `${b.model.provider}/${b.model.modelId}` })),
-				spaces: [...new Set(c.config.bots.flatMap((b) => b.sharedMemory ?? []))].sort(),
+				remoteProfiles: c.profiles.list().filter((b) => b.remote).map((b) => ({ name: b.name, displayName: b.displayName, description: b.description, node: b.remote!.node, reachable: b.remote!.reachable, model: `${b.model.provider}/${b.model.modelId}` })),
+				spaces: [...new Set(c.config.profiles.flatMap((b) => b.sharedMemory ?? []))].sort(),
 				panel: { passwordSet: auth.passwordSet },
 				review: { ...c.config.review, keySet: Boolean(process.env[c.config.review.keyEnv]), active: c.reviewer.active() },
 			};
 		});
 		r.on("POST", "/panel/api/reload", () => c.settings.reload());
-		r.on("POST", "/panel/api/bots", async (q) => {
+		r.on("POST", "/panel/api/profiles", async (q) => {
 			const b = obj(q.body);
-			await c.botKeys.checkEdit(undefined, b.secrets);
-			return c.settings.addBot({ ...(b as BotConfig), name: str(b.name, "name") });
+			await c.profileKeys.checkEdit(undefined, b.secrets);
+			return c.settings.addProfile({ ...(b as ProfileConfig), name: str(b.name, "name") });
 		});
-		r.on("PATCH", "/panel/api/bots/:name", async (q) => {
+		r.on("PATCH", "/panel/api/profiles/:name", async (q) => {
 			const b = obj(q.body);
-			await c.botKeys.checkEdit(q.params.name!, b.secrets);
-			return c.settings.editBot(q.params.name!, b as BotPatch);
+			await c.profileKeys.checkEdit(q.params.name!, b.secrets);
+			return c.settings.editProfile(q.params.name!, b as ProfilePatch);
 		});
-		r.on("DELETE", "/panel/api/bots/:name", (q) => c.settings.removeBot(q.params.name!));
-		r.on("GET", "/panel/api/bots/:name/prompt", (q) => promptView(c, this.localBot(q.params.name!)));
-		r.on("GET", "/panel/api/bots/:name/skills", (q) => skillsView(c, this.localBot(q.params.name!)));
-		r.on("PUT", "/panel/api/bots/:name/skills/:skill", (q) => {
+		r.on("DELETE", "/panel/api/profiles/:name", (q) => c.settings.removeProfile(q.params.name!));
+		r.on("GET", "/panel/api/profiles/:name/prompt", (q) => promptView(c, this.localProfile(q.params.name!)));
+		r.on("GET", "/panel/api/profiles/:name/skills", (q) => skillsView(c, this.localProfile(q.params.name!)));
+		r.on("PUT", "/panel/api/profiles/:name/skills/:skill", (q) => {
 			const enabled = obj(q.body).enabled;
 			if (typeof enabled !== "boolean") throw new HttpError(400, "enabled must be true or false");
-			c.skills.setEnabled(c.bots, this.localBot(q.params.name!), q.params.skill!, enabled);
+			c.skills.setEnabled(c.profiles, this.localProfile(q.params.name!), q.params.skill!, enabled);
 			return { ok: true, enabled };
 		});
 		r.on("PATCH", "/panel/api/gateway", (q) => c.settings.editGateway(obj(q.body) as GatewayPatch, c.models));
 
-		// MCP servers (src/mcp/manage.ts); bots get one through its tool group in the bot editor.
+		// MCP servers (src/mcp/manage.ts); profiles get one through its tool group in the profile editor.
 		r.on("GET", "/panel/api/mcp", () => mcpList(c));
 		r.on("GET", "/panel/api/mcp/:name", (q) => mcpDetail(c, q.params.name!));
 		r.on("POST", "/panel/api/mcp", (q) => {
@@ -253,7 +253,7 @@ export class Panel {
 		mcpSignInRoutes(c, r, "/panel/api/mcp", () => "panel");
 		r.on("POST", "/panel/api/mcp/:name/:action", (q) => mcpAction(c, q.params.name!, q.params.action!));
 
-		// Members' bots, edited on their own machines (src/federation/manage.ts) when those allow it.
+		// Members' profiles, edited on their own machines (src/federation/manage.ts) when those allow it.
 		r.on("GET", "/panel/api/remote", async () => ({
 			members: await Promise.all(
 				c.members.list().map(async (m) => {
@@ -268,12 +268,12 @@ export class Panel {
 				}),
 			),
 		}));
-		r.on("POST", "/panel/api/remote/:node/bots", (q) => this.remoteWrite(q.params.node!, "POST", "/federation/manage/bots", obj(q.body)));
-		r.on("PATCH", "/panel/api/remote/:node/bots/:name", (q) => this.remoteWrite(q.params.node!, "PATCH", `/federation/manage/bots/${encodeURIComponent(q.params.name!)}`, obj(q.body)));
-		r.on("DELETE", "/panel/api/remote/:node/bots/:name", (q) => this.remoteWrite(q.params.node!, "DELETE", `/federation/manage/bots/${encodeURIComponent(q.params.name!)}`, {}));
-		r.on("GET", "/panel/api/remote/:node/bots/:name/skills", (q) => this.remote(q.params.node!, "GET", `/federation/manage/bots/${encodeURIComponent(q.params.name!)}/skills`));
-		r.on("PUT", "/panel/api/remote/:node/bots/:name/skills/:skill", (q) =>
-			this.remote(q.params.node!, "PUT", `/federation/manage/bots/${encodeURIComponent(q.params.name!)}/skills/${encodeURIComponent(q.params.skill!)}`, obj(q.body)),
+		r.on("POST", "/panel/api/remote/:node/profiles", (q) => this.remoteWrite(q.params.node!, "POST", "/federation/manage/profiles", obj(q.body)));
+		r.on("PATCH", "/panel/api/remote/:node/profiles/:name", (q) => this.remoteWrite(q.params.node!, "PATCH", `/federation/manage/profiles/${encodeURIComponent(q.params.name!)}`, obj(q.body)));
+		r.on("DELETE", "/panel/api/remote/:node/profiles/:name", (q) => this.remoteWrite(q.params.node!, "DELETE", `/federation/manage/profiles/${encodeURIComponent(q.params.name!)}`, {}));
+		r.on("GET", "/panel/api/remote/:node/profiles/:name/skills", (q) => this.remote(q.params.node!, "GET", `/federation/manage/profiles/${encodeURIComponent(q.params.name!)}/skills`));
+		r.on("PUT", "/panel/api/remote/:node/profiles/:name/skills/:skill", (q) =>
+			this.remote(q.params.node!, "PUT", `/federation/manage/profiles/${encodeURIComponent(q.params.name!)}/skills/${encodeURIComponent(q.params.skill!)}`, obj(q.body)),
 		);
 		// A member's MCP servers, managed on that machine (src/federation/manage.ts).
 		r.on("GET", "/panel/api/remote/:node/mcp", (q) => this.remote(q.params.node!, "GET", "/federation/manage/mcp", undefined, 5000));
@@ -293,7 +293,7 @@ export class Panel {
 		r.on("POST", "/panel/api/remote/:node/mcp/:name/:action", (q) => this.remote(q.params.node!, "POST", `/federation/manage/mcp/${encodeURIComponent(q.params.name!)}/${encodeURIComponent(q.params.action!)}`, {}, 20_000));
 		r.on("GET", "/panel/api/remote/:node/settings", (q) => this.remote(q.params.node!, "GET", "/federation/manage/settings"));
 		r.on("PATCH", "/panel/api/remote/:node/settings", (q) => this.remote(q.params.node!, "PATCH", "/federation/manage/settings", obj(q.body)));
-		r.on("GET", "/panel/api/remote/:node/bots/:name/prompt", (q) => this.remote(q.params.node!, "GET", `/federation/manage/bots/${encodeURIComponent(q.params.name!)}/prompt`));
+		r.on("GET", "/panel/api/remote/:node/profiles/:name/prompt", (q) => this.remote(q.params.node!, "GET", `/federation/manage/profiles/${encodeURIComponent(q.params.name!)}/prompt`));
 
 		// Network
 		r.on("GET", "/panel/api/network", () => ({ self: c.members.self(), pskPort: c.members.pskPort(), members: c.members.list(), managed: c.members.managed() }));
@@ -345,8 +345,8 @@ export class Panel {
 
 		// Keys (secrets.env): names, status and where they are used; values go in, never come back out.
 		r.on("GET", "/panel/api/secrets", async () => ({
-			secrets: (await c.secrets.list()).map((k) => ({ ...k, bots: c.botKeys.botsWith(k.name) })),
-			bots: c.config.bots.map((b) => ({ name: b.name, displayName: c.bots.get(b.name)?.displayName ?? b.name })),
+			secrets: (await c.secrets.list()).map((k) => ({ ...k, profiles: c.profileKeys.profilesWith(k.name) })),
+			profiles: c.config.profiles.map((b) => ({ name: b.name, displayName: c.profiles.get(b.name)?.displayName ?? b.name })),
 			acceptsFromMembers: c.members.managed(),
 			members: c.members.list().map((m) => ({ name: m.name, reachable: m.reachable })),
 		}));
@@ -369,12 +369,12 @@ export class Panel {
 			return result;
 		});
 		r.on("POST", "/panel/api/secrets/:name/hint", (q) => ({ hint: c.secrets.hint(q.params.name!) }));
-		// Which of this machine's bots may use the key in web requests.
-		r.on("PUT", "/panel/api/secrets/:name/bots", async (q) => {
-			const bots = obj(q.body).bots;
-			if (!Array.isArray(bots) || !bots.every((x) => typeof x === "string")) throw new HttpError(400, "bots must be a list of bot names");
-			await c.botKeys.setBots(q.params.name!, bots);
-			return { bots: c.botKeys.botsWith(q.params.name!) };
+		// Which of this machine's profiles may use the key in web requests.
+		r.on("PUT", "/panel/api/secrets/:name/profiles", async (q) => {
+			const profiles = obj(q.body).profiles;
+			if (!Array.isArray(profiles) || !profiles.every((x) => typeof x === "string")) throw new HttpError(400, "profiles must be a list of profile names");
+			await c.profileKeys.setProfiles(q.params.name!, profiles);
+			return { profiles: c.profileKeys.profilesWith(q.params.name!) };
 		});
 		r.on("POST", "/panel/api/token/new", () => c.secrets.newToken());
 		r.on("PATCH", "/panel/api/network/settings", (q) => {
@@ -403,10 +403,10 @@ export class Panel {
 
 		// Sessions (minimal: list, rename, archive, stop, delete; reading chats is the app's)
 		r.on("GET", "/panel/api/sessions", async (q) => {
-			const name = q.query.get("bot");
+			const name = q.query.get("profile");
 			const archived = (q.query.get("archived") ?? "exclude") as "exclude" | "only" | "include";
-			const bots = name ? [this.bot(name)] : c.bots.list();
-			const rows = bots.flatMap((b) => c.sessions.list(b.name, { limit: 100, offset: 0, archived, order: "recent" }).rows);
+			const profiles = name ? [this.profile(name)] : c.profiles.list();
+			const rows = profiles.flatMap((b) => c.sessions.list(b.name, { limit: 100, offset: 0, archived, order: "recent" }).rows);
 			rows.sort((a, b) => b.last_active - a.last_active);
 			const shown = rows.slice(0, 200);
 			// A chat on a member's machine keeps its ledger there: no spend to show here.
@@ -424,7 +424,7 @@ export class Panel {
 			return {
 				sessions: shown.map((s, i) => ({
 					id: s.id,
-					bot: s.bot,
+					profile: s.profile,
 					kind: s.kind,
 					title: s.title,
 					preview: s.preview,
@@ -489,13 +489,13 @@ export class Panel {
 		r.on("GET", "/panel/api/status", () => ({
 			running: c.sessions.runningCount(),
 			// Questions are answered in the app; the panel lists the approvals.
-			approvals: c.approvals.allPending().flatMap((a) => (a.kind !== "approval" ? [] : [{ id: a.requestId, sessionId: a.sessionId, bot: a.bot, tool: a.toolName, command: a.command, description: a.description, choices: a.choices, chatLabel: a.chatLabel ?? null, allowLabel: a.allowLabel ?? null, createdAt: a.createdAt }])),
+			approvals: c.approvals.allPending().flatMap((a) => (a.kind !== "approval" ? [] : [{ id: a.requestId, sessionId: a.sessionId, profile: a.profile, tool: a.toolName, command: a.command, description: a.description, choices: a.choices, chatLabel: a.chatLabel ?? null, allowLabel: a.allowLabel ?? null, createdAt: a.createdAt }])),
 			// Running spaces (times in seconds, like everything else here); the owner can delete one below.
-			spaces: c.spaces.list().map((x) => ({ id: x.id, bot: x.bot, createdAt: x.createdAt / 1000, lastUsed: x.lastUsed / 1000, watching: x.watching, controlling: x.controlling, idleMinutes: c.config.spaces.idleMinutes })),
+			spaces: c.spaces.list().map((x) => ({ id: x.id, profile: x.profile, createdAt: x.createdAt / 1000, lastUsed: x.lastUsed / 1000, watching: x.watching, controlling: x.controlling, idleMinutes: c.config.spaces.idleMinutes })),
 			jobs: c.scheduler.list().map((j) => {
 				const last = c.scheduler.lastRun(j.id);
 				return {
-					id: j.id, name: j.name, bot: j.bot, schedule: describeSpec(specOf(j)), timezone: j.timezone, context: j.context, deliver: j.deliver, notify: j.notify,
+					id: j.id, name: j.name, profile: j.profile, schedule: describeSpec(specOf(j)), timezone: j.timezone, context: j.context, deliver: j.deliver, notify: j.notify,
 					mode: j.mode, enabled: j.enabled === 1, nextRunAt: j.next_run_at, running: c.scheduler.isRunning(j.id), lastStatus: last?.status ?? null, lastError: last?.error || null, lastRunAt: last?.started_at ?? null,
 				};
 			}),
@@ -503,14 +503,14 @@ export class Panel {
 		r.on("DELETE", "/panel/api/spaces/:id", async (q) => {
 			const space = c.spaces.list().find((x) => x.id === q.params.id);
 			if (!space) throw new HttpError(404, "That space is already gone.");
-			await c.spaces.close(space.bot, space.id, { byOwner: true });
+			await c.spaces.close(space.profile, space.id, { byOwner: true });
 			return { deleted: true };
 		});
 		// A live view of a running space (src/spaces/viewer.ts): the path to open on this gateway.
 		r.on("POST", "/panel/api/spaces/:id/view", async (q) => {
 			const space = c.spaces.list().find((x) => x.id === q.params.id);
 			if (!space) throw new HttpError(404, "That space is already gone.");
-			return c.viewer.open(space.bot, space.id, { control: obj(q.body).control === true });
+			return c.viewer.open(space.profile, space.id, { control: obj(q.body).control === true });
 		});
 		r.on("POST", "/panel/api/approvals/:id", (q) => {
 			const choice = obj(q.body).choice;
@@ -524,10 +524,10 @@ export class Panel {
 			else throw new HttpError(404, "Not Found");
 			return { ok: true };
 		});
-		// A task's own mode (docs/SECURITY.md "Scheduled tasks"); null runs it in its bot's mode.
+		// A task's own mode (docs/SECURITY.md "Scheduled tasks"); null runs it in its profile's mode.
 		r.on("PATCH", "/panel/api/jobs/:id", (q) => {
 			const mode = obj(q.body).mode;
-			if (mode !== null && !APPROVAL_MODES.includes(mode as ApprovalMode)) throw new HttpError(400, "mode must be ask, smart, yolo or null (the bot's mode)");
+			if (mode !== null && !APPROVAL_MODES.includes(mode as ApprovalMode)) throw new HttpError(400, "mode must be ask, smart, yolo or null (the profile's mode)");
 			const job = c.scheduler.get(q.params.id!);
 			if (!job) throw new HttpError(404, "That scheduled task is gone.");
 			return { mode: c.scheduler.update(job.id, { mode: mode as ApprovalMode | null }).mode };
@@ -539,7 +539,7 @@ export class Panel {
 
 function translate(error: unknown): { status: number; message: string } {
 	if (error instanceof HttpError) return { status: error.status, message: error.message };
-	if (error instanceof ConfigError || error instanceof BotKeyError) return { status: 400, message: error.message };
+	if (error instanceof ConfigError || error instanceof ProfileKeyError) return { status: 400, message: error.message };
 	if (error instanceof FederationError) return { status: error.status, message: error.message };
 	if (error instanceof RemoteError) return { status: 502, message: error.message };
 	if (error instanceof MemoryAccessError) return { status: 403, message: error.message };

@@ -1,4 +1,4 @@
-// Group chats with a member's bot: the room lives on alpha (where the app is connected), beta's bot answers on
+// Group chats with a member's profile: the room lives on alpha (where the app is connected), beta's profile answers on
 // beta in a room session there (work alpha started: not trusted there, its approvals asked on alpha), and an
 // offline member's turn fails instead of hanging the room.
 import assert from "node:assert/strict";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { Core } from "../../src/app.ts";
-import type { BotConfig } from "../../src/config.ts";
+import type { ProfileConfig } from "../../src/config.ts";
 import type { RoomEvent } from "../../src/core/room-plan.ts";
 import { type GatewayServer, startServer } from "../../src/server.ts";
 import type { Notification, Notifier } from "../../src/notify/notifier.ts";
@@ -23,17 +23,17 @@ class Recorder implements Notifier {
 	}
 }
 
-async function gateway(dir: string, name: string, bots: BotConfig[]): Promise<Gw> {
+async function gateway(dir: string, name: string, profiles: ProfileConfig[]): Promise<Gw> {
 	const d = join(dir, name);
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }], tokensPerSecond: 2000 });
 	const models = createModels();
 	models.setProvider(faux.provider);
-	const core = await testCore(d, { models, notifier: new Recorder(), config: testConfig(d, bots, { node: { name } }) });
+	const core = await testCore(d, { models, notifier: new Recorder(), config: testConfig(d, profiles, { node: { name } }) });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0 });
 	return { core, server, faux, port: server.port };
 }
 
-test("alpha restarts while beta's bot is answering: the answer is filed once, the turn not sent again", async () => {
+test("alpha restarts while beta's profile is answering: the answer is filed once, the turn not sent again", async () => {
 	const { dir, cleanup } = await tempDir();
 	let a = await gateway(dir, "alpha", [{ name: "main", default: true }]);
 	const b = await gateway(dir, "beta", [{ name: "nasbot", default: true }]);
@@ -89,10 +89,10 @@ async function until<T>(fn: () => T | undefined | false, ms = 10000): Promise<T>
 
 const kinds = (events: RoomEvent[]) => events.map((e) => `${e.kind}${e.payload.member_id ? `:${e.payload.member_id}` : ""}`);
 
-test("a member's bot takes its turns in a group chat on its own machine", async () => {
+test("a member's profile takes its turns in a group chat on its own machine", async () => {
 	const { dir, cleanup } = await tempDir();
-	const a = await gateway(dir, "alpha", [{ name: "main", default: true, instructions: "You are alpha's main bot." }]);
-	const b = await gateway(dir, "beta", [{ name: "nasbot", default: true, instructions: "You are beta's NAS bot." }]);
+	const a = await gateway(dir, "alpha", [{ name: "main", default: true, instructions: "You are alpha's main profile." }]);
+	const b = await gateway(dir, "beta", [{ name: "nasbot", default: true, instructions: "You are beta's NAS profile." }]);
 	for (const g of [a, b]) g.core.config.defaults.approvals = "smart";
 	try {
 		const { code } = a.core.members.invite();
@@ -127,10 +127,10 @@ test("a member's bot takes its turns in a group chat on its own machine", async 
 		// The conversation lives on beta as a room session alpha's work started; alpha catalogues it, unlisted.
 		const sid = a.core.db.get<{ session_id: string }>("SELECT session_id FROM room_sessions WHERE member_id = 'nasbot-beta'")!.session_id;
 		const there = b.core.sessions.get(sid)!;
-		assert.deepEqual([there.bot, there.kind, there.source, there.title], ["nasbot", "room", `member:${alphaId}`, "Group: Main, Nasbot"]);
+		assert.deepEqual([there.profile, there.kind, there.source, there.title], ["nasbot", "room", `member:${alphaId}`, "Group: Main, Nasbot"]);
 		const here = a.core.sessions.get(sid)!;
-		assert.deepEqual([here.bot, here.kind, here.remote_node], ["nasbot-beta", "room", betaId]);
-		const listed = async () => (await http(a.port)<{ items: { id: string }[] }>("GET /sessions", { botId: "nasbot-beta" })).items.map((s) => s.id);
+		assert.deepEqual([here.profile, here.kind, here.remote_node], ["nasbot-beta", "room", betaId]);
+		const listed = async () => (await http(a.port)<{ items: { id: string }[] }>("GET /sessions", { profileId: "nasbot-beta" })).items.map((s) => s.id);
 		assert.deepEqual(await listed(), []);
 
 		// A change in work alpha started is asked on beta (Smart mode, and Jev does not review another machine's work), and the card is alpha's.
@@ -140,7 +140,7 @@ test("a member's bot takes its turns in a group chat on its own machine", async 
 		]);
 		a.core.rooms.send({ room_id: "net-1", event_id: "e2", payload: { text: "@nasbot-beta how big is /srv?", thread_id: "main" } });
 		const request = await until(() => a.core.approvals.pendingFor(sid)[0]);
-		assert.equal(request.bot, "nasbot-beta");
+		assert.equal(request.profile, "nasbot-beta");
 		assert.match(request.description, /^from beta: /);
 		assert.equal(b.core.approvals.pendingFor(sid).length, 1, "beta waits for alpha's answer");
 		const waiting = await until(() => a.core.rooms.log({ room_id: "net-1" }).events.find((e) => e.kind === "room.activity" && String(e.payload.status).includes("waiting")));

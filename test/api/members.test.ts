@@ -1,4 +1,4 @@
-// Chats with a member's bot on the client API: the app on alpha talks to beta's bot through alpha. Calls and
+// Chats with a member's profile on the client API: the app on alpha talks to beta's profile through alpha. Calls and
 // events pass through with alpha's ids, beta's approvals are asked on alpha, uploads land on beta, a dropped
 // link tells the app to subscribe again, and an offline member is reported.
 import assert from "node:assert/strict";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, type FauxResponseFactory, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { Core } from "../../src/app.ts";
-import type { BotConfig } from "../../src/config.ts";
+import type { ProfileConfig } from "../../src/config.ts";
 import { ApiClient } from "../../src/remote/api-client.ts";
 import { type GatewayServer, startServer } from "../../src/server.ts";
 import { pngBytes, TOKEN, tempDir, testConfig, testCore } from "../helpers.ts";
@@ -15,17 +15,17 @@ import { ApiSocketClient, http } from "./client.ts";
 
 type Gw = { core: Core; server: GatewayServer; faux: ReturnType<typeof fauxProvider>; port: number };
 
-async function gateway(dir: string, name: string, bots: BotConfig[], modelIds = ["faux-1"]): Promise<Gw> {
+async function gateway(dir: string, name: string, profiles: ProfileConfig[], modelIds = ["faux-1"]): Promise<Gw> {
 	const d = join(dir, name);
 	const faux = fauxProvider({ provider: "faux", models: modelIds.map((id) => ({ id, reasoning: true })), tokensPerSecond: 400 });
 	const models = createModels();
 	models.setProvider(faux.provider);
-	const core = await testCore(d, { models, config: testConfig(d, bots, { node: { name } }) });
+	const core = await testCore(d, { models, config: testConfig(d, profiles, { node: { name } }) });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0 });
 	return { core, server, faux, port: server.port };
 }
 
-async function network(nasbot: Partial<BotConfig> = {}, betaModels?: string[]) {
+async function network(nasbot: Partial<ProfileConfig> = {}, betaModels?: string[]) {
 	const { dir, cleanup } = await tempDir();
 	const a = await gateway(dir, "alpha", [{ name: "main", default: true }]);
 	const b = await gateway(dir, "beta", [{ name: "nasbot", default: true, description: "Runs on the NAS", ...nasbot }], betaModels);
@@ -45,26 +45,26 @@ async function network(nasbot: Partial<BotConfig> = {}, betaModels?: string[]) {
 	};
 }
 
-type Session = { id: string; botId: string; title: string; pinned: boolean; running: boolean };
+type Session = { id: string; profileId: string; title: string; pinned: boolean; running: boolean };
 type Turn = { id: string; status: string; user: { content: { type: string; text?: string; attachment?: { id: string } }[] }; items: { type: string; text?: string; status?: string }[] };
 const finished = (sid: string) => (e: { event: string; sessionId?: string }) => e.event === "turn.finished" && e.sessionId === sid;
 
-test("the app on alpha chats with beta's bot: calls, events, approvals and history go through alpha", async () => {
+test("the app on alpha chats with beta's profile: calls, events, approvals and history go through alpha", async () => {
 	const n = await network();
 	for (const g of [n.a, n.b]) g.core.config.defaults.approvals = "smart";
 	const app = await ApiSocketClient.connect(n.a.port);
 	try {
-		const { items: bots } = await http(n.a.port)<{ items: { id: string; name: string; displayName: string; kind: string; node: { name: string; online: boolean } | null }[] }>("GET /bots");
-		const nas = bots.find((x) => x.id === "nasbot-beta")!;
+		const { items: profiles } = await http(n.a.port)<{ items: { id: string; name: string; displayName: string; kind: string; node: { name: string; online: boolean } | null }[] }>("GET /profiles");
+		const nas = profiles.find((x) => x.id === "nasbot-beta")!;
 		assert.deepEqual([nas.name, nas.displayName, nas.kind, nas.node?.name, nas.node?.online], ["nasbot", "Nasbot", "member", "beta", true]);
 
-		const { session } = await app.call<{ session: Session }>("sessions.create", { botId: "nasbot-beta" });
+		const { session } = await app.call<{ session: Session }>("sessions.create", { profileId: "nasbot-beta" });
 		const sid = session.id;
-		assert.equal(session.botId, "nasbot-beta");
+		assert.equal(session.profileId, "nasbot-beta");
 		assert.equal(n.b.core.sessions.get(sid)?.source, `member:${n.a.core.members.self().id}:owner`, "beta keeps it as the owner's relayed chat");
 		assert.equal(n.a.core.sessions.get(sid)?.remote_node, n.b.core.members.self().id);
 		const snap = await app.call<{ session: Session; seq: number; turns: { items: Turn[] } }>("sessions.subscribe", { id: sid });
-		assert.equal(snap.session.botId, "nasbot-beta");
+		assert.equal(snap.session.profileId, "nasbot-beta");
 
 		n.b.faux.setResponses([
 			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo apt-get install -y cowsay" })], { stopReason: "toolUse" }),
@@ -72,9 +72,9 @@ test("the app on alpha chats with beta's bot: calls, events, approvals and histo
 		]);
 		await app.call("sessions.submit", { id: sid, text: "Install cowsay and check the pool" });
 		const ask = await app.waitEvent("approval.requested", 10000);
-		const approval = ask.data.approval as { id: string; sessionId: string; botId: string; description: string };
+		const approval = ask.data.approval as { id: string; sessionId: string; profileId: string; description: string };
 		assert.equal(approval.sessionId, sid);
-		assert.equal(approval.botId, "nasbot-beta");
+		assert.equal(approval.profileId, "nasbot-beta");
 		assert.match(approval.description, /^from beta: /);
 		await app.call("approvals.answer", { id: approval.id, choice: "deny" });
 		const done = await app.waitEvent(finished(sid), 20000);
@@ -86,11 +86,11 @@ test("the app on alpha chats with beta's bot: calls, events, approvals and histo
 		const turns = await http(n.a.port)<{ items: Turn[] }>(`GET /sessions/${sid}/turns`);
 		const turn = turns.items.at(-1)!;
 		assert.deepEqual(turn.items.map((i) => [i.type, i.status ?? ""]), [["tool", "blocked"], ["text", ""]]);
-		const listed = await http(n.a.port)<{ items: Session[] }>("GET /sessions", { botId: "nasbot-beta" });
+		const listed = await http(n.a.port)<{ items: Session[] }>("GET /sessions", { profileId: "nasbot-beta" });
 		const row = listed.items.find((s) => s.id === sid)!;
 		assert.equal(row.title, "Install cowsay and check the pool");
 		assert.equal(row.running, false);
-		const models = await http(n.a.port)<{ current: { provider: string } }>("GET /models", { botId: "nasbot-beta" });
+		const models = await http(n.a.port)<{ current: { provider: string } }>("GET /models", { profileId: "nasbot-beta" });
 		assert.equal(models.current.provider, "faux");
 
 		// Pins are alpha's; the title goes to both; Bypass is beta's to refuse.
@@ -111,14 +111,14 @@ test("the app on alpha chats with beta's bot: calls, events, approvals and histo
 	}
 });
 
-test("a chat with beta's bot shows beta's reasoning and model, and a change made from alpha sticks", async () => {
+test("a chat with beta's profile shows beta's reasoning and model, and a change made from alpha sticks", async () => {
 	const n = await network({ thinking: "high" }, ["faux-1", "faux-nas"]);
 	const app = await ApiSocketClient.connect(n.a.port);
 	type Chat = Session & { model: { provider: string; id: string }; thinking: string };
 	try {
-		const { items: bots } = await http(n.a.port)<{ items: { id: string; thinking: string }[] }>("GET /bots");
-		assert.equal(bots.find((x) => x.id === "nasbot-beta")?.thinking, "high", "beta's bot keeps its own level, not alpha's default");
-		const { session } = await app.call<{ session: Chat }>("sessions.create", { botId: "nasbot-beta" });
+		const { items: profiles } = await http(n.a.port)<{ items: { id: string; thinking: string }[] }>("GET /profiles");
+		assert.equal(profiles.find((x) => x.id === "nasbot-beta")?.thinking, "high", "beta's profile keeps its own level, not alpha's default");
+		const { session } = await app.call<{ session: Chat }>("sessions.create", { profileId: "nasbot-beta" });
 		assert.equal(session.thinking, "high");
 		const sid = session.id;
 
@@ -128,7 +128,7 @@ test("a chat with beta's bot shows beta's reasoning and model, and a change made
 		assert.deepEqual([onBeta.thinking, onBeta.model?.modelId], ["low", "faux-nas"]);
 		const { session: got } = await http(n.a.port)<{ session: Chat }>(`GET /sessions/${sid}`);
 		assert.deepEqual([got.thinking, got.model.id], ["low", "faux-nas"]);
-		const listed = await http(n.a.port)<{ items: Chat[] }>("GET /sessions", { botId: "nasbot-beta" });
+		const listed = await http(n.a.port)<{ items: Chat[] }>("GET /sessions", { profileId: "nasbot-beta" });
 		assert.equal(listed.items.find((s) => s.id === sid)?.thinking, "low");
 		const snap = await app.call<{ session: Chat }>("sessions.subscribe", { id: sid });
 		assert.deepEqual([snap.session.thinking, snap.session.model.id], ["low", "faux-nas"]);
@@ -138,11 +138,11 @@ test("a chat with beta's bot shows beta's reasoning and model, and a change made
 	}
 });
 
-test("uploads into a chat with beta's bot are kept on beta and open through alpha", async () => {
+test("uploads into a chat with beta's profile are kept on beta and open through alpha", async () => {
 	const n = await network();
 	const app = await ApiSocketClient.connect(n.a.port);
 	try {
-		const { session } = await app.call<{ session: Session }>("sessions.create", { botId: "nasbot-beta" });
+		const { session } = await app.call<{ session: Session }>("sessions.create", { profileId: "nasbot-beta" });
 		await app.call("sessions.subscribe", { id: session.id });
 		const png = pngBytes(10, 10);
 		const up = await fetch(`http://127.0.0.1:${n.a.port}/api/v1/sessions/${session.id}/attachments`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "x-filename": "pool.png" }, body: new Uint8Array(png) });
@@ -167,7 +167,7 @@ test("uploads into a chat with beta's bot are kept on beta and open through alph
 	}
 });
 
-/** Resolves once alpha says whether the chat with beta's bot is running, as the app's list would show it. */
+/** Resolves once alpha says whether the chat with beta's profile is running, as the app's list would show it. */
 function runningOnAlpha(g: Gw, sid: string, want: boolean): Promise<void> {
 	return new Promise((resolve) => {
 		if (g.core.sessions.isRunning(sid) === want) return resolve();
@@ -179,13 +179,13 @@ function runningOnAlpha(g: Gw, sid: string, want: boolean): Promise<void> {
 	});
 }
 
-test("a reply in a chat with beta's bot ends on alpha after the app that started it has left", async () => {
+test("a reply in a chat with beta's profile ends on alpha after the app that started it has left", async () => {
 	const n = await network();
 	for (const g of [n.a, n.b]) g.core.config.defaults.approvals = "smart";
 	const phone = await ApiSocketClient.connect(n.a.port);
 	const mac = await ApiSocketClient.connect(n.a.port);
 	try {
-		const { session } = await phone.call<{ session: Session }>("sessions.create", { botId: "nasbot-beta" });
+		const { session } = await phone.call<{ session: Session }>("sessions.create", { profileId: "nasbot-beta" });
 		const sid = session.id;
 		await phone.call("sessions.subscribe", { id: sid });
 		n.b.faux.setResponses([
@@ -209,12 +209,12 @@ test("a reply in a chat with beta's bot ends on alpha after the app that started
 	}
 });
 
-test("alpha learns that a reply in a chat with beta's bot ended even when it missed the turn's end", async () => {
+test("alpha learns that a reply in a chat with beta's profile ended even when it missed the turn's end", async () => {
 	const n = await network();
 	for (const g of [n.a, n.b]) g.core.config.defaults.approvals = "smart";
 	const app = await ApiSocketClient.connect(n.a.port);
 	try {
-		const { session } = await app.call<{ session: Session }>("sessions.create", { botId: "nasbot-beta" });
+		const { session } = await app.call<{ session: Session }>("sessions.create", { profileId: "nasbot-beta" });
 		const sid = session.id;
 		n.b.faux.setResponses([
 			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo apt-get install -y cowsay" })], { stopReason: "toolUse" }),
@@ -237,7 +237,7 @@ test("a dropped link tells the app to subscribe again; an offline member is repo
 	const n = await network();
 	const app = await ApiSocketClient.connect(n.a.port);
 	try {
-		const { session } = await app.call<{ session: Session }>("sessions.create", { botId: "nasbot-beta" });
+		const { session } = await app.call<{ session: Session }>("sessions.create", { profileId: "nasbot-beta" });
 		await app.call("sessions.subscribe", { id: session.id });
 		n.b.server.dropConnections();
 		const stale = await app.waitEvent((e) => e.event === "session.stale" && e.sessionId === session.id, 10000);
@@ -253,7 +253,7 @@ test("a dropped link tells the app to subscribe again; an offline member is repo
 	}
 });
 
-test("a member on the encrypted port reaches only member operations, this machine's shareable bots and its own chats", async () => {
+test("a member on the encrypted port reaches only member operations, this machine's shareable profiles and its own chats", async () => {
 	const { dir, cleanup } = await tempDir();
 	const a = await gateway(dir, "alpha", [{ name: "main", default: true }, { name: "secret", audience: "me" }]);
 	const b = await gateway(dir, "beta", [{ name: "nasbot", default: true }]);
@@ -263,9 +263,9 @@ test("a member on the encrypted port reaches only member operations, this machin
 	const asMember = await ApiClient.open(target, "alpha");
 	try {
 		assert.deepEqual((asMember.hello.caller as { kind: string }).kind, "member");
-		const { items } = await asMember.call<{ items: { id: string }[] }>("bots.list", {});
-		assert.deepEqual(items.map((x) => x.id), ["main"], "a private bot is not shared");
-		await assert.rejects(asMember.call("bots.get", { id: "secret" }), (e: { code: string }) => e.code === "bot_not_found");
+		const { items } = await asMember.call<{ items: { id: string }[] }>("profiles.list", {});
+		assert.deepEqual(items.map((x) => x.id), ["main"], "a private profile is not shared");
+		await assert.rejects(asMember.call("profiles.get", { id: "secret" }), (e: { code: string }) => e.code === "profile_not_found");
 		await assert.rejects(asMember.call("sessions.list", {}), (e: { code: string }) => e.code === "unknown_op");
 		const owners = await http(a.port)<{ session: Session }>("POST /sessions", {});
 		await assert.rejects(asMember.call("sessions.subscribe", { id: owners.session.id }), (e: { code: string }) => e.code === "session_not_found");
@@ -290,7 +290,7 @@ test("a member on the encrypted port reaches only member operations, this machin
 	}
 });
 
-test("a wake-up set by beta's bot shows on alpha's chat, and alpha cancels it on beta", async () => {
+test("a wake-up set by beta's profile shows on alpha's chat, and alpha cancels it on beta", async () => {
 	const n = await network();
 	const app = await ApiSocketClient.connect(n.a.port);
 	const wakesOnAlpha = (sid: string, count: number) =>
@@ -303,7 +303,7 @@ test("a wake-up set by beta's bot shows on alpha's chat, and alpha cancels it on
 			});
 		});
 	try {
-		const { session } = await app.call<{ session: Session }>("sessions.create", { botId: "nasbot-beta" });
+		const { session } = await app.call<{ session: Session }>("sessions.create", { profileId: "nasbot-beta" });
 		const sid = session.id;
 		n.b.faux.setResponses([
 			fauxAssistantMessage([fauxToolCall("wake_me", { in: "1h", note: "Check the scrub again." })], { stopReason: "toolUse" }),

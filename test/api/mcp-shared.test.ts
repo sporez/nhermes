@@ -1,5 +1,5 @@
 // Shared MCP servers through the client API (docs/MCP-SHARED.md, S4): the home's `share` setting, the servers shared
-// with a machine in its own list (with `home`, never a URL), this machine's bots toggled on them, and a change to
+// with a machine in its own list (with `home`, never a URL), this machine's profiles toggled on them, and a change to
 // one made on its home only.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -42,12 +42,12 @@ async function until(check: () => boolean, what: string): Promise<void> {
 
 const failure = (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e as ApiCallError);
 
-/** alpha runs `cal` (reads: list_*) with the given `share` line; beta has two bots and no servers of its own. */
+/** alpha runs `cal` (reads: list_*) with the given `share` line; beta has two profiles and no servers of its own. */
 async function pair(share: string) {
 	const { dir, cleanup } = await tempDir();
 	const fake = await FakeMcpServer.start([{ name: "list_events" }, { name: "add_event" }]);
-	const a = await gateway(dir, "alpha", `bots:\n  - name: main\n    default: true\nmcp:\n  servers:\n    cal:\n      url: ${fake.url}\n${share}      description: The family calendar\n      tools:\n        readOnly: ["list_*"]\n`);
-	const b = await gateway(dir, "beta", "bots:\n  - name: main\n    default: true\n  - name: other\n");
+	const a = await gateway(dir, "alpha", `profiles:\n  - name: main\n    default: true\nmcp:\n  servers:\n    cal:\n      url: ${fake.url}\n${share}      description: The family calendar\n      tools:\n        readOnly: ["list_*"]\n`);
+	const b = await gateway(dir, "beta", "profiles:\n  - name: main\n    default: true\n  - name: other\n");
 	await b.core.members.join(a.core.members.invite().code);
 	await until(() => a.core.mcp.snapshot("cal") !== undefined, "alpha's tools");
 	await Promise.all([a.core.roster.sync(), b.core.roster.sync()]);
@@ -63,7 +63,7 @@ async function pair(share: string) {
 	};
 }
 
-test("a machine lists the servers shared with it, with their home and no address; its bots are toggled here, and changes are made on the home", async () => {
+test("a machine lists the servers shared with it, with their home and no address; its profiles are toggled here, and changes are made on the home", async () => {
 	const p = await pair("      share: all\n");
 	try {
 		assert.ok((await p.b.api<Obj>("GET /")).features.includes("mcp.shared"));
@@ -76,16 +76,16 @@ test("a machine lists the servers shared with it, with their home and no address
 		const got = (await p.b.api<Obj>("GET /mcp/servers/cal-alpha")).server;
 		assert.deepEqual(got.toolList.map((t: Obj) => t.modelName), ["mcp__cal_alpha__list_events", "mcp__cal_alpha__add_event"]);
 
-		// This machine's bots, toggled here, also through the app on the home with a botId of the member's bot.
-		const on = await p.b.api<Obj>("PUT /mcp/servers/cal-alpha/bots/main", { enabled: true });
+		// This machine's profiles, toggled here, also through the app on the home with a profileId of the member's profile.
+		const on = await p.b.api<Obj>("PUT /mcp/servers/cal-alpha/profiles/main", { enabled: true });
 		assert.equal(on.server.home.node, "alpha");
-		assert.ok(p.b.core.bots.get("main")?.toolGroups.includes("mcp:cal-alpha"));
-		assert.deepEqual(((await p.b.api<Obj>("GET /mcp/servers", { botId: "main" })).items as Obj[]).find((s) => s.name === "cal-alpha")?.enabledForBot, true);
-		assert.deepEqual(((await p.b.api<Obj>("GET /mcp/servers", { botId: "other" })).items as Obj[]).find((s) => s.name === "cal-alpha")?.enabledForBot, false);
-		const seenFromAlpha = (await p.a.api<Obj>("GET /mcp/servers", { botId: "main-beta" })).items as Obj[];
-		assert.deepEqual(seenFromAlpha.map((s) => s.name), ["cal-alpha"], "the home reads a member's list through the member's bot");
-		await p.b.api("PUT /mcp/servers/cal-alpha/bots/main", { enabled: false });
-		assert.ok(!p.b.core.bots.get("main")?.toolGroups.includes("mcp:cal-alpha"));
+		assert.ok(p.b.core.profiles.get("main")?.toolGroups.includes("mcp:cal-alpha"));
+		assert.deepEqual(((await p.b.api<Obj>("GET /mcp/servers", { profileId: "main" })).items as Obj[]).find((s) => s.name === "cal-alpha")?.enabledForProfile, true);
+		assert.deepEqual(((await p.b.api<Obj>("GET /mcp/servers", { profileId: "other" })).items as Obj[]).find((s) => s.name === "cal-alpha")?.enabledForProfile, false);
+		const seenFromAlpha = (await p.a.api<Obj>("GET /mcp/servers", { profileId: "main-beta" })).items as Obj[];
+		assert.deepEqual(seenFromAlpha.map((s) => s.name), ["cal-alpha"], "the home reads a member's list through the member's profile");
+		await p.b.api("PUT /mcp/servers/cal-alpha/profiles/main", { enabled: false });
+		assert.ok(!p.b.core.profiles.get("main")?.toolGroups.includes("mcp:cal-alpha"));
 
 		// Settings, Test, Sign In and Remove are the home's: a plain refusal that names it.
 		for (const [route, params] of [["PATCH /mcp/servers/cal-alpha", { description: "x" }], ["DELETE /mcp/servers/cal-alpha", {}], ["POST /mcp/servers/cal-alpha/test", {}], ["POST /mcp/servers/cal-alpha/sign-in", {}]] as const) {
@@ -111,7 +111,7 @@ test("share is set on the home, names that are no machine are flagged, and anoth
 		await p.b.core.roster.sync();
 		assert.deepEqual(p.b.core.mcpRoster.list().map((e) => e.localName), ["cal-alpha"], "beta now has it");
 
-		const viaBeta = (share: unknown) => p.b.api<Obj>("PATCH /mcp/servers/cal", { botId: "main-alpha", share });
+		const viaBeta = (share: unknown) => p.b.api<Obj>("PATCH /mcp/servers/cal", { profileId: "main-alpha", share });
 		const off = await failure(viaBeta("all"));
 		assert.match(off?.message ?? "", /Let my other machines manage this one/);
 		assert.deepEqual(p.a.core.config.mcp.servers[0]?.share, ["beta", "ghost"], "refused while the switch is off");

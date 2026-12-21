@@ -1,7 +1,7 @@
-// Which bot, chat or network machine a call names. Bots and chats are as the caller may see them: the owner
-// sees every bot this gateway lists (its own and the members'), a network member only this machine's
-// shareable bots and the chats it started.
-import type { Bot } from "../core/bots.ts";
+// Which profile, chat or network machine a call names. Profiles and chats are as the caller may see them: the owner
+// sees every profile this gateway lists (its own and the members'), a network member only this machine's
+// shareable profiles and the chats it started.
+import type { Profile } from "../core/profiles.ts";
 import type { SessionRow } from "../core/sessions.ts";
 import { shareable } from "../federation/roster.ts";
 import { ApiError } from "./errors.ts";
@@ -15,9 +15,9 @@ export function memberOwns(row: SessionRow | undefined, caller: Caller): boolean
 	return row !== undefined && (row.source === memberSource(caller.member.node_id) || row.source === memberSource(caller.member.node_id, true));
 }
 
-/** The bots a caller sees: the owner every local and member bot (not configured `peer:` agents), a member the shareable ones. */
-export function visibleBots(cx: OpContext): Bot[] {
-	const all = cx.core.bots.list();
+/** The profiles a caller sees: the owner every local and member profile (not configured `peer:` agents), a member the shareable ones. */
+export function visibleProfiles(cx: OpContext): Profile[] {
+	const all = cx.core.profiles.list();
 	return cx.caller.kind === "member" ? shareable(all) : all;
 }
 
@@ -29,16 +29,16 @@ export function networkNode(p: Params, cx: OpContext): string | undefined {
 	return node;
 }
 
-/** The bot an id names, or the default bot when none is given. */
-export function botOf(cx: OpContext, id: string | undefined): Bot {
+/** The profile an id names, or the default profile when none is given. */
+export function profileOf(cx: OpContext, id: string | undefined): Profile {
 	if (!id) {
-		const bot = cx.core.bots.defaultBot();
-		if (cx.caller.kind === "member" && bot.audience !== "network") throw new ApiError("bot_not_found", "This machine shares no default bot.");
-		return bot;
+		const profile = cx.core.profiles.defaultProfile();
+		if (cx.caller.kind === "member" && profile.audience !== "network") throw new ApiError("profile_not_found", "This machine shares no default profile.");
+		return profile;
 	}
-	const bot = visibleBots(cx).find((b) => b.name === id);
-	if (!bot) throw new ApiError("bot_not_found", `No bot with id ${id}.`);
-	return bot;
+	const profile = visibleProfiles(cx).find((b) => b.name === id);
+	if (!profile) throw new ApiError("profile_not_found", `No profile with id ${id}.`);
+	return profile;
 }
 
 /** The chat an id names, if the caller may see it. */
@@ -48,9 +48,9 @@ export function sessionOf(cx: OpContext, id: string): SessionRow {
 	return row;
 }
 
-/** A chat whose conversation is on this machine (a chat with a member's bot is answered by that member). */
+/** A chat whose conversation is on this machine (a chat with a member's profile is answered by that member). */
 export function localSession(cx: OpContext, id: string): SessionRow {
 	const row = sessionOf(cx, id);
-	if (row.remote_node) throw new ApiError("not_available", "Chats with another machine's bots are not available on this API yet.");
+	if (row.remote_node) throw new ApiError("not_available", "Chats with another machine's profiles are not available on this API yet.");
 	return row;
 }

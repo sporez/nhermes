@@ -98,7 +98,7 @@ test("the browser's guards: file:// URLs inside the gateway's folders and the ow
 	for (const bad of ["file:///srv/nh/config/secrets.env", "file:///srv/nh/data/app.sqlite", "file:///srv/nh/config/config.yaml", "file:///srv/nh/data/browser/a/profile/Cookies", "file:///SRV/NH/CONFIG/secrets.env", "file:///srv/nh/config/../config/secrets.env"]) {
 		assert.equal(isGatewayFileUrl(bad, re), true, bad);
 	}
-	for (const ok of ["file:///srv/nh/data/workspaces/bot/page.html", "file:///tmp/page.html", "https://example.com/srv/nh/config/x", "not a url"]) {
+	for (const ok of ["file:///srv/nh/data/workspaces/profile/page.html", "file:///tmp/page.html", "https://example.com/srv/nh/config/x", "not a url"]) {
 		assert.equal(isGatewayFileUrl(ok, re), false, ok);
 	}
 	assert.equal(maybePanelUrl("http://example.com/Panel/x"), true);

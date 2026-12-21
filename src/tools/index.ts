@@ -1,5 +1,5 @@
-// Tool groups a bot can be given (config `tools:`). Each group is a list of Durable tool
-// registrations; the agent's enabled tools are the union of its bot's groups.
+// Tool groups a profile can be given (config `tools:`). Each group is a list of Durable tool
+// registrations; the agent's enabled tools are the union of its profile's groups.
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { images } from "../engine/images.ts";
@@ -29,14 +29,14 @@ export function toolsFor(groups: ToolGroups, names: readonly string[]): ToolRegi
 
 export const GROUP_LABELS: Record<string, { label: string; description: string }> = {
 	files: { label: "File Operations", description: "read, write, edit" },
-	shell: { label: "Shell", description: "bash (local or on the bot's host)" },
+	shell: { label: "Shell", description: "bash (local or on the profile's host)" },
 	web: { label: "Web & HTTP", description: "web_fetch, http_request" },
 	memory: { label: "Memory", description: "remember, recall, forget" },
 	skills: { label: "Skills", description: "skill (load a SKILL.md by name)" },
 	self: { label: "Self-management", description: "self_info, self_models, nhermes_docs, change own setup" },
-	gateway: { label: "Manage nHermes", description: "change other bots, gateway settings, shared skills and software; each change asks the owner" },
+	gateway: { label: "Manage nHermes", description: "change other profiles, gateway settings, shared skills and software; each change asks the owner" },
 	schedule: { label: "Scheduled Tasks", description: "schedule_create, schedule_list, …, wake_me (be woken later in the same chat)" },
-	delegate: { label: "Delegation", description: "delegate to another bot" },
+	delegate: { label: "Delegation", description: "delegate to another profile" },
 	notify: { label: "Notifications", description: "notify (push notifications to the owner)" },
 	browser: { label: "Browser Automation", description: "Playwright: open, snapshot, click, type, screenshot" },
 	desktop: { label: "Desktop Automation", description: "X11 desktop: screenshot, click, type, windows" },

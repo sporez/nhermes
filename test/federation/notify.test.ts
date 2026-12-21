@@ -21,10 +21,10 @@ class Recorder implements Notifier {
 }
 
 /** `transport` gives the gateway a local notifier; without it the gateway has none. */
-async function gateway(dir: string, name: string, bot: string, transport: boolean): Promise<Gw> {
+async function gateway(dir: string, name: string, profile: string, transport: boolean): Promise<Gw> {
 	const d = join(dir, name);
 	const rec = new Recorder();
-	const core = await testCore(d, { ...(transport ? { notifier: rec } : {}), config: testConfig(d, [{ name: bot, default: true }], { node: { name } }) });
+	const core = await testCore(d, { ...(transport ? { notifier: rec } : {}), config: testConfig(d, [{ name: profile, default: true }], { node: { name } }) });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0 });
 	return { core, server, sent: rec.sent };
 }
@@ -43,10 +43,10 @@ test("a gateway with no transport forwards to a member that has one", async () =
 	try {
 		await pair(a, b);
 		assert.equal(b.core.notifier.name, "network");
-		await b.core.notifier.send({ title: "Done", message: "all good", priority: 1, sessionId: "beta-session", bot: "chamber" });
+		await b.core.notifier.send({ title: "Done", message: "all good", priority: 1, sessionId: "beta-session", profile: "chamber" });
 		assert.equal(a.sent.length, 1);
 		const got = a.sent[0]!;
-		assert.deepEqual([got.title, got.message, got.priority, got.bot], ["Done", "all good", 1, "chamber-beta"]);
+		assert.deepEqual([got.title, got.message, got.priority, got.profile], ["Done", "all good", 1, "chamber-beta"]);
 		assert.equal(got.sessionId, undefined);
 	} finally {
 		await a.server.close();
@@ -136,7 +136,7 @@ test("a forwarded notification never carries a registered secret", async () => {
 	try {
 		await pair(a, b);
 		registerSecret("forwarded-secret-8f2c1d");
-		await b.core.notifier.send({ title: "key forwarded-secret-8f2c1d", message: "has forwarded-secret-8f2c1d inside", priority: 1, sessionId: "s", bot: "chamber" });
+		await b.core.notifier.send({ title: "key forwarded-secret-8f2c1d", message: "has forwarded-secret-8f2c1d inside", priority: 1, sessionId: "s", profile: "chamber" });
 		const got = a.sent[0]!;
 		assert.ok(!`${got.title} ${got.message}`.includes("forwarded-secret"));
 		assert.equal(got.message, "has [redacted] inside");

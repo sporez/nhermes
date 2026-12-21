@@ -1,17 +1,17 @@
-// The network's bots. Each member publishes its shareable bots (local, audience "network"); every member
+// The network's profiles. Each member publishes its shareable profiles (local, audience "network"); every member
 // fetches the others' lists on a timer and after membership changes, and keeps the last known list so an
-// offline member's bots stay listed as unreachable. Remote bots appear locally as `<bot>-<node>`.
+// offline member's profiles stay listed as unreachable. Remote profiles appear locally as `<profile>-<node>`.
 import { THINKING_LEVELS, type ThinkingLevel } from "../config.ts";
 import { logger } from "../log.ts";
 import type { AppDb } from "../store/db.ts";
-import type { Bot } from "../core/bots.ts";
+import type { Profile } from "../core/profiles.ts";
 import type { Members } from "./members.ts";
 
 const log = logger("roster");
 
-const BOT_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/;
+const PROFILE_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
-export type RemoteBot = { nodeId: string; node: string; bot: string; displayName: string; description: string; model: string; thinking?: ThinkingLevel; reachable: boolean };
+export type RemoteProfile = { nodeId: string; node: string; profile: string; displayName: string; description: string; model: string; thinking?: ThinkingLevel; reachable: boolean };
 
 type Published = { name: string; display_name: string; description: string; model: string; thinking: string };
 
@@ -29,13 +29,13 @@ export function thinkingLevel(value: unknown): ThinkingLevel | undefined {
 	return THINKING_LEVELS.find((l) => l === value);
 }
 
-/** The local bots other members may use. */
-export function shareable(bots: readonly Bot[]): Bot[] {
-	return bots.filter((b) => b.audience === "network" && !b.isPeer);
+/** The local profiles other members may use. */
+export function shareable(profiles: readonly Profile[]): Profile[] {
+	return profiles.filter((b) => b.audience === "network" && !b.isPeer);
 }
 
-export function publish(bots: readonly Bot[]): { bots: Published[] } {
-	return { bots: shareable(bots).map((b) => ({ name: b.name, display_name: b.displayName, description: b.description, model: `${b.model.provider}/${b.model.modelId}`, thinking: b.thinking })) };
+export function publish(profiles: readonly Profile[]): { profiles: Published[] } {
+	return { profiles: shareable(profiles).map((b) => ({ name: b.name, display_name: b.displayName, description: b.description, model: `${b.model.provider}/${b.model.modelId}`, thinking: b.thinking })) };
 }
 
 export class Roster {
@@ -54,14 +54,14 @@ export class Roster {
 		this.alongside.push(fetch);
 	}
 
-	list(): RemoteBot[] {
+	list(): RemoteProfile[] {
 		const members = new Map(this.members.list().map((m) => [m.node_id, m]));
 		return this.db
-			.all<{ node_id: string; bot: string; display_name: string; description: string; model: string; thinking: string }>("SELECT * FROM remote_bots ORDER BY node_id, bot")
+			.all<{ node_id: string; profile: string; display_name: string; description: string; model: string; thinking: string }>("SELECT * FROM remote_profiles ORDER BY node_id, profile")
 			.flatMap((r) => {
 				const m = members.get(r.node_id);
 				if (!m) return [];
-				return [{ nodeId: r.node_id, node: m.name, bot: r.bot, displayName: r.display_name, description: r.description, model: r.model, thinking: thinkingLevel(r.thinking), reachable: m.reachable }];
+				return [{ nodeId: r.node_id, node: m.name, profile: r.profile, displayName: r.display_name, description: r.description, model: r.model, thinking: thinkingLevel(r.thinking), reachable: m.reachable }];
 			});
 	}
 
@@ -73,7 +73,7 @@ export class Roster {
 	}
 
 	private async fetchAll(): Promise<void> {
-		this.db.run("DELETE FROM remote_bots WHERE node_id NOT IN (SELECT node_id FROM members)");
+		this.db.run("DELETE FROM remote_profiles WHERE node_id NOT IN (SELECT node_id FROM members)");
 		await Promise.allSettled([...this.members.list().map((view) => this.fetchOne(view.node_id)), ...this.alongside.map((f) => f())]);
 	}
 
@@ -81,13 +81,13 @@ export class Roster {
 		const m = this.members.get(nodeId);
 		if (!m) return;
 		try {
-			const r = await this.members.call<{ bots?: Published[] }>(m, "/federation/roster", undefined, "GET");
-			const rows = (r.bots ?? []).filter((b) => typeof b.name === "string" && BOT_NAME.test(b.name)).slice(0, 100);
+			const r = await this.members.call<{ profiles?: Published[] }>(m, "/federation/roster", undefined, "GET");
+			const rows = (r.profiles ?? []).filter((b) => typeof b.name === "string" && PROFILE_NAME.test(b.name)).slice(0, 100);
 			this.db.tx(() => {
-				this.db.run("DELETE FROM remote_bots WHERE node_id = ?", m.node_id);
+				this.db.run("DELETE FROM remote_profiles WHERE node_id = ?", m.node_id);
 				for (const b of rows) {
 					this.db.run(
-						"INSERT INTO remote_bots (node_id, bot, display_name, description, model, thinking, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+						"INSERT INTO remote_profiles (node_id, profile, display_name, description, model, thinking, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
 						m.node_id,
 						b.name,
 						clean(b.display_name, 60) || b.name,

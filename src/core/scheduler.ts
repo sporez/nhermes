@@ -1,4 +1,4 @@
-// Scheduled jobs. A job targets one bot and owns one session (kind "job"); each run starts that
+// Scheduled jobs. A job targets one profile and owns one session (kind "job"); each run starts that
 // session from a fresh context, so its history stays readable while runs stay independent.
 //
 // Guarantees and limits:
@@ -17,7 +17,7 @@ import { APPROVAL_MODES, type ApprovalMode } from "../config.ts";
 import { logger } from "../log.ts";
 import type { Notifier } from "../notify/notifier.ts";
 import type { AppDb } from "../store/db.ts";
-import type { Bots } from "./bots.ts";
+import type { Profiles } from "./profiles.ts";
 import type { Hub, SessionEvent } from "./events.ts";
 import { NOT_APPROVED } from "./policy.ts";
 import { describeSpec, nextRun, parseSchedule, ScheduleError, type ScheduleSpec } from "./schedule.ts";
@@ -32,7 +32,7 @@ export type JobContext = "fresh" | "continue";
 export type JobRow = {
 	id: string;
 	name: string;
-	bot: string;
+	profile: string;
 	prompt: string;
 	schedule_kind: ScheduleSpec["kind"];
 	schedule: string;
@@ -42,7 +42,7 @@ export type JobRow = {
 	notify: NotifyPolicy;
 	deliver: Deliver;
 	context: JobContext;
-	/** The task's own approval mode, set only by the owner; null runs in its bot's mode (docs/SECURITY.md). */
+	/** The task's own approval mode, set only by the owner; null runs in its profile's mode (docs/SECURITY.md). */
 	mode: ApprovalMode | null;
 	catch_up_s: number;
 	enabled: number;
@@ -71,7 +71,7 @@ export type RunRow = {
 export type JobInput = {
 	id?: string;
 	name: string;
-	bot: string;
+	profile: string;
 	prompt: string;
 	/** A cron expression, "every 30m", or "at <ISO>". */
 	schedule: string;
@@ -114,7 +114,7 @@ export type SchedulerDeps = {
 	db: AppDb;
 	engine: Engine;
 	sessions: Sessions;
-	bots: Bots;
+	profiles: Profiles;
 	hub: Hub;
 	notifier: Notifier;
 	defaultTimezone: string;
@@ -145,8 +145,8 @@ export class Scheduler {
 		return job;
 	}
 
-	list(bot?: string): JobRow[] {
-		return bot ? this.d.db.all<JobRow>("SELECT * FROM jobs WHERE bot = ? ORDER BY created_at", bot) : this.d.db.all<JobRow>("SELECT * FROM jobs ORDER BY created_at");
+	list(profile?: string): JobRow[] {
+		return profile ? this.d.db.all<JobRow>("SELECT * FROM jobs WHERE profile = ? ORDER BY created_at", profile) : this.d.db.all<JobRow>("SELECT * FROM jobs ORDER BY created_at");
 	}
 
 	runs(jobId: string, limit = 20): RunRow[] {
@@ -162,8 +162,8 @@ export class Scheduler {
 	}
 
 	private validate(input: Partial<JobInput>): void {
-		if (input.bot !== undefined && !this.d.bots.get(input.bot)) throw new JobError(400, `unknown bot "${input.bot}"`);
-		if (input.bot !== undefined && this.d.bots.get(input.bot)!.isPeer) throw new JobError(400, `${input.bot} is on another machine; schedule the task there`);
+		if (input.profile !== undefined && !this.d.profiles.get(input.profile)) throw new JobError(400, `unknown profile "${input.profile}"`);
+		if (input.profile !== undefined && this.d.profiles.get(input.profile)!.isPeer) throw new JobError(400, `${input.profile} is on another machine; schedule the task there`);
 		if (input.notify !== undefined && !NOTIFY.includes(input.notify)) throw new JobError(400, `notify must be one of ${NOTIFY.join(", ")}`);
 		if (input.deliver !== undefined && !["session", "chat"].includes(input.deliver)) throw new JobError(400, "deliver must be session or chat");
 		if (input.context !== undefined && !["fresh", "continue"].includes(input.context)) throw new JobError(400, "context must be fresh or continue");
@@ -199,11 +199,11 @@ export class Scheduler {
 		// A one-shot already due runs at the next tick; anything else from its next occurrence.
 		const next = spec.kind === "at" ? spec.at : nextRun(spec, tz, now, now);
 		this.d.db.run(
-			`INSERT INTO jobs (id, name, bot, prompt, schedule_kind, schedule, timezone, model, skills, notify, deliver, context, mode, catch_up_s, enabled, next_run_at, created_at, updated_at)
+			`INSERT INTO jobs (id, name, profile, prompt, schedule_kind, schedule, timezone, model, skills, notify, deliver, context, mode, catch_up_s, enabled, next_run_at, created_at, updated_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id,
 			input.name.trim(),
-			input.bot,
+			input.profile,
 			input.prompt.trim(),
 			spec.kind,
 			stored,
@@ -221,7 +221,7 @@ export class Scheduler {
 			now,
 		);
 		this.changed();
-		log.info("job created", { id, bot: input.bot, schedule: describeSpec(spec) });
+		log.info("job created", { id, profile: input.profile, schedule: describeSpec(spec) });
 		return this.get(id)!;
 	}
 
@@ -231,7 +231,7 @@ export class Scheduler {
 		const tz = patch.timezone ?? job.timezone;
 		const fields: Record<string, string | number | null> = {};
 		if (patch.name !== undefined) fields.name = patch.name.trim();
-		if (patch.bot !== undefined) fields.bot = patch.bot;
+		if (patch.profile !== undefined) fields.profile = patch.profile;
 		if (patch.prompt !== undefined) fields.prompt = patch.prompt.trim();
 		if (patch.model !== undefined) fields.model = patch.model || null;
 		if (patch.skills !== undefined) fields.skills = JSON.stringify(patch.skills);
@@ -357,8 +357,8 @@ export class Scheduler {
 
 	private ensureSession(job: JobRow) {
 		const existing = job.session_id ? this.d.sessions.get(job.session_id) : undefined;
-		if (existing && existing.bot === job.bot) return Promise.resolve(existing);
-		return this.d.sessions.create(job.bot, { kind: "job", title: job.name, source: "cron", jobId: job.id, skills: JSON.parse(job.skills) as string[] }).then((row) => {
+		if (existing && existing.profile === job.profile) return Promise.resolve(existing);
+		return this.d.sessions.create(job.profile, { kind: "job", title: job.name, source: "cron", jobId: job.id, skills: JSON.parse(job.skills) as string[] }).then((row) => {
 			this.d.db.run("UPDATE jobs SET session_id = ? WHERE id = ?", row.id, job.id);
 			return row;
 		});
@@ -376,7 +376,7 @@ export class Scheduler {
 				const i = job.model.indexOf("/");
 				await this.d.engine.configure(session.conversation_id, { model: { provider: job.model.slice(0, i), modelId: job.model.slice(i + 1) } });
 			} else {
-				await this.d.sessions.followBot(session.id);
+				await this.d.sessions.followProfile(session.id);
 			}
 			await this.d.sessions.live(session.id);
 			// "continue" keeps the thread (switching from fresh continues from the last run, which the session still holds)
@@ -462,7 +462,7 @@ export class Scheduler {
 	private async afterRun(job: JobRow, run: RunRow): Promise<void> {
 		log.info("run finished", { job: job.id, run: run.id, status: run.status });
 		if (job.deliver === "chat") {
-			const chat = this.d.sessions.list(job.bot, { limit: 1, offset: 0, archived: "exclude", order: "recent", kinds: ["chat"] }).rows[0];
+			const chat = this.d.sessions.list(job.profile, { limit: 1, offset: 0, archived: "exclude", order: "recent", kinds: ["chat"] }).rows[0];
 			if (chat) {
 				const body = run.status === "ok" ? run.summary : `failed: ${run.error}`;
 				await this.d.engine.writeNotice(chat.conversation_id, `Scheduled task "${job.name}": ${body.slice(0, 1500)}`, { at: String(Date.now() / 1000), job: job.id });
@@ -474,7 +474,7 @@ export class Scheduler {
 			const title = failed ? `${job.name} ${run.status === "interrupted" ? "was interrupted" : "failed"}` : run.error ? `${job.name}: some steps were not approved` : job.name;
 			const message = failed ? run.error || "The run did not finish." : `${run.summary}${run.error ? `\n\n(${run.error})` : ""}`;
 			try {
-				await this.d.notifier.send({ title, message, priority: failed ? 1 : 0, sessionId: job.session_id ?? undefined, bot: job.bot });
+				await this.d.notifier.send({ title, message, priority: failed ? 1 : 0, sessionId: job.session_id ?? undefined, profile: job.profile });
 				this.d.db.run("UPDATE job_runs SET notified = 1 WHERE id = ?", run.id);
 			} catch (error) {
 				log.error("notification failed", { job: job.id, error: String(error) });
@@ -508,7 +508,7 @@ export class Scheduler {
 		return typeof next === "number" ? next * 1000 : undefined;
 	}
 
-	/** A job session's own approval mode, when its task has one (otherwise its bot's mode applies). */
+	/** A job session's own approval mode, when its task has one (otherwise its profile's mode applies). */
 	modeFor(sessionId: string): ApprovalMode | undefined {
 		const row = this.d.sessions.get(sessionId);
 		if (row?.kind !== "job" || !row.job_id) return undefined;

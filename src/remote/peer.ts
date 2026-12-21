@@ -1,6 +1,6 @@
 // Mode B: an independent agent on another machine is another nHermes gateway (its own Durable store, tools
 // and memory). This gateway reaches it over that gateway's client API (/api/v1, src/remote/api-client.ts), as
-// any client does: a configured `peer:` with the owner's token, a member's bot as a member. Running a task
+// any client does: a configured `peer:` with the owner's token, a member's profile as a member. Running a task
 // there is idempotent (the submission's requestId becomes the other machine's Durable request id) and
 // survives a dropped connection: the client reconnects and follows the remote chat again. Approval requests
 // from the other machine are handed to a callback (this gateway asks its owner) and answered there.
@@ -14,18 +14,18 @@ import { ApiClient, type GatewayTarget, RemoteError } from "./api-client.ts";
 const log = logger("peer");
 
 /**
- * Where work goes on another machine: its address, the bot there, and the mode the work runs in here, which
- * travels with it (that machine runs it no looser than its own bot's mode either; docs/SECURITY.md). Work from a
+ * Where work goes on another machine: its address, the profile there, and the mode the work runs in here, which
+ * travels with it (that machine runs it no looser than its own profile's mode either; docs/SECURITY.md). Work from a
  * quick chat also takes its options: not kept (`ephemeral`), and without the owner's memory (`context` false).
  */
 export type PeerTarget = GatewayTarget & { profile?: string; mode?: ApprovalMode; ephemeral?: boolean; context?: boolean };
 
 /** What `sessions.create` on the other machine is given for a target. */
 function createParams(t: PeerTarget): Record<string, unknown> {
-	return { ...(t.profile ? { botId: t.profile } : {}), source: "peer", ...(t.mode ? { mode: t.mode } : {}), ...(t.ephemeral ? { ephemeral: true } : {}), ...(t.context === false ? { context: false } : {}) };
+	return { ...(t.profile ? { profileId: t.profile } : {}), source: "peer", ...(t.mode ? { mode: t.mode } : {}), ...(t.ephemeral ? { ephemeral: true } : {}), ...(t.context === false ? { context: false } : {}) };
 }
 
-/** A request from the other machine (an approval or its bot's question), asked of this gateway's owner; the answer goes back. */
+/** A request from the other machine (an approval or its profile's question), asked of this gateway's owner; the answer goes back. */
 export type PeerApproval = (request: ForwardedRequest) => Promise<ForwardedAnswer>;
 
 type RemoteTurn = { id: string; status: string; error?: string; items: { type: string; text?: string; caption?: string }[] };
@@ -44,7 +44,7 @@ function answerOf(turn: RemoteTurn | undefined): string | undefined {
 	return parts.length > 0 ? parts.join("\n\n") : undefined;
 }
 
-/** Starts an empty chat with the other gateway's bot and returns its id (the first step of a background task). */
+/** Starts an empty chat with the other gateway's profile and returns its id (the first step of a background task). */
 export async function createPeerSession(t: PeerTarget, extra: { kind?: "room"; title?: string } = {}): Promise<string> {
 	const c = await ApiClient.open(t, machineOf(t));
 	try {

@@ -1,4 +1,4 @@
-// The title model is separate from the bot. Use Pi's faux providers and a controlled completion for races.
+// The title model is separate from the profile. Use Pi's faux providers and a controlled completion for races.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai";
@@ -35,7 +35,7 @@ test("a separate title model gets only redacted owner words and leaves the chat 
 		const done = await events.until((e) => e.type === "run.finished");
 		assert.ok(done.type === "run.finished" && done.text === "The lights are off.");
 		assert.match(seen, /Check the garden lights \[redacted\]/);
-		assert.doesNotMatch(seen, /test-redaction-value|private\.txt|attachment contents|toolsAdded|main test bot/);
+		assert.doesNotMatch(seen, /test-redaction-value|private\.txt|attachment contents|toolsAdded|main test profile/);
 		assert.equal(core.sessions.require(row.id).title_source, "generated");
 		assert.equal((await core.sessions.usage(row.id)).model, "faux/faux-1");
 		assert.equal(core.sessions.require(row.id).model_calls, 1);
@@ -188,7 +188,7 @@ test("after sign-in a successful owner turn retries the original redacted reques
 		const events = collect(core.hub, row.id);
 		await core.sessions.submit(row.id, "Try again");
 		await events.until((e) => e.type === "run.finished" && e.status === "error");
-		await core.sessions.submit(row.id, "Report", { from: { from: { kind: "delegate", bot: "ops", task: "Report" }, header: "" } });
+		await core.sessions.submit(row.id, "Report", { from: { from: { kind: "delegate", profile: "ops", task: "Report" }, header: "" } });
 		await events.until((e) => e.type === "run.finished" && e.text === "Background");
 		assert.match(core.sessions.require(row.id).title_source, /^retry:/);
 		assert.equal(prompts.length, 1);

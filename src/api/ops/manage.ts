@@ -1,6 +1,6 @@
 // The gateway's own settings and upkeep (docs/API.md "Gateway"): settings, keys, scheduled tasks, logs,
-// usage, permission reviews, the bots' files, and software updates, restart and doctor. The owner only, except that a chat's
-// bot's files (sessions.file) open for the member that started the chat. Keys never come back: a value goes
+// usage, permission reviews, the profiles' files, and software updates, restart and doctor. The owner only, except that a chat's
+// profile's files (sessions.file) open for the member that started the chat. Keys never come back: a value goes
 // in, and only whether it is set and its last characters come out.
 import { randomUUID } from "node:crypto";
 import type { Core } from "../../app.ts";
@@ -20,7 +20,7 @@ import { sendKey, sendSavedKey, setKeyOn } from "../../federation/secrets.ts";
 import { RawBody } from "../../http.ts";
 import { recentLogs } from "../../log.ts";
 import { ApiError } from "../errors.ts";
-import { botOf, localSession, networkNode } from "../lookup.ts";
+import { profileOf, localSession, networkNode } from "../lookup.ts";
 import type { Op, OpContext } from "../ops.ts";
 import { modeParam, type Params } from "../params.ts";
 import { actionJson, gatewaySettingsJson, keyJson, piJson, reviewJson, softwareJson } from "../shapes/manage.ts";
@@ -107,7 +107,7 @@ function keyName(cx: OpContext, p: Params): string {
 
 async function keyOf(cx: OpContext, name: string) {
 	const k = (await cx.core.secrets.list()).find((s) => s.name === name);
-	return k ? keyJson(cx.core, k) : { name, set: false, source: "unset", description: "", usedBy: [], hint: null, botIds: [], forBots: await cx.core.secrets.forBots(name) };
+	return k ? keyJson(cx.core, k) : { name, set: false, source: "unset", description: "", usedBy: [], hint: null, profileIds: [], forProfiles: await cx.core.secrets.forProfiles(name) };
 }
 
 // ---- Scheduled tasks ----
@@ -122,8 +122,8 @@ function jobPatch(p: Params): Partial<JobInput> {
 	if (schedule !== undefined) j.schedule = schedule;
 	const tz = p.optStr("timezone");
 	if (tz !== undefined) j.timezone = tz;
-	const botId = p.optStr("botId");
-	if (botId !== undefined) j.bot = botId;
+	const profileId = p.optStr("profileId");
+	if (profileId !== undefined) j.profile = profileId;
 	const notify = p.optStr("notify");
 	if (notify !== undefined) j.notify = notify as NotifyPolicy;
 	const deliver = p.optStr("deliver");
@@ -145,7 +145,7 @@ const job = (cx: OpContext, id: string) => jobJson(cx.core.scheduler, cx.core.sc
 
 // ---- Files ----
 
-type Entry = { name: string; path: string; isDirectory: boolean; size: number | null; modifiedAt: number | null; mime: string | null; botId?: string };
+type Entry = { name: string; path: string; isDirectory: boolean; size: number | null; modifiedAt: number | null; mime: string | null; profileId?: string };
 
 function absolute(path: string): string {
 	if (!isAbsolute(path)) throw new ApiError("invalid_params", "path must be an absolute path (start from the list of workspaces).");
@@ -155,7 +155,7 @@ function absolute(path: string): string {
 function listFiles(p: Params, cx: OpContext) {
 	const path = p.optStr("path");
 	if (!path || path === "/") {
-		const items: Entry[] = workspaceRoots(cx.core).map(({ bot, real }) => ({ name: `${bot.displayName} (${bot.name})`, path: bot.workspace, isDirectory: true, size: null, modifiedAt: ms(statSync(real).mtimeMs / 1000), mime: null, botId: bot.name }));
+		const items: Entry[] = workspaceRoots(cx.core).map(({ profile, real }) => ({ name: `${profile.displayName} (${profile.name})`, path: profile.workspace, isDirectory: true, size: null, modifiedAt: ms(statSync(real).mtimeMs / 1000), mime: null, profileId: profile.name }));
 		return { path: "/", parent: null, items, nextCursor: null };
 	}
 	const { real, root } = insideWorkspace(cx.core, absolute(path));
@@ -175,9 +175,9 @@ function listFiles(p: Params, cx: OpContext) {
 	return { path, parent: real === root.real ? "/" : dirname(path), items, nextCursor: null };
 }
 
-/** A file inside a workspace (of `botName` only, when given) as the answer: raw bytes over HTTP, base64 over the socket. */
-function fileAnswer(cx: OpContext, path: string, botName?: string) {
-	const { real } = insideWorkspace(cx.core, path, botName);
+/** A file inside a workspace (of `profileName` only, when given) as the answer: raw bytes over HTTP, base64 over the socket. */
+function fileAnswer(cx: OpContext, path: string, profileName?: string) {
+	const { real } = insideWorkspace(cx.core, path, profileName);
 	const st = statSync(real);
 	if (!st.isFile()) throw new ApiError("invalid_params", `${path} is not a file.`);
 	if (st.size > FILE_MAX) throw new ApiError("too_large", `${basename(path)} is larger than ${FILE_MAX / 1024 / 1024} MB.`);
@@ -250,10 +250,10 @@ export const manageOps: Op[] = [
 		http: "GET /gateway/usage",
 		handle: owner(async (p, cx) => {
 			const days = p.optInt("days", { min: 1, max: 366 }) ?? 30;
-			const botId = p.optStr("botId");
-			const bots = botId ? [botOf(cx, botId)] : cx.core.bots.list().filter((b) => !b.isPeer);
-			// A member's bot keeps its chats on its own machine: nothing to count here.
-			return usageReport(cx.core, bots.filter((b) => !b.remote).map((b) => b.name), days);
+			const profileId = p.optStr("profileId");
+			const profiles = profileId ? [profileOf(cx, profileId)] : cx.core.profiles.list().filter((b) => !b.isPeer);
+			// A member's profile keeps its chats on its own machine: nothing to count here.
+			return usageReport(cx.core, profiles.filter((b) => !b.remote).map((b) => b.name), days);
 		}),
 	},
 	{ name: "keys.list", http: "GET /keys", handle: owner(async (_p, cx) => ({ items: (await cx.core.secrets.list()).map((k) => keyJson(cx.core, k)), nextCursor: null })) },
@@ -270,25 +270,25 @@ export const manageOps: Op[] = [
 				return { node, ...(await setKeyOn(cx.core, node, name, value)) };
 			}
 			const { restartNeeded } = cx.core.secrets.set(name, value);
-			// Asked next, sign-ins and bots already count the key.
+			// Asked next, sign-ins and profiles already count the key.
 			await cx.core.logins.settled();
 			const key = await keyOf(cx, name);
 			return { key, restartNeeded, members: await sendKey(cx.core, name, value, alsoOn) };
 		}),
 	},
 	{
-		// Which of this machine's bots may use the key in web requests (their `secrets:` lists).
-		name: "keys.setBots",
-		http: "PUT /keys/:name/bots",
+		// Which of this machine's profiles may use the key in web requests (their `secrets:` lists).
+		name: "keys.setProfiles",
+		http: "PUT /keys/:name/profiles",
 		handle: owner(async (p, cx) => {
 			const name = p.str("name");
 			if (!SECRET_NAME.test(name)) throw new ApiError("invalid_params", "A key's name uses letters, digits and _, starting with a letter or _.");
-			const ids = p.optList("botIds");
-			if (ids === undefined) throw new ApiError("invalid_params", "botIds is required (an empty list takes the key from every bot).");
-			const bots = ids.map((id) => botOf(cx, id));
-			const remote = bots.filter((b) => b.remote);
+			const ids = p.optList("profileIds");
+			if (ids === undefined) throw new ApiError("invalid_params", "profileIds is required (an empty list takes the key from every profile).");
+			const profiles = ids.map((id) => profileOf(cx, id));
+			const remote = profiles.filter((b) => b.remote);
 			if (remote.length > 0) throw new ApiError("invalid_params", `${remote.map((b) => b.displayName).join(", ")} ${remote.length === 1 ? "is" : "are"} on another machine; give keys there, in that machine's own settings.`);
-			await cx.core.botKeys.setBots(name, bots.map((b) => b.name));
+			await cx.core.profileKeys.setProfiles(name, profiles.map((b) => b.name));
 			return { key: await keyOf(cx, name) };
 		}),
 	},
@@ -329,8 +329,8 @@ export const manageOps: Op[] = [
 		name: "jobs.list",
 		http: "GET /jobs",
 		handle: owner((p, cx) => {
-			const botId = p.optStr("botId");
-			const jobs = cx.core.scheduler.list(botId ? botOf(cx, botId).name : undefined);
+			const profileId = p.optStr("profileId");
+			const jobs = cx.core.scheduler.list(profileId ? profileOf(cx, profileId).name : undefined);
 			return { items: jobs.map((j) => jobJson(cx.core.scheduler, j)), nextCursor: null };
 		}),
 	},
@@ -340,8 +340,8 @@ export const manageOps: Op[] = [
 		http: "POST /jobs",
 		handle: owner((p, cx) => {
 			const patch = jobPatch(p);
-			const bot = patch.bot ?? botOf(cx, undefined).name;
-			const created = cx.core.scheduler.create({ ...patch, bot, name: p.str("name"), prompt: p.str("prompt"), schedule: p.str("schedule") });
+			const profile = patch.profile ?? profileOf(cx, undefined).name;
+			const created = cx.core.scheduler.create({ ...patch, profile, name: p.str("name"), prompt: p.str("prompt"), schedule: p.str("schedule") });
 			return { job: job(cx, created.id) };
 		}),
 	},
@@ -393,7 +393,7 @@ export const manageOps: Op[] = [
 	{ name: "files.list", http: "GET /files", handle: owner(listFiles) },
 	{ name: "files.content", http: "GET /files/content", handle: owner((p, cx) => fileAnswer(cx, absolute(p.str("path")))) },
 	{
-		// A file of the chat's bot's workspace (a picture a reply names). The member that started the chat may open it too.
+		// A file of the chat's profile's workspace (a picture a reply names). The member that started the chat may open it too.
 		name: "sessions.file",
 		http: "GET /sessions/:id/files/content",
 		members: true,
@@ -404,10 +404,10 @@ export const manageOps: Op[] = [
 		},
 		handle: (p, cx) => {
 			const row = localSession(cx, p.str("id"));
-			const bot = cx.core.bots.get(row.bot);
-			if (!bot?.workspace || bot.isPeer) throw new ApiError("not_found", "This chat's bot has no workspace here.");
+			const profile = cx.core.profiles.get(row.profile);
+			if (!profile?.workspace || profile.isPeer) throw new ApiError("not_found", "This chat's profile has no workspace here.");
 			const path = p.str("path");
-			return fileAnswer(cx, isAbsolute(path) ? path : join(bot.workspace, path), row.bot);
+			return fileAnswer(cx, isAbsolute(path) ? path : join(profile.workspace, path), row.profile);
 		},
 	},
 	{ name: "software.status", http: "GET /software", handle: owner((_p, cx) => softwareJson(cx.core, cx.core.updates.status())) },

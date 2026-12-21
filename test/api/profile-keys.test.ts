@@ -1,5 +1,5 @@
-// Keys and the bots that may use them (src/core/bot-keys.ts): given from Keys (keys.setBots) or a bot's settings
-// (bots.update secrets), listed on each key and offered in a bot's editor, never for nHermes's own keys; and a bot
+// Keys and the profiles that may use them (src/core/profile-keys.ts): given from Keys (keys.setProfiles) or a profile's settings
+// (profiles.update secrets), listed on each key and offered in a profile's editor, never for nHermes's own keys; and a profile
 // that names a key from Keys it lacks asks the owner, in every mode, whose answer gives it the key for good.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -24,7 +24,7 @@ async function gateway(dir: string) {
 	const path = join(dir, "config.yaml");
 	writeFileSync(
 		path,
-		`server:\n  host: 127.0.0.1\n  port: 0\nnode:\n  name: alpha\npi:\n  modelsPath: ${join(dir, "models.json")}\n  authPath: ${join(dir, "auth.json")}\ndefaults:\n  model: faux/faux-1\n  approvals: yolo\nbots:\n` +
+		`server:\n  host: 127.0.0.1\n  port: 0\nnode:\n  name: alpha\npi:\n  modelsPath: ${join(dir, "models.json")}\n  authPath: ${join(dir, "auth.json")}\ndefaults:\n  model: faux/faux-1\n  approvals: yolo\nprofiles:\n` +
 			"  - name: main\n    default: true\n    displayName: Main\n" +
 			"  - name: ops\n    displayName: Ops\n    tools: [web]\n" +
 			// A list from before: an own key already named keeps working; only adding one is refused.
@@ -44,47 +44,47 @@ const fails = async (p: Promise<unknown>, code: string, message?: RegExp) => {
 
 const keyOf = async (g: { api: ReturnType<typeof http> }, name: string) => (await g.api<{ items: Obj[] }>("GET /keys")).items.find((k) => k.name === name);
 
-test("keys are given to bots from Keys and from a bot's settings, never nHermes's own", async () => {
+test("keys are given to profiles from Keys and from a profile's settings, never nHermes's own", async () => {
 	const { dir, cleanup } = await tempDir();
 	const g = await gateway(dir);
 	try {
-		assert.ok((await g.api<Obj>("GET /")).features.includes("keys.bots"));
+		assert.ok((await g.api<Obj>("GET /")).features.includes("keys.profiles"));
 		await g.api("PUT /keys/UNIFI_API_KEY", { value: VALUE });
 		let key = await keyOf(g, "UNIFI_API_KEY");
-		assert.deepEqual([key!.botIds, key!.forBots], [[], true]);
-		assert.equal((await keyOf(g, "NHERMES_TOKEN"))!.forBots, false);
+		assert.deepEqual([key!.profileIds, key!.forProfiles], [[], true]);
+		assert.equal((await keyOf(g, "NHERMES_TOKEN"))!.forProfiles, false);
 
-		// From Keys: exactly these bots, then none.
-		key = (await g.api<{ key: Obj }>("PUT /keys/UNIFI_API_KEY/bots", { botIds: ["ops", "main"] })).key;
-		assert.deepEqual(key.botIds, ["main", "ops"]);
-		assert.deepEqual(g.core.config.bots.find((b) => b.name === "ops")!.secrets, ["UNIFI_API_KEY"]);
+		// From Keys: exactly these profiles, then none.
+		key = (await g.api<{ key: Obj }>("PUT /keys/UNIFI_API_KEY/profiles", { profileIds: ["ops", "main"] })).key;
+		assert.deepEqual(key.profileIds, ["main", "ops"]);
+		assert.deepEqual(g.core.config.profiles.find((b) => b.name === "ops")!.secrets, ["UNIFI_API_KEY"]);
 		assert.match(readFileSync(g.path, "utf8"), /secrets:\n\s+- UNIFI_API_KEY/);
-		key = (await g.api<{ key: Obj }>("PUT /keys/UNIFI_API_KEY/bots", { botIds: ["ops"] })).key;
-		assert.deepEqual(key.botIds, ["ops"]);
-		assert.equal(g.core.config.bots.find((b) => b.name === "main")!.secrets, undefined, "an emptied list leaves the config");
+		key = (await g.api<{ key: Obj }>("PUT /keys/UNIFI_API_KEY/profiles", { profileIds: ["ops"] })).key;
+		assert.deepEqual(key.profileIds, ["ops"]);
+		assert.equal(g.core.config.profiles.find((b) => b.name === "main")!.secrets, undefined, "an emptied list leaves the config");
 
 		// nHermes's own keys: the gateway token, a model provider's (a catalog's and one in models.json), set or not.
 		for (const own of ["NHERMES_TOKEN", "NEURALWATT_API_KEY", "LOCAL_MODELS_KEY_T"]) {
-			await fails(g.api(`PUT /keys/${own}/bots`, { botIds: ["ops"] }), "invalid_params", /nHermes's own keys/);
-			await fails(g.api("PATCH /bots/ops", { secrets: ["UNIFI_API_KEY", own] }), "invalid_params", /can't be given/);
+			await fails(g.api(`PUT /keys/${own}/profiles`, { profileIds: ["ops"] }), "invalid_params", /nHermes's own keys/);
+			await fails(g.api("PATCH /profiles/ops", { secrets: ["UNIFI_API_KEY", own] }), "invalid_params", /can't be given/);
 		}
-		await fails(g.api("POST /bots", { name: "fresh", secrets: ["NHERMES_TOKEN"] }), "invalid_params", /can't be given/);
-		await fails(g.api("PUT /keys/UNIFI_API_KEY/bots", { botIds: ["nobody"] }), "bot_not_found");
-		await fails(g.api("PUT /keys/UNIFI_API_KEY/bots", {}), "invalid_params", /botIds is required/);
-		await fails(g.api("PUT /keys/bad-name/bots", { botIds: [] }), "invalid_params");
+		await fails(g.api("POST /profiles", { name: "fresh", secrets: ["NHERMES_TOKEN"] }), "invalid_params", /can't be given/);
+		await fails(g.api("PUT /keys/UNIFI_API_KEY/profiles", { profileIds: ["nobody"] }), "profile_not_found");
+		await fails(g.api("PUT /keys/UNIFI_API_KEY/profiles", {}), "invalid_params", /profileIds is required/);
+		await fails(g.api("PUT /keys/bad-name/profiles", { profileIds: [] }), "invalid_params");
 		// A list that already names an own key keeps it through other edits; taking keys away is always allowed.
-		await g.api("PATCH /bots/old", { secrets: ["NEURALWATT_API_KEY", "UNIFI_API_KEY"] });
-		await g.api("PUT /keys/NEURALWATT_API_KEY/bots", { botIds: [] });
-		assert.deepEqual(g.core.config.bots.find((b) => b.name === "old")!.secrets, ["UNIFI_API_KEY"]);
+		await g.api("PATCH /profiles/old", { secrets: ["NEURALWATT_API_KEY", "UNIFI_API_KEY"] });
+		await g.api("PUT /keys/NEURALWATT_API_KEY/profiles", { profileIds: [] });
+		assert.deepEqual(g.core.config.profiles.find((b) => b.name === "old")!.secrets, ["UNIFI_API_KEY"]);
 
-		// From a bot's settings: the keys it can be given, and its list.
-		const settings = await g.api<Obj>("GET /bots/ops/settings");
+		// From a profile's settings: the keys it can be given, and its list.
+		const settings = await g.api<Obj>("GET /profiles/ops/settings");
 		const offered = settings.choices.keys.map((k: Obj) => k.name);
 		assert.ok(offered.includes("UNIFI_API_KEY"));
 		assert.ok(!offered.includes("NHERMES_TOKEN") && !offered.includes("NEURALWATT_API_KEY"));
 		assert.ok(settings.editableKeys.includes("secrets"));
-		await g.api("PATCH /bots/main", { secrets: ["UNIFI_API_KEY"] });
-		assert.deepEqual((await keyOf(g, "UNIFI_API_KEY"))!.botIds, ["main", "ops", "old"]);
+		await g.api("PATCH /profiles/main", { secrets: ["UNIFI_API_KEY"] });
+		assert.deepEqual((await keyOf(g, "UNIFI_API_KEY"))!.profileIds, ["main", "ops", "old"]);
 		assert.ok(!JSON.stringify(await g.api("GET /keys")).includes(VALUE), "never a value");
 	} finally {
 		await g.server.close();
@@ -93,7 +93,7 @@ test("keys are given to bots from Keys and from a bot's settings, never nHermes'
 	}
 });
 
-test("a bot that names a key from Keys it lacks asks the owner, even in YOLO; Allow gives it the key for good", async () => {
+test("a profile that names a key from Keys it lacks asks the owner, even in YOLO; Allow gives it the key for good", async () => {
 	const { dir, cleanup } = await tempDir();
 	const g = await gateway(dir);
 	let seen: string | undefined;
@@ -108,7 +108,7 @@ test("a bot that names a key from Keys it lacks asks the owner, even in YOLO; Al
 	const c = await ApiSocketClient.connect(g.server.port);
 	try {
 		await g.api("PUT /keys/UNIFI_API_KEY", { value: VALUE });
-		const { session } = await c.call<{ session: { id: string } }>("sessions.create", { botId: "ops" });
+		const { session } = await c.call<{ session: { id: string } }>("sessions.create", { profileId: "ops" });
 		await c.call("sessions.subscribe", { id: session.id });
 		const finished = (n: number) => c.waitEvent((e) => e.event === "turn.finished" && c.events.filter((x) => x.event === "turn.finished").length === n, 15000);
 
@@ -122,9 +122,9 @@ test("a bot that names a key from Keys it lacks asks the owner, even in YOLO; Al
 		await c.call("approvals.answer", { id: card.id, choice: "deny" });
 		await finished(1);
 		assert.equal(seen, undefined);
-		assert.equal(g.core.config.bots.find((b) => b.name === "ops")!.secrets, undefined);
+		assert.equal(g.core.config.profiles.find((b) => b.name === "ops")!.secrets, undefined);
 
-		// Allowed: the bot keeps the key, this request goes out with it, and the next one asks nothing.
+		// Allowed: the profile keeps the key, this request goes out with it, and the next one asks nothing.
 		g.faux.setResponses([
 			fauxAssistantMessage([request("UNIFI_API_KEY")], { stopReason: "toolUse" }),
 			fauxAssistantMessage([request("UNIFI_API_KEY")], { stopReason: "toolUse" }),
@@ -135,7 +135,7 @@ test("a bot that names a key from Keys it lacks asks the owner, even in YOLO; Al
 		await c.call("approvals.answer", { id: card.id, choice: "once" });
 		await finished(2);
 		assert.equal(seen, VALUE);
-		assert.deepEqual(g.core.config.bots.find((b) => b.name === "ops")!.secrets, ["UNIFI_API_KEY"]);
+		assert.deepEqual(g.core.config.profiles.find((b) => b.name === "ops")!.secrets, ["UNIFI_API_KEY"]);
 		assert.equal(c.events.filter((e) => e.event === "approval.requested").length, 2, "one card for the key, none after");
 
 		// Never offered: nHermes's own keys and names not in Keys. The tool says why instead.
@@ -151,7 +151,7 @@ test("a bot that names a key from Keys it lacks asks the owner, even in YOLO; Al
 		const { items } = await c.call<{ items: Obj[] }>("sessions.turns", { id: session.id });
 		const tools = items.at(-1)!.items.filter((i: Obj) => i.type === "tool");
 		assert.equal(tools.length, 2);
-		for (const t of tools) assert.match(JSON.stringify(t), /not available to this bot: the owner can give it to this bot in Keys or in the bot's settings/);
+		for (const t of tools) assert.match(JSON.stringify(t), /not available to this profile: the owner can give it to this profile in Keys or in the profile's settings/);
 		assert.ok(!JSON.stringify(items).includes(VALUE));
 	} finally {
 		delete process.env.NOT_IN_KEYS_T;
@@ -163,7 +163,7 @@ test("a bot that names a key from Keys it lacks asks the owner, even in YOLO; Al
 	}
 });
 
-test("work another machine started gives a bot no key unless this machine lets other machines manage it", async () => {
+test("work another machine started gives a profile no key unless this machine lets other machines manage it", async () => {
 	const { dir, cleanup } = await tempDir();
 	const g = await gateway(dir);
 	const cards: Obj[] = [];
@@ -188,11 +188,11 @@ test("work another machine started gives a bot no key unless this machine lets o
 		await g.api("PUT /keys/UNIFI_API_KEY", { value: VALUE });
 		assert.match(await run(), /work another machine started cannot give it keys/);
 		assert.equal(cards.length, 0);
-		assert.equal(g.core.config.bots.find((b) => b.name === "ops")!.secrets, undefined);
+		assert.equal(g.core.config.profiles.find((b) => b.name === "ops")!.secrets, undefined);
 		g.core.members.setManaged(true);
 		await run();
 		assert.deepEqual(cards.map((c) => c.allowLabel), ["Let Ops use UNIFI_API_KEY"]);
-		assert.deepEqual(g.core.config.bots.find((b) => b.name === "ops")!.secrets, ["UNIFI_API_KEY"]);
+		assert.deepEqual(g.core.config.profiles.find((b) => b.name === "ops")!.secrets, ["UNIFI_API_KEY"]);
 	} finally {
 		off();
 		await g.server.close();

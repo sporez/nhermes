@@ -1,6 +1,6 @@
 // Quick chats on the client API: a chat that is not kept (ephemeral) is reachable by id and nowhere else, its
-// bot writes no memory, Keep makes it an ordinary chat; a chat with memory off gets none of the owner's memory
-// or past chats; both options travel with a chat on a member's bot, and the member enforces them.
+// profile writes no memory, Keep makes it an ordinary chat; a chat with memory off gets none of the owner's memory
+// or past chats; both options travel with a chat on a member's profile, and the member enforces them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai";
@@ -56,11 +56,11 @@ test("an ephemeral quick chat: reachable by id only, hidden from lists, recaps, 
 		assert.deepEqual(await listed({ source: "quick" }), []);
 		assert.deepEqual(g.core.sessions.list(undefined, { limit: 50, offset: 0, archived: "include", order: "recent" }).rows.map((r) => r.id), [ordinary.id], "the panel and usage list it nowhere either");
 
-		// Its bot reads memory (context is on) but writes none.
+		// Its profile reads memory (context is on) but writes none.
 		const tools = await toolsOf(g, quick.id);
 		for (const t of MEMORY_WRITES) assert.ok(!tools.includes(t), `${t} not offered`);
 		for (const t of MEMORY_READS) assert.ok(tools.includes(t), `${t} offered`);
-		const main = g.core.bots.require("alphamain");
+		const main = g.core.profiles.require("alphamain");
 		const prompt = async (id: string) => (await Promise.all(g.core.deps.promptParts.map((p) => p(main, id)))).join("\n");
 		assert.match(await prompt(quick.id), /this chat is not kept/);
 		assert.match(await prompt(quick.id), /garage shelves/, "it sees the recent chats");
@@ -98,19 +98,19 @@ test("an ephemeral quick chat: reachable by id only, hidden from lists, recaps, 
 	}
 });
 
-test("source filters the chat list across bots; an ephemeral chat idle for a day is deleted, one in use is not", async () => {
-	const n = await gateways(["alpha"], { bots: [{ name: "main", default: true }, { name: "ops" }] });
+test("source filters the chat list across profiles; an ephemeral chat idle for a day is deleted, one in use is not", async () => {
+	const n = await gateways(["alpha"], { profiles: [{ name: "main", default: true }, { name: "ops" }] });
 	const g = n.list[0]!;
 	try {
 		const create = async (params: Obj) => (await g.api<{ session: Session }>("POST /sessions", params)).session.id;
 		const kept = await create({ source: "quick" });
-		const keptOps = await create({ source: "quick", botId: "ops" });
+		const keptOps = await create({ source: "quick", profileId: "ops" });
 		await create({});
 		const idle = await create({ source: "quick", ephemeral: true });
 		const fresh = await create({ source: "quick", ephemeral: true, context: false });
 		const ids = async (params: Obj) => ((await g.api<{ items: Session[] }>("GET /sessions", params)).items).map((s) => s.id);
-		assert.deepEqual((await ids({ source: "quick", order: "created" })).sort(), [kept, keptOps].sort(), "both bots, never an ephemeral one");
-		assert.deepEqual(await ids({ source: "quick", botId: "ops" }), [keptOps]);
+		assert.deepEqual((await ids({ source: "quick", order: "created" })).sort(), [kept, keptOps].sort(), "both profiles, never an ephemeral one");
+		assert.deepEqual(await ids({ source: "quick", profileId: "ops" }), [keptOps]);
 
 		const now = Date.now() / 1000;
 		g.core.db.run("UPDATE sessions SET last_active = ? WHERE id = ?", now - EPHEMERAL_IDLE_S - 60, idle);
@@ -126,19 +126,19 @@ test("source filters the chat list across bots; an ephemeral chat idle for a day
 	}
 });
 
-test("a quick chat with a member's bot: the member keeps both options and enforces them, Keep and delete reach it", async () => {
+test("a quick chat with a member's profile: the member keeps both options and enforces them, Keep and delete reach it", async () => {
 	const n = await gateways(["alpha", "beta"]);
 	const [a, b] = [n.list[0]!, n.list[1]!];
 	const app = await ApiSocketClient.connect(a.port);
 	try {
-		b.core.memory.add(b.core.bots.require("betamain"), { body: "The NAS is in the attic.", pinned: true });
-		const quick = (await app.call<{ session: Session }>("sessions.create", { botId: "betamain-beta", source: "quick", ephemeral: true, context: false })).session;
+		b.core.memory.add(b.core.profiles.require("betamain"), { body: "The NAS is in the attic.", pinned: true });
+		const quick = (await app.call<{ session: Session }>("sessions.create", { profileId: "betamain-beta", source: "quick", ephemeral: true, context: false })).session;
 		assert.deepEqual([quick.ephemeral, quick.context], [true, false]);
 		const there = b.core.sessions.require(quick.id);
 		assert.deepEqual([there.ephemeral, there.context, there.source], [1, 0, `member:${a.core.members.self().id}:owner`]);
 		const tools = await toolsOf(b, quick.id);
 		for (const t of [...MEMORY_WRITES, ...MEMORY_READS]) assert.ok(!tools.includes(t), `${t} not offered on the member`);
-		const prompt = (await Promise.all(b.core.deps.promptParts.map((p) => p(b.core.bots.require("betamain"), quick.id)))).join("\n");
+		const prompt = (await Promise.all(b.core.deps.promptParts.map((p) => p(b.core.profiles.require("betamain"), quick.id)))).join("\n");
 		assert.doesNotMatch(prompt, /attic/, "no pinned memory on the member");
 
 		await app.call("sessions.subscribe", { id: quick.id });
@@ -155,7 +155,7 @@ test("a quick chat with a member's bot: the member keeps both options and enforc
 		assert.deepEqual((await a.api<{ items: Session[] }>("GET /sessions", { source: "quick" })).items.map((s) => s.id), [quick.id]);
 
 		// An ephemeral one swept on alpha is deleted on beta too.
-		const other = (await app.call<{ session: Session }>("sessions.create", { botId: "betamain-beta", ephemeral: true })).session;
+		const other = (await app.call<{ session: Session }>("sessions.create", { profileId: "betamain-beta", ephemeral: true })).session;
 		assert.deepEqual(await a.core.sessions.expireEphemeral(Date.now() / 1000 + EPHEMERAL_IDLE_S + 60), [other.id]);
 		assert.equal(b.core.sessions.get(other.id), undefined);
 	} finally {

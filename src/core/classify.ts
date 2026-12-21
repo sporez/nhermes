@@ -14,7 +14,7 @@ export type CallClass = {
 	reasons: string[];
 };
 
-/** Tools that only look, or only touch the bot's own memory, wake-ups and conversation. */
+/** Tools that only look, or only touch the profile's own memory, wake-ups and conversation. */
 const READ_TOOLS = new Set([
 	"read", "web_fetch", "chat_read", "chat_search", "project_read", "project_search", "recall", "remember", "forget", "memory_list", "memory_update", "nhermes_docs",
 	"schedule_list", "schedule_history", "self_info", "self_models", "skill", "space_list", "wake_me", "wake_cancel", "wake", "ask", "delegate", "show",
@@ -22,8 +22,8 @@ const READ_TOOLS = new Set([
 	"desktop_screenshot", "desktop_accessibility", "desktop_windows",
 ]);
 
-/** The Manage nHermes tools (the "gateway" tool group): other bots, gateway settings, shared skills, software. */
-export const GATEWAY_TOOLS: ReadonlySet<string> = new Set(["gateway_bot_update", "gateway_bot_add", "gateway_bot_remove", "gateway_update", "gateway_reload", "gateway_skill_write", "gateway_skill_delete", "gateway_software"]);
+/** The Manage nHermes tools (the "gateway" tool group): other profiles, gateway settings, shared skills, software. */
+export const GATEWAY_TOOLS: ReadonlySet<string> = new Set(["gateway_profile_update", "gateway_profile_add", "gateway_profile_remove", "gateway_update", "gateway_reload", "gateway_skill_write", "gateway_skill_delete", "gateway_software"]);
 
 /** Tools that change nHermes's own configuration or software: always the owner's to answer. */
 const CONFIG_TOOLS: ReadonlySet<string> = new Set(["self_update", "self_skill_write", "self_skill_delete", ...GATEWAY_TOOLS]);
@@ -33,9 +33,9 @@ export function isConfigCall(name: string, args: Record<string, unknown>): boole
 	return CONFIG_TOOLS.has(name);
 }
 
-/** Calls about the whole gateway: the Manage nHermes tools, and looking at other bots or the gateway with self_info. */
-export function managesGateway(name: string, args: Record<string, unknown>, botName: string): boolean {
-	return GATEWAY_TOOLS.has(name) || (name === "self_info" && (args.gateway === true || (typeof args.bot === "string" && args.bot !== botName)));
+/** Calls about the whole gateway: the Manage nHermes tools, and looking at other profiles or the gateway with self_info. */
+export function managesGateway(name: string, args: Record<string, unknown>, profileName: string): boolean {
+	return GATEWAY_TOOLS.has(name) || (name === "self_info" && (args.gateway === true || (typeof args.profile === "string" && args.profile !== profileName)));
 }
 
 export type ClassifyOptions = {
@@ -285,7 +285,7 @@ const CREDENTIAL_PATH = /(^|\/)authorized_keys\b|\/etc\/shadow\b|\/etc\/sudoers\
 
 /**
  * The owner's Calendar, Reminders and Contacts on a Mac: their stores, and the frameworks a script reads them
- * through. Bots reach that data through the MacBridge tools, which ask as their own tools do; reaching it any
+ * through. Profiles reach that data through the MacBridge tools, which ask as their own tools do; reaching it any
  * other way (a script, a database query, a file tool) is the owner's to answer. Matched anywhere in a call, as
  * the gateway's files are, so an inline script or heredoc that names them counts.
  */

@@ -4,15 +4,15 @@ A small, self-hosted personal agent platform. [Pi Durable](https://github.com/ea
 runs the agents; the gateway has its own client API ([docs/API.md](docs/API.md)), which the nHermes app for
 Mac, iPhone and iPad speaks, and any other client can.
 
-- **Bots** with their own instructions, model, tools, skills, memory and execution target; any number of
-  chats per bot, plus job and delegation sessions.
+- **Profiles** with their own instructions, model, tools, skills, memory and execution target; any number of
+  chats per profile, plus job and delegation sessions.
 - **Durable**: conversations, runs and scheduled jobs survive restarts and disconnects.
 - **Approvals** enforced on the server for high-impact actions, answered from any device.
-- **Skills** (standard `SKILL.md`), **memory** (per bot, explicit shared spaces, SQLite FTS5, and a new chat sees the bot's latest chats),
-  **scheduled tasks** with history, notifications (Pushover), **delegation** between bots, **group chats**.
+- **Skills** (standard `SKILL.md`), **memory** (per profile, explicit shared spaces, SQLite FTS5, and a new chat sees the profile's latest chats),
+  **scheduled tasks** with history, notifications (Pushover), **delegation** between profiles, **group chats**.
 - **Remote hosts** over SSH (pi-env), and a **network of gateways**: machines join with a one-time code,
-  every bot on every machine can delegate to the others, and a client connected to any machine lists them all.
-- **Web control panel** at `/panel` on every gateway: bots (members' bots too), network, sessions, memory,
+  every profile on every machine can delegate to the others, and a client connected to any machine lists them all.
+- **Web control panel** at `/panel` on every gateway: profiles (members' profiles too), network, sessions, memory,
   keys, approvals and Jev permission review, software updates.
 - **Computer use**: Playwright browser, X11 desktop control.
 
@@ -33,7 +33,7 @@ By hand: `npm ci && bin/nhermes init . && $EDITOR config.yaml secrets.env && bin
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Install, service, connecting the app, backup/restore, upgrade |
 | [docs/API.md](docs/API.md) | The client API (`/api/v1`): operations, events, errors, how it grows |
 | [docs/FEDERATION.md](docs/FEDERATION.md) | Network of gateways and the web panel |
-| [docs/REMOTE-BOT-EDITS.md](docs/REMOTE-BOT-EDITS.md) | Editing members' bots from any panel or client |
+| [docs/REMOTE-PROFILE-EDITS.md](docs/REMOTE-PROFILE-EDITS.md) | Editing members' profiles from any panel or client |
 | [docs/SECRETS-AND-REVIEW.md](docs/SECRETS-AND-REVIEW.md) | Keys in the panel and Jev permission review |
 | [docs/COMPUTER_USE.md](docs/COMPUTER_USE.md) | Browser and desktop automation |
 | [docs/STATUS.md](docs/STATUS.md) | What is verified, and how |

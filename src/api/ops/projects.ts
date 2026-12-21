@@ -2,7 +2,7 @@
 import type { Project } from "../../core/projects.ts";
 import { redact } from "../../log.ts";
 import { ApiError } from "../errors.ts";
-import { botOf } from "../lookup.ts";
+import { profileOf } from "../lookup.ts";
 import type { Op, OpContext } from "../ops.ts";
 import type { Params } from "../params.ts";
 
@@ -18,8 +18,8 @@ function fields(p: Params, cx: OpContext) {
 	}
 	const mode = p.optEnum("mode", ["standard", "project"] as const);
 	if (mode !== undefined) patch.mode = mode;
-	if (p.raw.defaultBotId === null) patch.defaultBotId = null;
-	else if (p.has("defaultBotId")) patch.defaultBotId = botOf(cx, redact(p.str("defaultBotId"))).name;
+	if (p.raw.defaultProfileId === null) patch.defaultProfileId = null;
+	else if (p.has("defaultProfileId")) patch.defaultProfileId = profileOf(cx, redact(p.str("defaultProfileId"))).name;
 	return patch;
 }
 

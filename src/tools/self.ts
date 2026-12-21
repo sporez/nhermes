@@ -1,16 +1,16 @@
-// A bot knowing nHermes: the `about` prompt section (what this is, the bot's live settings, where the
-// docs are, how things change) for bots that have the `self` tool group.
+// A profile knowing nHermes: the `about` prompt section (what this is, the profile's live settings, where the
+// docs are, how things change) for profiles that have the `self` tool group.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { configView } from "../admin.ts";
-import { type BotConfig, ConfigError } from "../config.ts";
+import { type ProfileConfig, ConfigError } from "../config.ts";
 import { redact } from "../log.ts";
 import type { Core, Feature, LateServices } from "../app.ts";
-import type { Bot } from "../core/bots.ts";
-import type { BotPatch, GatewayPatch, Settings } from "../core/settings.ts";
+import type { Profile } from "../core/profiles.ts";
+import type { ProfilePatch, GatewayPatch, Settings } from "../core/settings.ts";
 import { UpdateError, type Updates } from "../core/updates.ts";
 import type { Skills } from "../skills/skills.ts";
 
@@ -19,7 +19,7 @@ export const INSTALL_DIR = resolve(import.meta.dirname, "..", "..");
 
 export type SelfServices = {
 	skills: Skills;
-	view: Pick<Core, "config" | "toolGroups" | "bots">;
+	view: Pick<Core, "config" | "toolGroups" | "profiles">;
 	settings: () => Settings;
 	updates: () => Updates;
 	/** Whether "provider/model" names a model the gateway can use. */
@@ -30,7 +30,7 @@ export type SelfServices = {
 
 export type PickableModel = { provider: string; id: string; name?: string; reasoning?: boolean; input?: string[]; contextWindow?: number; cost?: { input: number; output: number } };
 
-/** One line per model, grouped by provider, the bot's current one marked. */
+/** One line per model, grouped by provider, the profile's current one marked. */
 export function modelListText(models: PickableModel[], current: { provider: string; modelId: string }): string {
 	if (models.length === 0) return "No models are available.";
 	const size = (n: number) => (n >= 1_000_000 ? `${Math.round(n / 1_000_000)}M` : `${Math.round(n / 1000)}K`);
@@ -51,7 +51,7 @@ export function modelListText(models: PickableModel[], current: { provider: stri
 	return lines.join("\n");
 }
 
-/** What `self_update` may change in the calling bot's own entry; the rest grants privileges or reaches other bots' data. */
+/** What `self_update` may change in the calling profile's own entry; the rest grants privileges or reaches other profiles' data. */
 export const SELF_FIELDS = ["displayName", "description", "instructions", "model", "thinking", "skills"] as const;
 
 /** A line diff (`-` removed, `+` added, context trimmed) for approval cards. */
@@ -74,12 +74,12 @@ export function lineDiff(before: string, after: string): string {
 }
 
 /**
- * What gateway_bot_update / gateway_bot_add may set. Left out even for bots that manage nHermes: sharedMemory (reaches other
- * bots' data), secrets and peer (name environment variables that hold secrets, which a bot could then send out).
+ * What gateway_profile_update / gateway_profile_add may set. Left out even for profiles that manage nHermes: sharedMemory (reaches other
+ * profiles' data), secrets and peer (name environment variables that hold secrets, which a profile could then send out).
  */
-export const BOT_FIELDS = ["displayName", "description", "default", "instructions", "soulFile", "model", "thinking", "tools", "skills", "recentChats", "approvals", "audience", "workspace", "host", "browser", "desktop"] as const;
+export const PROFILE_FIELDS = ["displayName", "description", "default", "instructions", "soulFile", "model", "thinking", "tools", "skills", "recentChats", "approvals", "audience", "workspace", "host", "browser", "desktop"] as const;
 
-/** Gateway settings a bot that manages nHermes may change (no server address or port, no key variable names). */
+/** Gateway settings a profile that manages nHermes may change (no server address or port, no key variable names). */
 function gatewayPatchOf(raw: Record<string, unknown>): GatewayPatch {
 	const rec = (v: unknown, keys: string[], where: string): Record<string, unknown> => {
 		if (v === undefined) return {};
@@ -99,9 +99,9 @@ function gatewayPatchOf(raw: Record<string, unknown>): GatewayPatch {
 	return out;
 }
 
-export function botPatchOf(raw: Record<string, unknown>, what: string): Record<string, unknown> {
-	const bad = Object.keys(raw).filter((k) => !(BOT_FIELDS as readonly string[]).includes(k));
-	if (bad.length > 0) throw new Error(`${bad.join(", ")} cannot be set by a bot (${what}); allowed: ${BOT_FIELDS.join(", ")}`);
+export function profilePatchOf(raw: Record<string, unknown>, what: string): Record<string, unknown> {
+	const bad = Object.keys(raw).filter((k) => !(PROFILE_FIELDS as readonly string[]).includes(k));
+	if (bad.length > 0) throw new Error(`${bad.join(", ")} cannot be set by a profile (${what}); allowed: ${PROFILE_FIELDS.join(", ")}`);
 	return raw;
 }
 
@@ -113,32 +113,32 @@ function fieldChange(label: string, before: unknown, after: unknown): string {
 	return b.includes("\n") || a.includes("\n") || b.length + a.length > 120 ? `${label}:\n${lineDiff(b === "(unset)" ? "" : b, a)}` : `${label}: ${b} → ${a}`;
 }
 
-/** Where this bot's commands run: here, or over SSH. */
-function whereCommandsRun(bot: Bot): string {
-	const ssh = bot.config.host?.ssh;
+/** Where this profile's commands run: here, or over SSH. */
+function whereCommandsRun(profile: Profile): string {
+	const ssh = profile.config.host?.ssh;
 	return ssh ? `on ${ssh.user ? `${ssh.user}@` : ""}${ssh.host} over SSH` : "on the gateway's machine";
 }
 
-export function aboutText(late: LateServices, services: SelfServices, bot: Bot): string {
+export function aboutText(late: LateServices, services: SelfServices, profile: Profile): string {
 	const c = late.config;
-	const skills = services.skills.active(bot).map((s) => s.name);
-	const jobs = late.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM jobs WHERE bot = ?", bot.name)?.n ?? 0;
+	const skills = services.skills.active(profile).map((s) => s.name);
+	const jobs = late.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM jobs WHERE profile = ?", profile.name)?.n ?? 0;
 	const machine = hostname().split(".")[0];
 	const where = c.node.url ? c.node.url.replace(/\/$/, "") : `http://${machine}:${c.server.port}`;
 	const d = (file: string) => `${INSTALL_DIR}/${file}`;
 	return [
 		"About you and nHermes:",
-		`You are a bot in nHermes, a self-hosted agent gateway named "${c.server.publicName}" on the machine "${machine}". The owner reaches you through the nHermes app (Mac, iPhone, iPad) or the web panel (${where}/panel/). One process runs the bots, sessions, memory, skills, scheduler and the approval guard.`,
+		`You are a profile in nHermes, a self-hosted agent gateway named "${c.server.publicName}" on the machine "${machine}". The owner reaches you through the nHermes app (Mac, iPhone, iPad) or the web panel (${where}/panel/). One process runs the profiles, sessions, memory, skills, scheduler and the approval guard.`,
 		"Your settings right now:",
-		`- model ${bot.model.provider}/${bot.model.modelId}, thinking ${bot.thinking}; approvals ${bot.approvals.mode}${bot.toolGroups.includes("gateway") ? "; can manage nHermes" : ""}`,
-		`- tool groups: ${bot.toolGroups.join(", ") || "none"}; commands run ${whereCommandsRun(bot)}; workspace ${bot.workspace}`,
-		`- active skills: ${skills.join(", ") || "none"}; shared memory: ${bot.sharedMemory.join(", ") || "none"}; scheduled jobs: ${jobs}`,
+		`- model ${profile.model.provider}/${profile.model.modelId}, thinking ${profile.thinking}; approvals ${profile.approvals.mode}${profile.toolGroups.includes("gateway") ? "; can manage nHermes" : ""}`,
+		`- tool groups: ${profile.toolGroups.join(", ") || "none"}; commands run ${whereCommandsRun(profile)}; workspace ${profile.workspace}`,
+		`- active skills: ${skills.join(", ") || "none"}; shared memory: ${profile.sharedMemory.join(", ") || "none"}; scheduled jobs: ${jobs}`,
 		`Documentation (read it only when asked about nHermes or yourself; read the whole file): ${INSTALL_DIR}. You can list and read it with nhermes_docs.`,
 		`- operations, CLI, config.yaml: ${d("docs/OPERATIONS.md")}; concepts and tools: ${d("ARCHITECTURE.md")}; the network of machines: ${d("docs/FEDERATION.md")}`,
 		`- approvals, secrets and the Jev reviewer: ${d("docs/SECRETS-AND-REVIEW.md")}; the client API: ${d("docs/API.md")}; browser and desktop: ${d("docs/COMPUTER_USE.md")}`,
 		"How things change:",
 		"- You can change your own description, instructions, model, thinking and skills, and your own memory and scheduled jobs. self_models lists the models you can switch to. Every settings change asks the owner first, and you never edit config.yaml or the gateway's files yourself.",
-		`- Only the owner, or a bot with the Manage nHermes tools${bot.toolGroups.includes("gateway") ? " (you are one)" : ""} asking the owner, can change tools, approvals, hosts, other bots and gateway settings.`,
+		`- Only the owner, or a profile with the Manage nHermes tools${profile.toolGroups.includes("gateway") ? " (you are one)" : ""} asking the owner, can change tools, approvals, hosts, other profiles and gateway settings.`,
 		"- Only the owner can handle secrets, tokens, the panel password, network invitations and backups. Software updates need the Manage nHermes tools and the owner's approval.",
 		"- The owner can do all of it in the panel, in the nHermes app, or by editing config.yaml and running `nhermes reload`.",
 	].join("\n");
@@ -148,7 +148,7 @@ function text(t: string) {
 	return { output: [{ type: "text" as const, text: t }] };
 }
 
-/** The documents a bot may read: README.md, ARCHITECTURE.md and docs/*.md under the install directory. */
+/** The documents a profile may read: README.md, ARCHITECTURE.md and docs/*.md under the install directory. */
 export function docFiles(): string[] {
 	const docs = existsSync(resolve(INSTALL_DIR, "docs")) ? readdirSync(resolve(INSTALL_DIR, "docs")).filter((f) => f.endsWith(".md")).sort() : [];
 	return [...["README.md", "ARCHITECTURE.md"].filter((f) => existsSync(resolve(INSTALL_DIR, f))), ...docs.map((f) => `docs/${f}`)];
@@ -162,26 +162,26 @@ export function readDoc(file: string): string {
 }
 
 /** The change a config tool call would make, for the owner's approval card. */
-export function describeConfigCall(services: SelfServices, bot: Bot, name: string, args: Record<string, unknown>): string | undefined {
+export function describeConfigCall(services: SelfServices, profile: Profile, name: string, args: Record<string, unknown>): string | undefined {
 	if (name === "self_update") {
-		const cur = services.view.bots.get(bot.name)?.config;
-		return [`Change ${bot.name}'s own setup:`, ...SELF_FIELDS.filter((k) => args[k] !== undefined).map((k) => fieldChange(k, cur?.[k] ?? (k === "instructions" ? bot.instructions : undefined), args[k]))].join("\n");
+		const cur = services.view.profiles.get(profile.name)?.config;
+		return [`Change ${profile.name}'s own setup:`, ...SELF_FIELDS.filter((k) => args[k] !== undefined).map((k) => fieldChange(k, cur?.[k] ?? (k === "instructions" ? profile.instructions : undefined), args[k]))].join("\n");
 	}
 	if (name === "self_skill_write" || name === "self_skill_delete") {
 		const skillName = String(args.name);
-		const old = join(bot.skillsDir, skillName, "SKILL.md");
-		if (name === "self_skill_delete") return `Delete ${bot.name}'s skill "${skillName}"`;
+		const old = join(profile.skillsDir, skillName, "SKILL.md");
+		if (name === "self_skill_delete") return `Delete ${profile.name}'s skill "${skillName}"`;
 		const extra = Object.keys((args.files as object) ?? {});
-		return [`Write ${bot.name}'s skill "${skillName}"${extra.length ? ` (+ files: ${extra.join(", ")})` : ""}:`, lineDiff(existsSync(old) ? readFileSync(old, "utf8") : "", String(args.skillMd ?? ""))].join("\n");
+		return [`Write ${profile.name}'s skill "${skillName}"${extra.length ? ` (+ files: ${extra.join(", ")})` : ""}:`, lineDiff(existsSync(old) ? readFileSync(old, "utf8") : "", String(args.skillMd ?? ""))].join("\n");
 	}
-	const cur = (n: unknown) => services.view.bots.get(String(n))?.config;
-	if (name === "gateway_bot_update") {
+	const cur = (n: unknown) => services.view.profiles.get(String(n))?.config;
+	if (name === "gateway_profile_update") {
 		const c = cur(args.name);
 		const patch = (args.patch ?? {}) as Record<string, unknown>;
-		return [`Change bot "${args.name}":`, ...Object.entries(patch).map(([k, v]) => fieldChange(k, (c as Record<string, unknown> | undefined)?.[k], v))].join("\n");
+		return [`Change profile "${args.name}":`, ...Object.entries(patch).map(([k, v]) => fieldChange(k, (c as Record<string, unknown> | undefined)?.[k], v))].join("\n");
 	}
-	if (name === "gateway_bot_add") return `Add bot:\n${JSON.stringify(args.config, null, 2)}`;
-	if (name === "gateway_bot_remove") return `Remove bot "${args.name}" from config.yaml (its sessions, memory and workspace stay on disk)`;
+	if (name === "gateway_profile_add") return `Add profile:\n${JSON.stringify(args.config, null, 2)}`;
+	if (name === "gateway_profile_remove") return `Remove profile "${args.name}" from config.yaml (its sessions, memory and workspace stay on disk)`;
 	if (name === "gateway_update") {
 		const c = services.view.config as unknown as Record<string, unknown>;
 		const lines: string[] = [];
@@ -193,8 +193,8 @@ export function describeConfigCall(services: SelfServices, bot: Bot, name: strin
 	}
 	if (name === "gateway_reload") return "Re-read config.yaml and apply it";
 	if (name === "gateway_skill_write" || name === "gateway_skill_delete") {
-		const dir = typeof args.bot === "string" ? services.view.bots.get(args.bot)?.skillsDir : services.view.config.skillsDir;
-		const where = typeof args.bot === "string" ? `${args.bot}'s` : "the global";
+		const dir = typeof args.profile === "string" ? services.view.profiles.get(args.profile)?.skillsDir : services.view.config.skillsDir;
+		const where = typeof args.profile === "string" ? `${args.profile}'s` : "the global";
 		if (name === "gateway_skill_delete") return `Delete ${where} skill "${args.name}"`;
 		const old = dir ? join(dir, String(args.name), "SKILL.md") : "";
 		const extra = Object.keys((args.files as object) ?? {});
@@ -211,27 +211,27 @@ export function describeConfigCall(services: SelfServices, bot: Bot, name: strin
 }
 
 export function selfFeature(late: LateServices, services: SelfServices): Feature {
-	const botOf = (conversationId: number) => {
-		const bot = late.sessions().botOf(conversationId);
-		if (!bot) throw new Error("this conversation has no bot");
-		return bot;
+	const profileOf = (conversationId: number) => {
+		const profile = late.sessions().profileOf(conversationId);
+		if (!profile) throw new Error("this conversation has no profile");
+		return profile;
 	};
 
 	const info = defineTool({
 		name: "self_info",
 		description:
 			"Your own configuration in nHermes: the config.yaml entry, what is in effect and runtime overrides (never secrets). " +
-			"A bot with the Manage nHermes tools can pass bot to see another bot, or gateway: true for the gateway's settings and every bot.",
-		parameters: Type.Object({ bot: Type.Optional(Type.String()), gateway: Type.Optional(Type.Boolean()) }),
+			"A profile with the Manage nHermes tools can pass profile to see another profile, or gateway: true for the gateway's settings and every profile.",
+		parameters: Type.Object({ profile: Type.Optional(Type.String()), gateway: Type.Optional(Type.Boolean()) }),
 		replay: "safe",
 		execute: async (args, api) => {
-			const me = botOf(api.conversationId as number);
-			if ((args.gateway || (args.bot && args.bot !== me.name)) && !me.toolGroups.includes("gateway")) throw new Error("only a bot with the Manage nHermes tools can look at other bots or the gateway");
+			const me = profileOf(api.conversationId as number);
+			if ((args.gateway || (args.profile && args.profile !== me.name)) && !me.toolGroups.includes("gateway")) throw new Error("only a profile with the Manage nHermes tools can look at other profiles or the gateway");
 			const view = configView(services.view);
 			if (args.gateway) return text(JSON.stringify(view, null, 2));
-			const entry = view.bots.find((b) => b.name === (args.bot ?? me.name));
-			if (!entry) throw new Error(`unknown bot "${args.bot}"`);
-			return text(JSON.stringify({ gateway: view.gateway.timezone, toolGroups: view.toolGroups, bot: entry }, null, 2));
+			const entry = view.profiles.find((b) => b.name === (args.profile ?? me.name));
+			if (!entry) throw new Error(`unknown profile "${args.profile}"`);
+			return text(JSON.stringify({ gateway: view.gateway.timezone, toolGroups: view.toolGroups, profile: entry }, null, 2));
 		},
 	});
 	const modelsTool = defineTool({
@@ -240,7 +240,7 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		parameters: Type.Object({}),
 		replay: "safe",
 		execute: async (_args, api) => {
-			const me = botOf(api.conversationId as number);
+			const me = profileOf(api.conversationId as number);
 			return text(modelListText(await services.pickableModels(me.model), me.model));
 		},
 	});
@@ -252,9 +252,9 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		execute: async (args) => text(args.file ? readDoc(args.file) : `${INSTALL_DIR}\n${docFiles().join("\n")}`),
 	});
 
-	const audit = (api: { conversationId: unknown }, bot: Bot, tool: string, detail: unknown) => {
+	const audit = (api: { conversationId: unknown }, profile: Profile, tool: string, detail: unknown) => {
 		const row = late.sessions().byConversation(api.conversationId as number);
-		late.db.run("INSERT INTO audit (at, bot, session_id, kind, detail) VALUES (?, ?, ?, ?, ?)", Date.now() / 1000, bot.name, row?.id ?? null, `config.${tool}`, redact(JSON.stringify(detail)).slice(0, 4000));
+		late.db.run("INSERT INTO audit (at, profile, session_id, kind, detail) VALUES (?, ?, ?, ?, ?)", Date.now() / 1000, profile.name, row?.id ?? null, `config.${tool}`, redact(JSON.stringify(detail)).slice(0, 4000));
 	};
 	const wrap = <T>(fn: () => T): T => {
 		try {
@@ -280,16 +280,16 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		}),
 		replay: "safe",
 		execute: async (args, api) => {
-			const bot = botOf(api.conversationId as number);
+			const profile = profileOf(api.conversationId as number);
 			const patch = args as Record<string, unknown>;
 			const extra = Object.keys(patch).filter((k) => !(SELF_FIELDS as readonly string[]).includes(k));
-			if (extra.length > 0) throw new Error(`you cannot change ${extra.join(", ")} yourself; ask the owner (or a bot with the Manage nHermes tools) to`);
+			if (extra.length > 0) throw new Error(`you cannot change ${extra.join(", ")} yourself; ask the owner (or a profile with the Manage nHermes tools) to`);
 			const keys = SELF_FIELDS.filter((k) => patch[k] !== undefined);
 			if (keys.length === 0) throw new Error("nothing to change");
 			if (typeof args.model === "string" && !services.modelExists(args.model)) throw new Error(`unknown model "${args.model}" (use provider/model)`);
-			const edit = Object.fromEntries(keys.map((k) => [k, patch[k]])) as BotPatch;
-			wrap(() => services.settings().withBackup(() => services.settings().editBot(bot.name, edit)));
-			audit(api, bot, "self_update", { fields: keys, patch: edit });
+			const edit = Object.fromEntries(keys.map((k) => [k, patch[k]])) as ProfilePatch;
+			wrap(() => services.settings().withBackup(() => services.settings().editProfile(profile.name, edit)));
+			audit(api, profile, "self_update", { fields: keys, patch: edit });
 			return text(`Updated ${keys.join(", ")}. It applies from your next message.`);
 		},
 	});
@@ -301,9 +301,9 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		parameters: Type.Object({ name: Type.String(), skillMd: Type.String(), files: Type.Optional(Type.Record(Type.String(), Type.String())) }),
 		replay: "safe",
 		execute: async (args, api) => {
-			const bot = botOf(api.conversationId as number);
-			const written = services.skills.write(bot.skillsDir, args.name, args.skillMd, args.files);
-			audit(api, bot, "self_skill_write", { skill: args.name, files: written });
+			const profile = profileOf(api.conversationId as number);
+			const written = services.skills.write(profile.skillsDir, args.name, args.skillMd, args.files);
+			audit(api, profile, "self_skill_write", { skill: args.name, files: written });
 			return text(
 				`Wrote skill "${args.name}" (${written.join(", ")}). It is active from your next message. ` +
 					"Read it back with the skill tool (file for its other files) and change it with self_skill_write; skills are kept with the gateway's configuration, so do not look for them on disk.",
@@ -316,60 +316,60 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 		parameters: Type.Object({ name: Type.String() }),
 		replay: "safe",
 		execute: async (args, api) => {
-			const bot = botOf(api.conversationId as number);
-			services.skills.remove(bot.skillsDir, args.name);
-			audit(api, bot, "self_skill_delete", { skill: args.name });
+			const profile = profileOf(api.conversationId as number);
+			services.skills.remove(profile.skillsDir, args.name);
+			audit(api, profile, "self_skill_delete", { skill: args.name });
 			return text(`Deleted skill "${args.name}".`);
 		},
 	});
 
 	// Gateway-wide tools: offered only with the "gateway" group (Manage nHermes); each change asks the owner.
 	const manager = (api: { conversationId: unknown }) => {
-		const bot = botOf(api.conversationId as number);
-		if (!bot.toolGroups.includes("gateway")) throw new Error("only a bot with the Manage nHermes tools can change the gateway or other bots");
-		return bot;
+		const profile = profileOf(api.conversationId as number);
+		if (!profile.toolGroups.includes("gateway")) throw new Error("only a profile with the Manage nHermes tools can change the gateway or other profiles");
+		return profile;
 	};
 	const settings = () => services.settings();
 	const Obj = Type.Record(Type.String(), Type.Unknown());
-	const botUpdate = defineTool({
-		name: "gateway_bot_update",
-		description: `Change any bot's setup in config.yaml (fields: ${BOT_FIELDS.join(", ")}); a null value removes a field. Not sharedMemory, secrets or peer. The owner is asked to approve.`,
+	const profileUpdate = defineTool({
+		name: "gateway_profile_update",
+		description: `Change any profile's setup in config.yaml (fields: ${PROFILE_FIELDS.join(", ")}); a null value removes a field. Not sharedMemory, secrets or peer. The owner is asked to approve.`,
 		parameters: Type.Object({ name: Type.String(), patch: Obj }),
 		replay: "safe",
 		execute: async (args, api) => {
 			const me = manager(api);
-			const patch = botPatchOf(args.patch, "owner only");
-			wrap(() => settings().withBackup(() => settings().editBot(args.name, patch as BotPatch)));
-			audit(api, me, "gateway_bot_update", { bot: args.name, patch });
+			const patch = profilePatchOf(args.patch, "owner only");
+			wrap(() => settings().withBackup(() => settings().editProfile(args.name, patch as ProfilePatch)));
+			audit(api, me, "gateway_profile_update", { profile: args.name, patch });
 			return text(`Updated ${args.name}: ${Object.keys(patch).join(", ")}.`);
 		},
 	});
-	const botAdd = defineTool({
-		name: "gateway_bot_add",
-		description: `Add a bot: config with name and any of ${BOT_FIELDS.join(", ")}. The owner is asked to approve.`,
+	const profileAdd = defineTool({
+		name: "gateway_profile_add",
+		description: `Add a profile: config with name and any of ${PROFILE_FIELDS.join(", ")}. The owner is asked to approve.`,
 		parameters: Type.Object({ config: Obj }),
 		replay: "safe",
 		execute: async (args, api) => {
 			const me = manager(api);
 			const { name, ...rest } = args.config;
 			if (typeof name !== "string") throw new Error("config.name is required");
-			const entry = { name, ...botPatchOf(rest, "owner only") } as BotConfig;
-			wrap(() => settings().withBackup(() => settings().addBot(entry)));
-			audit(api, me, "gateway_bot_add", { config: entry });
-			return text(`Added bot ${name}.`);
+			const entry = { name, ...profilePatchOf(rest, "owner only") } as ProfileConfig;
+			wrap(() => settings().withBackup(() => settings().addProfile(entry)));
+			audit(api, me, "gateway_profile_add", { config: entry });
+			return text(`Added profile ${name}.`);
 		},
 	});
-	const botRemove = defineTool({
-		name: "gateway_bot_remove",
-		description: "Remove a bot from config.yaml (its sessions, memory and workspace stay on disk). Not yourself, not the default bot. The owner is asked to approve.",
+	const profileRemove = defineTool({
+		name: "gateway_profile_remove",
+		description: "Remove a profile from config.yaml (its sessions, memory and workspace stay on disk). Not yourself, not the default profile. The owner is asked to approve.",
 		parameters: Type.Object({ name: Type.String() }),
 		replay: "safe",
 		execute: async (args, api) => {
 			const me = manager(api);
-			if (args.name === me.name) throw new Error("a bot cannot remove itself");
-			wrap(() => settings().withBackup(() => settings().removeBot(args.name)));
-			audit(api, me, "gateway_bot_remove", { bot: args.name });
-			return text(`Removed bot ${args.name}.`);
+			if (args.name === me.name) throw new Error("a profile cannot remove itself");
+			wrap(() => settings().withBackup(() => settings().removeProfile(args.name)));
+			audit(api, me, "gateway_profile_remove", { profile: args.name });
+			return text(`Removed profile ${args.name}.`);
 		},
 	});
 	const gwUpdate = defineTool({
@@ -397,33 +397,33 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 			return text(`Reloaded: ${JSON.stringify(result)}`);
 		},
 	});
-	const skillRoot = (bot: string | undefined) => {
-		if (!bot) return services.view.config.skillsDir;
-		const b = late.bots().get(bot);
-		if (!b || b.remote) throw new Error(`unknown bot "${bot}"`);
+	const skillRoot = (profile: string | undefined) => {
+		if (!profile) return services.view.config.skillsDir;
+		const b = late.profiles().get(profile);
+		if (!b || b.remote) throw new Error(`unknown profile "${profile}"`);
 		return b.skillsDir;
 	};
 	const gwSkillWrite = defineTool({
 		name: "gateway_skill_write",
-		description: "Create or replace a skill: a global one (all bots can opt in), or one in a bot's own folder when bot is given. Same arguments as self_skill_write. The owner is asked to approve.",
-		parameters: Type.Object({ name: Type.String(), skillMd: Type.String(), files: Type.Optional(Type.Record(Type.String(), Type.String())), bot: Type.Optional(Type.String()) }),
+		description: "Create or replace a skill: a global one (all profiles can opt in), or one in a profile's own folder when profile is given. Same arguments as self_skill_write. The owner is asked to approve.",
+		parameters: Type.Object({ name: Type.String(), skillMd: Type.String(), files: Type.Optional(Type.Record(Type.String(), Type.String())), profile: Type.Optional(Type.String()) }),
 		replay: "safe",
 		execute: async (args, api) => {
 			const me = manager(api);
-			const written = services.skills.write(skillRoot(args.bot), args.name, args.skillMd, args.files);
-			audit(api, me, "gateway_skill_write", { skill: args.name, bot: args.bot ?? "(global)", files: written });
+			const written = services.skills.write(skillRoot(args.profile), args.name, args.skillMd, args.files);
+			audit(api, me, "gateway_skill_write", { skill: args.name, profile: args.profile ?? "(global)", files: written });
 			return text(`Wrote skill "${args.name}" (${written.join(", ")}).`);
 		},
 	});
 	const gwSkillDelete = defineTool({
 		name: "gateway_skill_delete",
-		description: "Delete a global skill, or one of a bot's own when bot is given. The owner is asked to approve.",
-		parameters: Type.Object({ name: Type.String(), bot: Type.Optional(Type.String()) }),
+		description: "Delete a global skill, or one of a profile's own when profile is given. The owner is asked to approve.",
+		parameters: Type.Object({ name: Type.String(), profile: Type.Optional(Type.String()) }),
 		replay: "safe",
 		execute: async (args, api) => {
 			const me = manager(api);
-			services.skills.remove(skillRoot(args.bot), args.name);
-			audit(api, me, "gateway_skill_delete", { skill: args.name, bot: args.bot ?? "(global)" });
+			services.skills.remove(skillRoot(args.profile), args.name);
+			audit(api, me, "gateway_skill_delete", { skill: args.name, profile: args.profile ?? "(global)" });
 			return text(`Deleted skill "${args.name}".`);
 		},
 	});
@@ -455,8 +455,8 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 	return {
 		groups: new Map([
 			["self", [info, modelsTool, docs, update, skillWrite, skillDelete] as ToolRegistration[]],
-			["gateway", [botUpdate, botAdd, botRemove, gwUpdate, reload, gwSkillWrite, gwSkillDelete, software] as ToolRegistration[]],
+			["gateway", [profileUpdate, profileAdd, profileRemove, gwUpdate, reload, gwSkillWrite, gwSkillDelete, software] as ToolRegistration[]],
 		]),
-		promptParts: [(bot) => (bot.toolGroups.includes("self") ? aboutText(late, services, bot) : undefined)],
+		promptParts: [(profile) => (profile.toolGroups.includes("self") ? aboutText(late, services, profile) : undefined)],
 	};
 }

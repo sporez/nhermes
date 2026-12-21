@@ -1,4 +1,4 @@
-// Questions a bot asks the owner with its `ask` tool (src/tools/ask.ts, docs/API.md "Questions"): their shape
+// Questions a profile asks the owner with its `ask` tool (src/tools/ask.ts, docs/API.md "Questions"): their shape
 // and caps, checking an answer against them, a typed reply taken as an answer, and the text the model reads
 // back. The request waits on the approvals broker (src/core/approvals.ts); this file holds no state.
 

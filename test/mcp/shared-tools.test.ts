@@ -1,4 +1,4 @@
-// Shared MCP servers as tools of a bot on another machine (docs/MCP-SHARED.md, S3): the groups and names come from the
+// Shared MCP servers as tools of a profile on another machine (docs/MCP-SHARED.md, S3): the groups and names come from the
 // shared list, a call goes to the home, approvals use the read-only marks the home published, and the prompt says where
 // a server runs.
 import assert from "node:assert/strict";
@@ -40,8 +40,8 @@ async function pair(extraBeta = "") {
 	process.env.NHERMES_TOKEN = TOKEN;
 	const fake = await FakeMcpServer.start([{ name: "list_events" }, { name: "add_event" }]);
 	const dead = `http://127.0.0.1:${await closedPort()}/mcp`;
-	const a = await gateway(dir, "alpha", `bots:\n  - name: main\n    default: true\nmcp:\n  servers:\n    cal:\n      url: ${fake.url}\n      share: all\n      description: The family calendar\n      tools:\n        readOnly: ["list_*"]\n    late:\n      url: ${dead}\n      share: all\n      description: Not up yet\n`);
-	const b = await gateway(dir, "beta", `bots:\n  - name: main\n    default: true\n    tools: [memory, mcp:cal-alpha${extraBeta}]\n  - name: other\n    tools: [memory]\n`);
+	const a = await gateway(dir, "alpha", `profiles:\n  - name: main\n    default: true\nmcp:\n  servers:\n    cal:\n      url: ${fake.url}\n      share: all\n      description: The family calendar\n      tools:\n        readOnly: ["list_*"]\n    late:\n      url: ${dead}\n      share: all\n      description: Not up yet\n`);
+	const b = await gateway(dir, "beta", `profiles:\n  - name: main\n    default: true\n    tools: [memory, mcp:cal-alpha${extraBeta}]\n  - name: other\n    tools: [memory]\n`);
 	await b.core.members.join(a.core.members.invite().code);
 	await until(() => a.core.mcp.snapshot("cal") !== undefined, "alpha's tools");
 	await b.core.roster.sync();
@@ -62,8 +62,8 @@ async function pair(extraBeta = "") {
 
 const call = (name: string, args: Record<string, string> = {}) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
 
-async function run(b: Gw, bot: string, steps: ReturnType<typeof fauxAssistantMessage>[]) {
-	const session = await b.core.sessions.create(bot);
+async function run(b: Gw, profile: string, steps: ReturnType<typeof fauxAssistantMessage>[]) {
+	const session = await b.core.sessions.create(profile);
 	const c = collect(b.core.hub, session.id);
 	b.faux.setResponses([...steps, fauxAssistantMessage([fauxText("done")])]);
 	await b.core.sessions.submit(session.id, "go");
@@ -71,7 +71,7 @@ async function run(b: Gw, bot: string, steps: ReturnType<typeof fauxAssistantMes
 	return { session, events: c.events };
 }
 
-test("a bot on another machine gets a shared server's tools only when it has the group, and its calls are made by the home", async () => {
+test("a profile on another machine gets a shared server's tools only when it has the group, and its calls are made by the home", async () => {
 	const p = await pair();
 	try {
 		assert.deepEqual(p.b.core.toolGroups.get("mcp:cal-alpha")?.map((t) => t.name), ["mcp__cal_alpha__list_events", "mcp__cal_alpha__add_event"]);
@@ -85,9 +85,9 @@ test("a bot on another machine gets a shared server's tools only when it has the
 		const refused = other.events.find((e) => e.type === "tool.finished");
 		assert.ok(refused?.type === "tool.finished" && refused.isError && /not available/.test(refused.resultText ?? ""));
 		assert.equal(p.fake.calls.length, 1);
-		// The bot editor accepts a shared server's group, and refuses one that nobody shares.
-		p.b.core.settings.editBot("other", { tools: ["memory", "mcp:cal-alpha"] });
-		assert.throws(() => p.b.core.settings.editBot("other", { tools: ["memory", "mcp:nothing-alpha"] }), /unknown tool group mcp:nothing-alpha/);
+		// The profile editor accepts a shared server's group, and refuses one that nobody shares.
+		p.b.core.settings.editProfile("other", { tools: ["memory", "mcp:cal-alpha"] });
+		assert.throws(() => p.b.core.settings.editProfile("other", { tools: ["memory", "mcp:nothing-alpha"] }), /unknown tool group mcp:nothing-alpha/);
 	} finally {
 		await p.cleanup();
 	}
@@ -119,12 +119,12 @@ test("the prompt says where a shared server runs, and that none of its tools are
 	const p = await pair(", mcp:late-alpha");
 	try {
 		const session = await p.b.core.sessions.create("main");
-		const prompt = (await p.b.core.deps.promptParts.at(-1)!(p.b.core.bots.require("main"), session.id)) ?? "";
+		const prompt = (await p.b.core.deps.promptParts.at(-1)!(p.b.core.profiles.require("main"), session.id)) ?? "";
 		assert.match(prompt, /- cal-alpha: "The family calendar"\. Runs on alpha; if alpha is offline its tools fail without doing anything\.\n/);
 		assert.match(prompt, /- late-alpha: "Not up yet"\. Runs on alpha;.* No tools known yet: alpha has not reported any/);
-		assert.ok(!(await p.b.core.deps.promptParts.at(-1)!(p.b.core.bots.require("other"), session.id)), "a bot without the groups hears of none");
+		assert.ok(!(await p.b.core.deps.promptParts.at(-1)!(p.b.core.profiles.require("other"), session.id)), "a profile without the groups hears of none");
 		// A config that names a group nobody shares (yet) is kept as it is.
-		assert.deepEqual(p.b.core.bots.require("main").toolGroups.includes("mcp:late-alpha"), true);
+		assert.deepEqual(p.b.core.profiles.require("main").toolGroups.includes("mcp:late-alpha"), true);
 	} finally {
 		await p.cleanup();
 	}

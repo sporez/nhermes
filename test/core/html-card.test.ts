@@ -1,4 +1,4 @@
-// The html card's sanitizer (src/core/html-card.ts) and the chart and html cards a bot builds (src/core/card-kinds.ts).
+// The html card's sanitizer (src/core/html-card.ts) and the chart and html cards a profile builds (src/core/card-kinds.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildCard, MAX_POINTS } from "../../src/core/card-kinds.ts";

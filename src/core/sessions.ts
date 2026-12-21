@@ -1,6 +1,6 @@
-// Sessions: conversations that belong to a bot. A session id is a string (`<date>_<time>_<hex>`) mapped to a
+// Sessions: conversations that belong to a profile. A session id is a string (`<date>_<time>_<hex>`) mapped to a
 // Durable conversation id; the catalogue row (title, preview, counts, flags) is ours. Deleting a
-// session never touches its bot.
+// session never touches its profile.
 import { randomBytes } from "node:crypto";
 import type { AgentChange, ConvId, Engine, EntryRecord, SubmitOptions, UserInput, WaitingChange } from "../engine/engine.ts";
 import type { ApprovalMode } from "../config.ts";
@@ -8,7 +8,7 @@ import { logger, redact } from "../log.ts";
 import type { ChatTitles } from "./chat-titles.ts";
 import type { AppDb } from "../store/db.ts";
 import type { Approvals } from "./approvals.ts";
-import type { Bot, Bots } from "./bots.ts";
+import type { Profile, Profiles } from "./profiles.ts";
 import type { Hub, UsageSummary } from "./events.ts";
 import { type LiveHooks, LiveSession, type OwnerPrompt } from "./live.ts";
 import { projectTranscript, recentToolCalls, textOf, type ToolCallRecord, type TranscriptRow, userPlain } from "./transcript.ts";
@@ -16,13 +16,13 @@ import { projectTurns, type Turn } from "./turns.ts";
 
 const log = logger("sessions");
 
-/** `room`: a bot's own session for one group chat thread (src/core/rooms.ts); not listed in clients. */
+/** `room`: a profile's own session for one group chat thread (src/core/rooms.ts); not listed in clients. */
 export type SessionKind = "chat" | "job" | "delegate" | "room";
 
 export type SessionRow = {
 	id: string;
 	conversation_id: number;
-	bot: string;
+	profile: string;
 	kind: SessionKind;
 	title: string;
 	title_source: string;
@@ -40,9 +40,9 @@ export type SessionRow = {
 	skills: string;
 	model_override: number;
 	thinking_override: number;
-	/** Node id of the member that holds this chat's conversation (a chat with a member's bot). */
+	/** Node id of the member that holds this chat's conversation (a chat with a member's profile). */
 	remote_node: string | null;
-	/** The chat's own approval mode, set only by the owner; null runs in its bot's mode (docs/SECURITY.md). */
+	/** The chat's own approval mode, set only by the owner; null runs in its profile's mode (docs/SECURITY.md). */
 	mode: ApprovalMode | null;
 	/** That member's model (`provider/modelId`) and reasoning level for the chat, as it last reported them. */
 	remote_model: string | null;
@@ -59,7 +59,7 @@ export type SessionRow = {
 	context: number;
 };
 
-/** What a chat's bot is given beyond its own settings: project tools, and the memory a quick chat leaves out. */
+/** What a chat's profile is given beyond its own settings: project tools, and the memory a quick chat leaves out. */
 export type ChatScope = { project: boolean; ephemeral: boolean; context: boolean };
 
 export const chatScope = (row: Pick<SessionRow, "project_id" | "project_relay" | "ephemeral" | "context">): ChatScope => ({
@@ -71,12 +71,12 @@ export const chatScope = (row: Pick<SessionRow, "project_id" | "project_relay" |
 /** An ephemeral chat idle this long is deleted (the app that had it open quit or crashed). */
 export const EPHEMERAL_IDLE_S = 24 * 3600;
 
-/** How chats with a member's bot are run (src/federation/proxy.ts). */
+/** How chats with a member's profile are run (src/federation/proxy.ts). */
 export type RemoteSessionHooks = { running: (id: string) => boolean; deleted: (row: SessionRow) => Promise<void> };
 
-/** A bot's chats with the owner (`Sessions.ownerChats`); its one parameter is the bot. */
+/** A profile's chats with the owner (`Sessions.ownerChats`); its one parameter is the profile. */
 const OWNER_CHAT =
-	"bot = ? AND deleted = 0 AND archived = 0 AND ephemeral = 0 AND kind = 'chat' AND remote_node IS NULL AND project_id IS NULL AND project_relay = 0 AND message_count > 0 AND (source NOT LIKE 'member:%' OR source LIKE 'member:%:owner')";
+	"profile = ? AND deleted = 0 AND archived = 0 AND ephemeral = 0 AND kind = 'chat' AND remote_node IS NULL AND project_id IS NULL AND project_relay = 0 AND message_count > 0 AND (source NOT LIKE 'member:%' OR source LIKE 'member:%:owner')";
 
 const SHARED_CHAT = "project_id = ? AND id != ? AND deleted = 0 AND archived = 0 AND ephemeral = 0 AND kind = 'chat' AND project_private = 0";
 
@@ -119,22 +119,22 @@ export class Sessions {
 	private readonly byConvCache = new Map<number, string>();
 	private readonly engine: Engine;
 	private readonly db: AppDb;
-	private readonly bots: Bots;
+	private readonly profiles: Profiles;
 	private readonly hub: Hub;
 	private readonly approvals: Approvals;
-	private readonly agentFor: (bot: Bot, scope?: ChatScope) => AgentChange;
+	private readonly agentFor: (profile: Profile, scope?: ChatScope) => AgentChange;
 	private remote: RemoteSessionHooks | undefined;
 	private readonly modelOutcome: LiveHooks["onModelOutcome"];
 	private readonly titles: ChatTitles;
 	private sweep: NodeJS.Timeout | undefined;
 
-	constructor(engine: Engine, db: AppDb, bots: Bots, hub: Hub, approvals: Approvals, agentFor: (bot: Bot, scope?: ChatScope) => AgentChange, titles: ChatTitles, modelOutcome?: LiveHooks["onModelOutcome"]) {
+	constructor(engine: Engine, db: AppDb, profiles: Profiles, hub: Hub, approvals: Approvals, agentFor: (profile: Profile, scope?: ChatScope) => AgentChange, titles: ChatTitles, modelOutcome?: LiveHooks["onModelOutcome"]) {
 		this.agentFor = agentFor;
 		this.modelOutcome = modelOutcome;
 		this.titles = titles;
 		this.engine = engine;
 		this.db = db;
-		this.bots = bots;
+		this.profiles = profiles;
 		this.hub = hub;
 		this.approvals = approvals;
 	}
@@ -156,17 +156,17 @@ export class Sessions {
 		return row;
 	}
 
-	botOf(convId: ConvId): Bot | undefined {
+	profileOf(convId: ConvId): Profile | undefined {
 		const row = this.byConversation(convId);
-		return row ? this.bots.get(row.bot) : undefined;
+		return row ? this.profiles.get(row.profile) : undefined;
 	}
 
-	async create(botName: string, opts: CreateOptions = {}): Promise<SessionRow> {
-		const bot = this.bots.require(botName);
-		if (bot.isPeer) throw new Error(`${bot.name} is an agent on another machine; delegate to it instead`);
+	async create(profileName: string, opts: CreateOptions = {}): Promise<SessionRow> {
+		const profile = this.profiles.require(profileName);
+		if (profile.isPeer) throw new Error(`${profile.name} is an agent on another machine; delegate to it instead`);
 		quickAllowed(opts);
-		const convId = await this.engine.create(this.agentFor(bot, { project: Boolean(opts.projectId || opts.projectRelay), ephemeral: opts.ephemeral === true, context: opts.context !== false }));
-		return this.register(convId, bot.name, opts);
+		const convId = await this.engine.create(this.agentFor(profile, { project: Boolean(opts.projectId || opts.projectRelay), ephemeral: opts.ephemeral === true, context: opts.context !== false }));
+		return this.register(convId, profile.name, opts);
 	}
 
 	setRemoteHooks(hooks: RemoteSessionHooks): void {
@@ -174,18 +174,18 @@ export class Sessions {
 	}
 
 	/** Catalogues a chat whose conversation lives on a member, under the id it has there. */
-	registerRemote(id: string, botName: string, nodeId: string, opts: CreateOptions = {}): SessionRow {
+	registerRemote(id: string, profileName: string, nodeId: string, opts: CreateOptions = {}): SessionRow {
 		const existing = this.get(id);
 		if (existing) return existing;
 		quickAllowed(opts);
 		const now = Date.now() / 1000;
 		const placeholder = Math.min(0, this.db.get<{ m: number | null }>("SELECT MIN(conversation_id) AS m FROM sessions")?.m ?? 0) - 1;
 		this.db.run(
-			`INSERT INTO sessions (id, conversation_id, bot, kind, title, title_source, source, created_at, last_active, remote_node, project_id, project_private, ephemeral, context)
+			`INSERT INTO sessions (id, conversation_id, profile, kind, title, title_source, source, created_at, last_active, remote_node, project_id, project_private, ephemeral, context)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id,
 			placeholder,
-			botName,
+			profileName,
 			opts.kind ?? "chat",
 			opts.title ?? "",
 			opts.title ? "given" : "auto",
@@ -198,7 +198,7 @@ export class Sessions {
 			opts.ephemeral ? 1 : 0,
 			opts.context === false ? 0 : 1,
 		);
-		this.hub.publishGlobal({ type: "sessions.changed", bot: botName, sessionId: id });
+		this.hub.publishGlobal({ type: "sessions.changed", profile: profileName, sessionId: id });
 		return this.require(id);
 	}
 
@@ -213,21 +213,21 @@ export class Sessions {
 		const row = this.get(id);
 		if (!row || ((e.model ?? row.remote_model) === row.remote_model && (e.thinking ?? row.remote_thinking) === row.remote_thinking)) return;
 		this.db.run("UPDATE sessions SET remote_model = ?, remote_thinking = ? WHERE id = ?", e.model ?? row.remote_model, e.thinking ?? row.remote_thinking, id);
-		this.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+		this.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
 	}
 
-	/** Records a conversation created elsewhere (a delegation's child) as a session of `botName`. */
-	register(convId: ConvId, botName: string, opts: CreateOptions = {}): SessionRow {
+	/** Records a conversation created elsewhere (a delegation's child) as a session of `profileName`. */
+	register(convId: ConvId, profileName: string, opts: CreateOptions = {}): SessionRow {
 		const existing = this.db.get<SessionRow>("SELECT * FROM sessions WHERE conversation_id = ?", convId);
 		if (existing) return existing;
 		const id = sessionIdNow();
 		const now = Date.now() / 1000;
 		this.db.run(
-			`INSERT INTO sessions (id, conversation_id, bot, kind, title, title_source, source, created_at, last_active, parent_id, job_id, skills, project_id, project_private, project_relay, ephemeral, context)
+			`INSERT INTO sessions (id, conversation_id, profile, kind, title, title_source, source, created_at, last_active, parent_id, job_id, skills, project_id, project_private, project_relay, ephemeral, context)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id,
 			convId,
-			botName,
+			profileName,
 			opts.kind ?? "chat",
 			opts.title ?? "",
 			opts.title ? "given" : "auto",
@@ -244,21 +244,21 @@ export class Sessions {
 			opts.context === false ? 0 : 1,
 		);
 		this.byConvCache.set(convId, id);
-		this.hub.publishGlobal({ type: "sessions.changed", bot: botName, sessionId: id });
+		this.hub.publishGlobal({ type: "sessions.changed", profile: profileName, sessionId: id });
 		return this.require(id);
 	}
 
-	/** One bot's sessions, or (no bot) every bot's. */
-	list(botName: string | undefined, o: ListOptions): { rows: SessionRow[]; total: number } {
+	/** One profile's sessions, or (no profile) every profile's. */
+	list(profileName: string | undefined, o: ListOptions): { rows: SessionRow[]; total: number } {
 		const where = ["deleted = 0", "ephemeral = 0"];
 		const params: (string | number)[] = [];
 		if (o.source !== undefined) {
 			where.push("source = ?");
 			params.push(o.source);
 		}
-		if (botName !== undefined) {
-			where.push("bot = ?");
-			params.push(botName);
+		if (profileName !== undefined) {
+			where.push("profile = ?");
+			params.push(profileName);
 		}
 		if (o.projectId !== undefined) {
 			where.push("project_id = ?");
@@ -288,12 +288,12 @@ export class Sessions {
 	}
 
 	/**
-	 * A bot's chats with the owner, latest first: its own chats here, or the owner's relayed from a member.
-	 * Not jobs, delegated tasks, archived chats, chats with a member's bot, or work a member started.
+	 * A profile's chats with the owner, latest first: its own chats here, or the owner's relayed from a member.
+	 * Not jobs, delegated tasks, archived chats, chats with a member's profile, or work a member started.
 	 */
-	ownerChats(botName: string, opts: { limit: number; except?: string; search?: string }): SessionRow[] {
+	ownerChats(profileName: string, opts: { limit: number; except?: string; search?: string }): SessionRow[] {
 		const where = [OWNER_CHAT, "id != ?"];
-		const params: (string | number)[] = [botName, opts.except ?? ""];
+		const params: (string | number)[] = [profileName, opts.except ?? ""];
 		if (opts.search) {
 			where.push("(title LIKE ? OR preview LIKE ?)");
 			params.push(`%${opts.search}%`, `%${opts.search}%`);
@@ -302,11 +302,11 @@ export class Sessions {
 	}
 
 	/** One of `ownerChats`, by id. */
-	ownerChat(botName: string, id: string): SessionRow | undefined {
-		return this.db.get<SessionRow>(`SELECT * FROM sessions WHERE ${OWNER_CHAT} AND id = ?`, botName, id);
+	ownerChat(profileName: string, id: string): SessionRow | undefined {
+		return this.db.get<SessionRow>(`SELECT * FROM sessions WHERE ${OWNER_CHAT} AND id = ?`, profileName, id);
 	}
 
-	/** Project recall is independent of the owner's pin order and of the bot the chat belongs to. */
+	/** Project recall is independent of the owner's pin order and of the profile the chat belongs to. */
 	projectChats(projectId: string, except: string, limit: number, offset: number) {
 		const rows = this.db.all<SessionRow>(`SELECT * FROM sessions WHERE ${SHARED_CHAT} ORDER BY last_active DESC, id DESC LIMIT ? OFFSET ?`, projectId, except, limit, offset);
 		const total = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM sessions WHERE ${SHARED_CHAT}`, projectId, except)?.n ?? 0;
@@ -328,8 +328,8 @@ export class Sessions {
 		const hidden = project && (assignment.projectPrivate ?? row.project_private) ? 1 : 0;
 		const relay = assignment.projectRelay ?? Boolean(row.project_relay);
 		this.db.run("UPDATE sessions SET project_id = ?, project_private = ?, project_relay = ?, recap = NULL WHERE id = ?", project, hidden, relay ? 1 : 0, id);
-		this.db.run("UPDATE sessions SET recap = NULL WHERE bot = ? AND instr(recap, ?) > 0", row.bot, id);
-		this.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+		this.db.run("UPDATE sessions SET recap = NULL WHERE profile = ? AND instr(recap, ?) > 0", row.profile, id);
+		this.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
 		return this.require(id);
 	}
 
@@ -341,7 +341,7 @@ export class Sessions {
 	setMode(id: string, mode: ApprovalMode | null): SessionRow {
 		const row = this.require(id);
 		this.db.run("UPDATE sessions SET mode = ? WHERE id = ?", mode, id);
-		this.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+		this.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
 		return this.require(id);
 	}
 
@@ -352,14 +352,14 @@ export class Sessions {
 		if (patch.archived !== undefined) this.db.run("UPDATE sessions SET archived = ? WHERE id = ?", patch.archived ? 1 : 0, id);
 		if (patch.pinned !== undefined) this.db.run("UPDATE sessions SET pinned = ? WHERE id = ?", patch.pinned ? 1 : 0, id);
 		if (patch.title !== undefined) this.hub.publish(id, { type: "title", title: patch.title.trim() });
-		this.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+		this.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
 		return this.require(id);
 	}
 
 	/**
 	 * Keeps an ephemeral chat: from now on an ordinary one (listed, in later chats' recaps, named if untitled), with
-	 * the work it delegated. Its bot gets the memory tools from its next turn; nothing is remembered retroactively.
-	 * A chat with a member's bot is kept on the member first (the API forwards it).
+	 * the work it delegated. Its profile gets the memory tools from its next turn; nothing is remembered retroactively.
+	 * A chat with a member's profile is kept on the member first (the API forwards it).
 	 */
 	async keep(id: string): Promise<SessionRow> {
 		const row = this.require(id);
@@ -369,9 +369,9 @@ export class Sessions {
 		this.db.run(`UPDATE sessions SET ephemeral = 0 WHERE id IN (${ids.map(() => "?").join(",")})`, ...ids);
 		if (!row.remote_node) {
 			if (!row.title && row.title_source === "auto") await this.nameKept(row);
-			if (!this.isRunning(id)) await this.followBot(id);
+			if (!this.isRunning(id)) await this.followProfile(id);
 		}
-		this.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+		this.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
 		return this.require(id);
 	}
 
@@ -426,7 +426,7 @@ export class Sessions {
 		if (row.remote_node) {
 			this.approvals.cancelSession(id);
 			this.db.run("UPDATE sessions SET deleted = 1 WHERE id = ?", id);
-			this.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+			this.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
 			await this.remote?.deleted(row);
 			return true;
 		}
@@ -437,7 +437,7 @@ export class Sessions {
 		this.db.run("UPDATE sessions SET deleted = 1 WHERE id = ?", id);
 		await this.lives.get(id)?.detach();
 		this.lives.delete(id);
-		this.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+		this.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
 		return true;
 	}
 
@@ -485,19 +485,19 @@ export class Sessions {
 	}
 
 	/**
-	 * Brings a session's model, reasoning level and tools in line with its bot, unless the chat chose its
-	 * own model or level (the per-chat switch). Called before each prompt, so changing a bot in config,
+	 * Brings a session's model, reasoning level and tools in line with its profile, unless the chat chose its
+	 * own model or level (the per-chat switch). Called before each prompt, so changing a profile in config,
 	 * the panel or the client API reaches its existing sessions.
 	 */
-	async followBot(id: string): Promise<void> {
+	async followProfile(id: string): Promise<void> {
 		const row = this.require(id);
-		const bot = this.bots.get(row.bot);
-		if (!bot) return;
+		const profile = this.profiles.get(row.profile);
+		if (!profile) return;
 		const current = await this.engine.agentModel(row.conversation_id);
-		const wanted = this.agentFor(bot, chatScope(row)).tools;
+		const wanted = this.agentFor(profile, chatScope(row)).tools;
 		const change: { model?: { provider: string; modelId: string }; thinkingLevel?: AgentChange["thinkingLevel"]; tools?: AgentChange["tools"] } = {};
-		if (!row.model_override && (current.model?.provider !== bot.model.provider || current.model?.modelId !== bot.model.modelId)) change.model = bot.model;
-		if (!row.thinking_override && current.thinking !== bot.thinking) change.thinkingLevel = bot.thinking as AgentChange["thinkingLevel"];
+		if (!row.model_override && (current.model?.provider !== profile.model.provider || current.model?.modelId !== profile.model.modelId)) change.model = profile.model;
+		if (!row.thinking_override && current.thinking !== profile.thinking) change.thinkingLevel = profile.thinking as AgentChange["thinkingLevel"];
 		if (Array.isArray(wanted) && !sameNames(current.tools, wanted.map((t) => t.name))) change.tools = wanted;
 		if (change.model || change.thinkingLevel || change.tools) await this.engine.configure(row.conversation_id, change);
 	}
@@ -509,7 +509,7 @@ export class Sessions {
 	async submit(id: string, text: UserInput, opts: SubmitOptions = {}): Promise<{ status: "streaming" | "queued" | "steered"; submission: string }> {
 		const row = this.require(id);
 		const busyNow = this.lives.get(id)?.running ?? false;
-		if (!busyNow) await this.followBot(id);
+		if (!busyNow) await this.followProfile(id);
 		const live = await this.live(id);
 		const busy = live.running || (await this.engine.isBusy(row.conversation_id));
 		if (opts.whenBusy === "steer" && opts.requestId !== undefined) {
@@ -539,7 +539,7 @@ export class Sessions {
 		const row = this.require(id);
 		this.approvals.cancelSession(id);
 		const busy = await this.engine.isBusy(row.conversation_id);
-		// Stop means everything this chat started: tasks handed to other bots in the background too, so their
+		// Stop means everything this chat started: tasks handed to other profiles in the background too, so their
 		// answers do not arrive later and start another run.
 		await this.engine.abort(row.conversation_id, { background: true });
 		return busy;
@@ -667,7 +667,7 @@ export class Sessions {
 		// message_count: user prompts and answers in the transcript (two per finished run).
 		this.db.run("UPDATE sessions SET last_active = ?, preview = ?, message_count = message_count + 2 WHERE id = ?", Date.now() / 1000, preview, id);
 		if (completedOwnerEntry !== undefined) this.titles.answered(row, completedOwnerEntry);
-		this.hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId: id });
+		this.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
 		log.debug("run finished", { session: id });
 	}
 }

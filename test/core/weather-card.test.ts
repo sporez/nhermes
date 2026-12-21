@@ -1,4 +1,4 @@
-// The weather card a bot builds (src/core/card-kinds.ts): its checks, and times made RFC 3339 with the place's offset.
+// The weather card a profile builds (src/core/card-kinds.ts): its checks, and times made RFC 3339 with the place's offset.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildCard, MAX_DAYS } from "../../src/core/card-kinds.ts";

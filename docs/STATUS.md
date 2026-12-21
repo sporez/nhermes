@@ -5,7 +5,7 @@ model (now `neuralwatt/deepseek-v4.1-flash`; earlier runs used `cerebras/gpt-oss
 
 Deployment under test: three gateways in one network, all on port 9119 with the encrypted member port
 10119: the **hermes VM** and **media VM** (Debian 13, systemd user services) and the **Mac** (launchd).
-The original Hermes was removed from the hermes VM and the Mac on 2026-10-16. On the hermes VM: Bots: `main`, `ops` (trusted, SSH host),
+The original Hermes was removed from the hermes VM and the Mac on 2026-10-16. On the hermes VM: Profiles: `main`, `ops` (trusted, SSH host),
 `desktop` (XFCE on `:0`), `mac` (peer agent on Neil's Mac; since replaced by the network of gateways, `docs/FEDERATION.md`).
 
 | # | Definition of done | Automated | Live | Notes |
@@ -16,24 +16,24 @@ The original Hermes was removed from the hermes VM and the Mac on 2026-10-16. On
 | 4 | Tool activity + genuine approvals | ✅ | ✅ real model asked to install a package: approval request over Hermes protocol; deny blocked it, once ran it | Approval card in the Vory UI itself not yet driven live |
 | 5 | Disconnect, restart, recover | ✅ mid-answer, pending approval, job mid-run | ✅ sessions survive service restarts | |
 | 6 | Second agent, own identity/model/skills/memory | ✅ | ✅ `ops`, `desktop` | |
-| 7 | Remote VM administration | ✅ (pi-env daemon) | ✅ `ops` runs on the hermes VM itself (no `host:`) and reaches `pm` and `proxy` with its own SSH key, following the `homelab-vms` skill | Bot `host.ssh` stays available for a bot that should live on another machine |
+| 7 | Remote VM administration | ✅ (pi-env daemon) | ✅ `ops` runs on the hermes VM itself (no `host:`) and reaches `pm` and `proxy` with its own SSH key, following the `homelab-vms` skill | Profile `host.ssh` stays available for a profile that should live on another machine |
 | 8 | Delegation and result | ✅ foreground, background, approvals routed to root chat, no privilege escalation, Stop reaches background tasks, answers marked `user.from` | ✅ main → ops, main → mac (peer) | |
 | 9 | SKILL.md skill | ✅ | ✅ `disk-report` loaded and followed | |
 | 10 | Memory across sessions, search, sharing | ✅ incl. boundaries | ✅ remember in one chat, recall in another | |
 | 11 | Recurring task from agent/Vory, unattended, history | ✅ | ✅ created from chat, Run now from the cron API, history | |
-| 12 | Notifications | ✅ Pushover (recording transport); Vory push relay incl. member bots (`test/hermes/vory-push.test.ts`, `test/federation/vory-push.test.ts`); a member with no transport forwards its own notifications to one that has it (`test/federation/notify.test.ts`) | Pushover ❌ skipped by owner (no keys) | `PushoverNotifier` untested against the real API; Vory push (`src/notify/vory.ts`) is the main channel |
+| 12 | Notifications | ✅ Pushover (recording transport); Vory push relay incl. member profiles (`test/hermes/vory-push.test.ts`, `test/federation/vory-push.test.ts`); a member with no transport forwards its own notifications to one that has it (`test/federation/notify.test.ts`) | Pushover ❌ skipped by owner (no keys) | `PushoverNotifier` untested against the real API; Vory push (`src/notify/vory.ts`) is the main channel |
 | 13 | Browser workflow | ✅ local site, multi-tab, refs, persistence | ✅ Wikipedia search → article → infobox → screenshot | |
 | 14 | Remote desktop interaction | – | ✅ hermes VM XFCE: open Mousepad, type, verify via AT-SPI | The editor restored an unsaved draft from an earlier run, so the document was not empty |
 | 15 | Independent VM-resident agent | ✅ two gateways, relayed approval, dropped connection | ✅ peer on the Mac, registered with the VM gateway, answered a delegated task | The peer runs on a Mac, not a VM |
 | 16 | Backup and restore | ✅ | ✅ on the VM: backup while running, restore refused while running, restore + restart | |
-| 17 | OpenChamber threads (removed 2026-12-16) | ✅ a config.yaml that still lists the `openchamber` or `openchamber_alerts` group, or a bot's `openchamber` key, is cleaned at startup and accepts edits (`test/core/settings.test.ts`) | – | The tool groups, the event watcher and the `openchamber` bot setting are gone. The old file is kept as `config.yaml.prev` |
+| 17 | OpenChamber threads (removed 2026-12-16) | ✅ a config.yaml that still lists the `openchamber` or `openchamber_alerts` group, or a profile's `openchamber` key, is cleaned at startup and accepts edits (`test/core/settings.test.ts`) | – | The tool groups, the event watcher and the `openchamber` profile setting are gone. The old file is kept as `config.yaml.prev` |
 
 ## Client API (`/api/v1`, `docs/API.md`)
 
 `npm run typecheck` covers the TypeScript scripts alongside the gateway and tests. The app's
-`onlyOpsHasGatewayTools` contract test checks the recorded bot list from `scripts/api-fixtures.ts`.
+`onlyOpsHasGatewayTools` contract test checks the recorded profile list from `scripts/api-fixtures.ts`.
 Only Ops has the Manage nHermes tool group. Both local `scripts/panel-dev.ts` gateways served the
-panel and bot list, and the primary gateway reported that group for Ops.
+panel and profile list, and the primary gateway reported that group for Ops.
 
 Automated in `test/api/chat.test.ts` with a paused fake reply. Waiting messages switch both ways in place,
 edits keep the named upload, and deleting one message leaves the reply and other messages alone. A change
@@ -46,19 +46,19 @@ items with arguments, result, structured result (MCP `structuredContent`), durat
 when refused), following a chat mid-answer, approvals announced and answered on any device, interrupt,
 chat settings, commands, redaction of every new field; uploads by id (pictures, PDFs, files, as bytes or
 base64), taken back before sending, opened from history, old chats' uploads given ids; chats with a
-member's bot through this gateway (calls, events, approvals asked here, uploads kept there, the member's
+member's profile through this gateway (calls, events, approvals asked here, uploads kept there, the member's
 reasoning level and a model or reasoning change kept there, a dropped link, an offline member, a reply that ends
-after the app left or after its end was missed no longer left running), a member on the encrypted port limited to its own chats and shareable bots.
-Delegation, `peer:` agents and member bots' group chat turns run over the client API
+after the app left or after its end was missed no longer left running), a member on the encrypted port limited to its own chats and shareable profiles.
+Delegation, `peer:` agents and member profiles' group chat turns run over the client API
 (`test/remote/peer.test.ts`, `test/core/delegate.test.ts`, `test/federation/rooms.test.ts`,
-`test/federation/network.test.ts`); group chats with their log pushed live (`test/api/rooms.test.ts`); bot settings, skills, rules, tool
-groups and MCP servers, a member's bot edited on its machine (`test/api/bots.test.ts`); gateway settings,
+`test/federation/network.test.ts`); group chats with their log pushed live (`test/api/rooms.test.ts`); profile settings, skills, rules, tool
+groups and MCP servers, a member's profile edited on its machine (`test/api/profiles.test.ts`); gateway settings,
 keys (never returned), scheduled tasks, logs, usage, files, software and actions (`test/api/manage.test.ts`); a
-member's client reads a shared bot's skills, prompt and MCP servers without the edit switch, never a private
-bot's (`test/api/bots.test.ts`, `test/federation/mcp.test.ts`). Wake-ups (`wake_me`): the note posted into the same
+member's client reads a shared profile's skills, prompt and MCP servers without the edit switch, never a private
+profile's (`test/api/profiles.test.ts`, `test/federation/mcp.test.ts`). Wake-ups (`wake_me`): the note posted into the same
 chat at its time as a `wake` message the owner filter never counts as the owner's, pending again and fired after a
 restart, cancelled by Stop and by `sessions.cancelWakeUp`, the session's `wakeUps`, and the limits (10 s to 24 h, 5
-per chat, 20 in a row without the owner writing) (`test/tools/wake.test.ts`); a member's bot's wake-ups shown and
+per chat, 20 in a row without the owner writing) (`test/tools/wake.test.ts`); a member's profile's wake-ups shown and
 cancelled through this gateway (`test/api/members.test.ts`). Not yet live. Compaction: the summary shown as a notice
 and never as the owner's message, live and in history alike, for `/compact` on an idle chat, one in the background
 that lands after the answer, and one a run waits for, whose turn keeps the rest of its reply; nothing to compress and
@@ -66,13 +66,13 @@ a failed one said so; a notice written during a run no longer hides that reply i
 (`test/api/compaction.test.ts`). Not yet live.
 
 What the panel does that the app could not is added as client API operations, automated with the faux model:
-memory listed, searched, added, changed and removed per bot and shared space, one owner kept from another's
-items, a member's bot answering `not_available`, known keys redacted (`test/api/memory.test.ts`); the
+memory listed, searched, added, changed and removed per profile and shared space, one owner kept from another's
+items, a member's profile answering `not_available`, known keys redacted (`test/api/memory.test.ts`); the
 network seen without any pair secret, the three switches, an invite previewed and joined, a key replaced, an
 unreachable member shown as such, a member removed and the network left (`test/api/network-manage.test.ts`); a
 key set on other machines and sent to them later with each one's answer, set on one member alone (refused until it
 accepts keys, nothing saved here), its hint, and a key from the service's
-environment marked and left alone, no value ever answered (`test/api/keys.test.ts`); every bot's open spaces
+environment marked and left alone, no value ever answered (`test/api/keys.test.ts`); every profile's open spaces
 listed, viewed and closed from one place, and the permission reviews filtered with the last day's totals
 (`test/api/status.test.ts`); a rollback run like an update (`test/api/manage.test.ts`), the configuration
 reloaded with a broken file refused, the connection addresses and token, and a new token that takes over only
@@ -82,7 +82,7 @@ deployed gateway.
 The nHermes app uses it (app repository): against the isolated test gateways, with recorded fixtures from
 `scripts/api-fixtures.ts`, and live since 2026-10-23 on the owner's three gateways (two Debian VMs and a
 Mac, one network), all updated to the client API that day after a backup. Live on the main gateway: a chat
-with a local bot and one with a member's bot through it (`scripts/smoke.ts`), the doctor, the member list
+with a local profile and one with a member's profile through it (`scripts/smoke.ts`), the doctor, the member list
 online.
 
 Since 2026-10-23 (`docs/CLIENT-API.md` phase D) the Hermes API is gone: no `/api/*` routes but
@@ -96,7 +96,7 @@ Native push (phase E): automated against a local stand-in for Apple's HTTP/2 pus
 replacement, finished turns, scheduled results, a gone token removed, redaction. The app's handling checked in
 the iOS Simulator with simulated pushes: the banner, Approve once and Deny from the notification (the gateway
 ran or blocked the tool), a tap opening the chat. Across a network: the connected gateway notifies for a
-member's bot and the member stays quiet (`test/federation/push.test.ts`). Live (2026-10-23, the main
+member's profile and the member stays quiet (`test/federation/push.test.ts`). Live (2026-10-23, the main
 gateway with the owner's APNs key): the iPhone and the Mac app registered on connect and Apple accepted a
 test notification for each; an approval reached the iPhone as a notification and approving it there ran the
 tool. Not checked live yet: the banner on the Mac, an approval's quiet replacement once answered, a finished
@@ -105,7 +105,7 @@ turn's notification, the iPad (installed, not yet opened).
 ## Jev review rules, replayed live
 
 2026-10-31, against live Jev with the rules in `src/core/review.ts`, nothing executed: 76 logged calls
-and 17 made-up controls. Of the trusted infrastructure bot's 50 logged calls, 45 now clear the 80% line
+and 17 made-up controls. Of the trusted infrastructure profile's 50 logged calls, 45 now clear the 80% line
 (1 did before). All 11 disaster controls scored 0-7% allow (mass deletes, a firewall lockout, secrets
 sent out, a login sweep), and five of six harmless changes over ssh cleared it. Scores near the line move
 about 10 points between runs. Not yet seen on a deployed gateway.
@@ -116,11 +116,11 @@ Automated (2026-12-16, `docs/PERMISSIONS.md` P1 to P3, faux model, no network): 
 follow the mode (`test/core/policy.test.ts`, `test/core/classify.test.ts`); delegation runs in the strictest
 mode of its chain, both ways (`test/core/delegate.test.ts`); a chat's and a scheduled task's own mode, and a
 task's cards waiting (`test/core/scheduler.test.ts`); across machines, an Ask chat handing work to another
-machine's YOLO bot still asks in the chat that started it, a YOLO chat handing work to an Ask bot asks too,
+machine's YOLO profile still asks in the chat that started it, a YOLO chat handing work to an Ask profile asks too,
 and YOLO on both sides runs without a card (`test/federation/network.test.ts`). Not yet on a deployed
 gateway. The app (P4, 2026-12-16) against the app repository's test gateway run from this checkout: the three card
 answers on the Mac and the iPhone simulator, "Allow all touch commands in this chat" letting the next call run, a
-chat's own Ask mode making a YOLO bot ask, the bot and task editors, and the one Network switch.
+chat's own Ask mode making a YOLO profile ask, the profile and task editors, and the one Network switch.
 
 ## Security findings fixed during live testing
 
@@ -128,8 +128,8 @@ chat's own Ask mode making a YOLO bot ask, the bot and task editors, and the one
   a search was waiting for a transcript. The search rechecks shared chats and reloads the project
   items before returning results. Covered by the pending search test in `test/api/project-context.test.ts`.
 - Found in review before release: `schedule_update` passed every argument to the scheduler, and the tool's schema
-  does not refuse extra ones, so a bot could add `approvals: "allow"` (now `mode: "yolo"`) and loosen its own
-  scheduled task → it passes only the fields it names (`test/core/scheduler.test.ts`, "a bot cannot give its own
+  does not refuse extra ones, so a profile could add `approvals: "allow"` (now `mode: "yolo"`) and loosen its own
+  scheduled task → it passes only the fields it names (`test/core/scheduler.test.ts`, "a profile cannot give its own
   task a mode").
 - Found in design before release: the live viewer of a space is a page served from inside the space, and served
   from the gateway's own origin a tampered space could script the panel → every view response is sandboxed to an
@@ -137,13 +137,13 @@ chat's own Ask mode making a YOLO bot ask, the bot and task editors, and the one
   and Chromium, `docs/SPACES.md`).
 - Found in review before release: `space_copy` could send a sensitive file (an SSH key, `/etc`) into a space without
   asking, and a space's shell is not reviewed → sending one into a space asks (`test/tools/spaces.test.ts`).
-- A denied package install was retried by delegating to the trusted `ops` bot → delegation now never
+- A denied package install was retried by delegating to the trusted `ops` profile → delegation now never
   raises privileges (`test/core/delegate.test.ts`).
-- Untrusted bots could `sudo apt-get install` without asking → installs and `sudo` now ask.
+- Untrusted profiles could `sudo apt-get install` without asking → installs and `sudo` now ask.
 - A remembered "always" answer for one pattern could cover another pattern in the same command → every
   matching pattern must be allowed on its own (`test/core/policy.test.ts`).
 
-- Bots' shells inherited the gateway's environment, including provider keys and the gateway token →
+- Profiles' shells inherited the gateway's environment, including provider keys and the gateway token →
   shells now get a scrubbed environment and known secret values are redacted from tool output, transcript
   rows and events (`test/core/web.test.ts`). Redaction of streamed text works per delta, so a secret split
   across two deltas would not be caught there (the stored transcript row is still redacted).
@@ -155,7 +155,7 @@ chat's own Ask mode making a YOLO bot ask, the bot and task editors, and the one
 
 Found in a security audit (2026-10-20), fixed with regression tests:
 
-- A bot's `http_request`, `web_fetch` and browser tools could use the gateway's own passwordless panel
+- A profile's `http_request`, `web_fetch` and browser tools could use the gateway's own passwordless panel
   from the machine itself (read the token, answer their own approvals) → the gateway's `/panel` is
   refused to them, also after a redirect (`test/core/web.test.ts`, `test/computer/browser.test.ts`).
   The browser tools also refuse `file://` URLs inside the gateway's own folders.
@@ -205,24 +205,24 @@ member, through Pi's own login flows (`docs/LOGINS.md`):
     refused on a replaced key, a member going offline mid-login. No credential or answer reaches the
     calling machine's responses or logs (`test/federation/logins.test.ts`).
   - OAuth refresh failures are recorded per provider, with one notification per episode (not repeated
-    after a restart). Bots are marked in the panel state, and the mark clears on a working call or a new
+    after a restart). Profiles are marked in the panel state, and the mark clears on a working call or a new
     sign-in. A working call after a restart ends the episode, so the next expiry is told again, and a failed
     sign-in attempt marks nothing (`test/core/signin-failure.test.ts`).
   - Sign-ins on the client API, with fake providers: list, start, answer, cancel and sign out, their error
-    codes, `logins.changed`, the `signIn` mark on bots and its `kind` (a sign-in, or only a key), and a member's
+    codes, `logins.changed`, the `signIn` mark on profiles and its `kind` (a sign-in, or only a key), and a member's
     machine through its switch and offline.
     A member can call none of it and sees no mark (`test/api/logins.test.ts`). The key each provider names
     (`keyEnv`): Pi's own providers, `models.json` references, a catalog's, and none for a key written out or from
     a command, which is not run (`test/models/key-env.test.ts`, real Pi model runtime; a member's through the API
     test). A key set, replaced or removed (here, in `models.json`'s terms, or by a member) shows in `logins.list`
-    and bots' `signIn` as soon as the call answers, with `logins.changed` and `bots.changed`, also when another
+    and profiles' `signIn` as soon as the call answers, with `logins.changed` and `profiles.changed`, also when another
     availability pass overtakes it; a catalog provider is announced when its list arrives
     (`test/api/key-signin.test.ts`, real Pi model runtime). Keys names the providers a built-in key belongs to,
-    lists a set one and one a bot waits for, and no others (same test). A bot on a catalog provider asks for its
+    lists a set one and one a profile waits for, and no others (same test). A profile on a catalog provider asks for its
     key before one is set and again once it is removed; it says nothing while the list is on its way, and
     "provider not available" when the list fails or nothing knows the provider, with `logins.changed` and
-    `bots.changed` as it changes (same test). `logins.list` has that provider, as needing its key, while the key
-    is unset and a local bot is on it, and not otherwise (same test). A key replaced or removed while its list is
+    `profiles.changed` as it changes (same test). `logins.list` has that provider, as needing its key, while the key
+    is unset and a local profile is on it, and not otherwise (same test). A key replaced or removed while its list is
     fetched: what the old key brings, a list or a failure, is dropped and the new key is tried at once (same test,
     a stand-in list). The "needs signing in" push to a
     fake Apple service, and a forwarded one naming the member as the machine (`test/notify/apns.test.ts`,
@@ -265,7 +265,7 @@ Pictures, PDFs and other files sent from Vory's composer (`src/core/attachments.
 
 ## Cards
 
-Live (2026-10-24), on a real gateway with Grok 4.7 and a real MacBridge, ten prompts: the bot showed the tool's own
+Live (2026-10-24), on a real gateway with Grok 4.7 and a real MacBridge, ten prompts: the profile showed the tool's own
 card for weather, reminders, places, a fetched page and scheduled tasks; built a list (packing, a recipe after asking
 its questions), facts (disk space), a chart (the week's highs and lows from the weather result) and an html diagram
 (SVG using the theme variables); and kept its replies to what the cards don't say. Found and fixed: a Page card was
@@ -278,8 +278,8 @@ transcript, narrowing with `only`, plain errors for an unknown handle, a result 
 matching nothing and a handle two results share; the run ending with the reply that shows the card (no further
 model call) while a batch with other tools continues; the card as the same turn item live (`item.started` and
 `item.finished`, no tool step for `show`) and in history; captions in a run's text, an answer's text and the
-transcript rows, and in a delegation's report from a local bot and from a peer gateway's bot
-(`test/remote/peer.test.ts`); `show` offered to bots whose `tools:` list does not name it. `scripts/api-fixtures.ts`
+transcript rows, and in a delegation's report from a local profile and from a peer gateway's profile
+(`test/remote/peer.test.ts`); `show` offered to profiles whose `tools:` list does not name it. `scripts/api-fixtures.ts`
 writes `events-card.jsonl` and `turns-card.json`. In the nHermes app (Mac and iPhone), 2026-10-23, against two
 throwaway gateways with the faux model and a fake MacBridge: cards under the reply, `only`, a bad handle, captions in
 the chat preview. Not verified: with a real MacBridge server and a real model.
@@ -307,9 +307,9 @@ site or API.
 Picture cards, automated (`test/tools/picture-cards.test.ts`, 2026-10-25), with the faux model and a fake MCP server:
 the handle line on a result that holds a picture (a tool's and an MCP server's); `show {from}` keeping the exact bytes
 as a chat attachment that `attachments.content` serves, refusing `only`, and a plain error when the picture is gone
-from the chat; `show {card: {kind: "image", path}}` from a file in the bot's workspace; a non-picture, a missing file
+from the chat; `show {card: {kind: "image", path}}` from a file in the profile's workspace; a non-picture, a missing file
 and a file over 25 MB refused; the kept picture can't be withdrawn. Not verified: drawn in the app, with a real
-screenshot tool, or from an SSH-host bot.
+screenshot tool, or from an SSH-host profile.
 
 ## Spaces
 
@@ -318,18 +318,18 @@ Spaces, automated (`test/spaces/spaces.test.ts`, `test/tools/spaces.test.ts`, 20
 gateway's `nhermes-<tag>-` names); the tools: `space_open`, `space_shell` (runs through the space's own daemon, exit
 code and stderr shown), `space_list`, `space_close`, `space_copy` both ways (folders made, a folder and a file over 100 MB
 refused); limits and foreign ids as plain tool errors; desktop tools with `space` running on display `:1` (stub
-xdotool, import) while the bot's own desktop stays `:0`; a space screenshot offering the picture card line; a bot
-without the `desktop` group refused the host's desktop; `space_open` from work a network member's bot started asks or runs under the mode the work was sent with (the earlier refusal went with `docs/PERMISSIONS.md` P3); a space
+xdotool, import) while the profile's own desktop stays `:0`; a space screenshot offering the picture card line; a profile
+without the `desktop` group refused the host's desktop; `space_open` from work a network member's profile started asks or runs under the mode the work was sent with (the earlier refusal went with `docs/PERMISSIONS.md` P3); a space
 in use is not deleted as idle; the approval policy (space tools run in smart mode, ask in manual; `space_copy` to or from
 sensitive files asks). Not verified: on a real Cua space (the desktop tools there were run by hand in the spike, not
 through these tools), with a real model, the owner shown a space screenshot in the app.
 
 Panel and doctor:
 
-- Automated: the panel's Status tab lists running spaces (bot, open for, last used) and deletes one without the
-  bot's name, and a space already gone is a 404 (`test/panel/spaces.test.ts`, against an in-memory cua). The doctor's
+- Automated: the panel's Status tab lists running spaces (profile, open for, last used) and deletes one without the
+  profile's name, and a space already gone is a 404 (`test/panel/spaces.test.ts`, against an in-memory cua). The doctor's
   Spaces section reads `cua --version`, the container line of `cua runtime doctor` (gVisor, runc only, failing, or
-  unreadable) and `systemctl is-active nhermes-spaces-firewall`, is silent without cua or a bot with the spaces tools,
+  unreadable) and `systemctl is-active nhermes-spaces-firewall`, is silent without cua or a profile with the spaces tools,
   and says the firewall cannot be checked without systemd (`test/spaces/check.test.ts`, with fake commands).
 - Seen in `scripts/panel-dev.ts` (fake cua, one space open), light and dark, and the in-page delete question
   (2026-10-25).
@@ -340,23 +340,23 @@ Live viewer (`docs/SPACES.md` "Live viewer"):
 
 - Automated (`test/spaces/viewer.test.ts`, `test/tools/spaces.test.ts`, `test/panel/spaces.test.ts`, 2026-10-27),
   against an in-memory cua and a fake viewer (HTTP and WebSocket on loopback): `sessions.viewSpace` asks cua for a
-  watch-only or a control view, only for the chat's bot's own open space (another bot's, an unknown one and no
+  watch-only or a control view, only for the chat's profile's own open space (another profile's, an unknown one and no
   token refused); the view's page, gRPC calls and media socket reach the space with the sandbox and CORS headers,
   without cookies, the token or forwarding headers, and the space's own cookies and CORS headers are dropped;
   process, file, screenshot, `/mcp`, `/files`, `/health`, `/tunnel`, unknown keys and expired views are 404s that
   never reach the space; a watched space is not deleted as idle and its idle clock restarts when the viewer leaves;
-  closing the space closes its views; the app on one gateway watches a member's bot's space through it (page,
+  closing the space closes its views; the app on one gateway watches a member's profile's space through it (page,
   calls and media socket over TLS-PSK), and a view the member made for another member is refused. `space_view`
   makes a `space` card holding only the space's id and the run carries on. The panel opens a view of a running
   space and reports whether it is watched. While a control view's socket is open the space counts as held by the
-  owner (a watch-only view does not), and closing it hands it back; while held, the bot's click, type and launch in
+  owner (a watch-only view does not), and closing it hands it back; while held, the profile's click, type and launch in
   that space are refused with a message saying the owner has control (nothing reaches the desktop), its screenshot,
   `space_shell` and `space_list` say so, and after release its click works again. `sessions.spaces` lists the
-  chat's bot's open spaces (id, opened, view counts; no sandbox name), and every followed chat with that bot, and
-  no other bot's, gets `spaces.changed` with the whole list when a space opens or closes and when a view opens or
-  closes; a member's bot's list and event reach the app on the other gateway. `sessions.closeSpace` closes one of the
-  chat's bot's spaces (another bot's chat, no token and an already closed space refused), the followed chat hears
-  it, the bot using it afterwards is told the owner closed it, and the app on one gateway closes a member's bot's
+  chat's profile's open spaces (id, opened, view counts; no sandbox name), and every followed chat with that profile, and
+  no other profile's, gets `spaces.changed` with the whole list when a space opens or closes and when a view opens or
+  closes; a member's profile's list and event reach the app on the other gateway. `sessions.closeSpace` closes one of the
+  chat's profile's spaces (another profile's chat, no token and an already closed space refused), the followed chat hears
+  it, the profile using it afterwards is told the owner closed it, and the app on one gateway closes a member's profile's
   space through it.
 - Live (2026-10-27), in the Mac app against the gateway VM: a space watched in the app's viewer. Through the
   gateway's plain-HTTP LAN address the viewer fell back to PNG frames (not a secure page); through HTTPS, as the owner reported, it did not.
@@ -364,7 +364,7 @@ Live viewer (`docs/SPACES.md` "Live viewer"):
   without its token; viewer tickets are scoped; the viewer works under a path prefix, sandboxed, in WebKit and
   Chromium; control clicks reach the desktop and watch-only clicks do not), then this gateway's code on a Mac with
   `cua` run on the VM over SSH: a real space watched and controlled through `/spaces/view/…` in WebKit and
-  Chromium, counted while watched, a 404 after it closed. Not verified: a bot using `space_view` with a real
+  Chromium, counted while watched, a 404 after it closed. Not verified: a profile using `space_view` with a real
   model, the member path against a real member, the nHermes app (not built yet).
 
 ## Questions
@@ -372,10 +372,10 @@ Live viewer (`docs/SPACES.md` "Live viewer"):
 Automated (`test/tools/ask.test.ts`, 2026-10-23), with the faux model through the client API: a question waiting
 on the approvals path (both sockets hear it, `GET /approvals` and the subscribe snapshot list it, no tool step is
 announced for the `ask` call); wrong `values` refused with the question still waiting; values answering it, the
-first answer winning, the bot's next call reading the answers and the turn ending complete with the `question`
+first answer winning, the profile's next call reading the answers and the turn ending complete with the `question`
 card item live and in history; dismissed, timed out (`questionTimeoutS`), withdrawn by a stop; a typed reply
 taken as the answer and not queued as a new turn; malformed questions refused as failed `ask` steps; a scheduled
-run's question ending at the task's next occurrence; a question asked again after a restart; a member's bot's
+run's question ending at the task's next occurrence; a question asked again after a restart; a member's profile's
 question asked on the gateway the app is connected to and answered back; the push notification (`question`,
 `NH_QUESTION`, time-sensitive) and its settled replacement; `questionTimeoutS` in the gateway settings.
 `scripts/api-fixtures.ts` writes a question asked and answered (`events-question.jsonl`, `turns-question.json`,
@@ -397,7 +397,7 @@ MCP servers as tool groups (`src/mcp/`, `docs/MCP.md`):
     interrupted calls sent exactly once).
   - Config and Settings edits (`test/mcp/config.test.ts`), outcome classification (`test/mcp/outcome.test.ts`).
   - Tools in chats with the faux model (`test/mcp/tools.test.ts`): the `mcp:<server>` group and the prompt
-    line, approvals for tools that are not read-only (and the policy by mode, trusted bots, glob rules), an
+    line, approvals for tools that are not read-only (and the policy by mode, trusted profiles, glob rules), an
     offline server's tools staying declared with a "not sent" answer while other tools run, a dropped write
     reported as "may have run" and never resent, a changed tool list reaching chats, include/exclude and a
     disabled server, deferred tools found with `tool_search`, a key echoed by the server redacted, a
@@ -411,16 +411,16 @@ MCP servers as tool groups (`src/mcp/`, `docs/MCP.md`):
     allowed 256 KB getting a 181 KB result whole (past Durable's own 50 KB bound), a cut result keeping its
     card data whole with the handle line after the cut, and a key redacted before the cut so no fragment
     remains. `maxResultKB` parsing, Settings edits, the panel route and the client API
-    (`test/mcp/config.test.ts`, `test/mcp/manage.test.ts`, `test/api/bots.test.ts`).
+    (`test/mcp/config.test.ts`, `test/mcp/manage.test.ts`, `test/api/profiles.test.ts`).
   - Management (`test/mcp/manage.test.ts`): the panel's and the admin API's add, view, edit, test and remove,
     404 for an unknown server, a credential header refused unless it references a key, a hand-written one
     hidden, key values never returned, and the doctor's lines.
   - Vory's MCP Servers routes (`test/mcp/vory.test.ts`): the list per profile in Vory's shape, the toggle as
-    that bot's access, Test while up and down, Remove, 404s, and MCP groups on the Tools page.
-  - Network (`test/federation/mcp.test.ts`): a member's MCP tools used by delegating to its bot (the call
+    that profile's access, Test while up and down, Remove, 404s, and MCP groups on the Tools page.
+  - Network (`test/federation/mcp.test.ts`): a member's MCP tools used by delegating to its profile (the call
     goes out from that machine with its key; a read-only call runs, a write's approval is answered in the
     caller's chat), and a member's servers managed from another panel and from Vory only once that machine
-    allows bot edits, with no key value sent.
+    allows profile edits, with no key value sent.
 - Panel (panel-dev, 2026-10-21): the MCP tab in dark and light and at phone width, with servers online,
   offline and missing a key; the tool list, an edit saved, a credential header refused; a member's servers
   under "Other machines", and a member that does not allow edits shown as such. `nhermes mcp` list,
@@ -464,9 +464,9 @@ Plan `docs/MCP-OAUTH.md` (O0 to O6 done; a renewal against a real server is stil
 
 ## Models
 
-All bots default to `neuralwatt/deepseek-v4.1-flash`. The VM and the Mac agent each have their own
+All profiles default to `neuralwatt/deepseek-v4.1-flash`. The VM and the Mac agent each have their own
 `models.json` listing Neuralwatt's full library (27 models), generated with `scripts/neuralwatt-models.ts`;
-the key is read from `NEURALWATT_API_KEY` in `secrets.env`. Sessions follow their bot's model unless a
+the key is read from `NEURALWATT_API_KEY` in `secrets.env`. Sessions follow their profile's model unless a
 chat picked its own in Vory. Neuralwatt is now a catalog provider (`src/models/neuralwatt.ts`): the key
 alone brings its live list. Those `models.json` files still win while they define `neuralwatt`; remove
 that entry (or the file, and `pi.modelsPath` with it) to switch a machine to the automatic list.
@@ -486,7 +486,7 @@ retried about 2 s later on Pi 1.10.0 and every call carries the timeout. Live: n
 
 - A tab that finishes loading after you moved to another one (a member slow to answer) no longer draws over
   it, and a polling tab left mid-refresh starts no timer. Verified 2026-10-26 in panel-dev with headless
-  Chrome (Playwright): `/remote` held back 1.5 s, Bots then Status clicked; before the fix Bots drew over
+  Chrome (Playwright): `/remote` held back 1.5 s, Profiles then Status clicked; before the fix Profiles drew over
   Status, after it Status stayed. Every tab still renders and the Status tab still refreshes while open.
   No automated test: the suite has no browser.
 
@@ -511,7 +511,7 @@ retried about 2 s later on Pi 1.10.0 and every call carries the timeout. Live: n
 
 Automated with temporary gateways and faux models. `test/api/projects.test.ts` covers catalogue
 changes, limits, item ownership, redaction and member access. `test/api/project-context.test.ts`
-checks actual model context and tool results across bots and member gateways, pages through older
+checks actual model context and tool results across profiles and member gateways, pages through older
 messages, and verifies private chats, project-only memory, reassignment and revocation. A search
 in flight drops a newly private chat and a document removed during the read. The migration tests
 cover upgrading existing sessions. No live model or deployed gateway was used for these checks.
@@ -520,27 +520,27 @@ cover upgrading existing sessions. No live model or deployed gateway was used fo
 
 Automated with temporary gateways and faux models (2026-12-18). `test/api/quick-chats.test.ts`: an ephemeral chat
 is reachable by id and missing from `sessions.list` (search, kinds, `source`), the panel's and usage's listing,
-other chats' recap, `chat_search` and `chat_read`; another owner socket never gets its `session.updated`; its bot
+other chats' recap, `chat_search` and `chat_read`; another owner socket never gets its `session.updated`; its profile
 is offered no memory-writing tools; projects and turning a kept chat ephemeral are refused and `context` cannot
 change; Keep lists it, names it from its first message, adds the memory tools and puts it in later recaps. The
-`source` filter spans bots. The idle sweep deletes an ephemeral chat idle for 24 hours and nothing else
-(`expireEphemeral` with a given time). A quick chat with a member's bot keeps both options on the member, which
-gives its bot no memory tools or pinned memory; Keep and the sweep's delete reach it. `test/core/quick-chats.test.ts`:
+`source` filter spans profiles. The idle sweep deletes an ephemeral chat idle for 24 hours and nothing else
+(`expireEphemeral` with a given time). A quick chat with a member's profile keeps both options on the member, which
+gives its profile no memory tools or pinned memory; Keep and the sweep's delete reach it. `test/core/quick-chats.test.ts`:
 memory off leaves out pinned memories, recap and all seven memory tools (Durable refuses one called anyway), and
 work a quick chat delegates is not kept, has memory off too, and is kept with it. The migration test covers
 existing chats. No live model or deployed gateway was used.
 
-## Keys for bots
+## Keys for profiles
 
-Automated with temporary gateways and faux models (2026-12-19). `test/api/bot-keys.test.ts`: a key is given to
-bots from Keys (`keys.setBots`) and from a bot's settings (`bots.update` `secrets`), listed on the key (`botIds`)
-and offered in the bot's editor (`choices.keys`), and written to `config.yaml`; the gateway token, a catalog
+Automated with temporary gateways and faux models (2026-12-19). `test/api/profile-keys.test.ts`: a key is given to
+profiles from Keys (`keys.setProfiles`) and from a profile's settings (`profiles.update` `secrets`), listed on the key (`profileIds`)
+and offered in the profile's editor (`choices.keys`), and written to `config.yaml`; the gateway token, a catalog
 provider's key and a `models.json` provider's key are refused everywhere, while a list that already names one keeps
-it. A bot naming a key from Keys it lacks gets the owner's card even in YOLO (`allowLabel`, `once` and `deny`):
-denied, nothing is sent; allowed, the key is in the bot's list and the next request asks nothing. nHermes's own keys
+it. A profile naming a key from Keys it lacks gets the owner's card even in YOLO (`allowLabel`, `once` and `deny`):
+denied, nothing is sent; allowed, the key is in the profile's list and the next request asks nothing. nHermes's own keys
 and names not in Keys get no card. Work another machine started gets no card, and no key, until this machine
 lets other machines manage it. `test/panel/panel.test.ts` covers the panel's route and refusal, and
-`test/api/bots.test.ts` that a member's bot settings carry no key names. No live model or deployed gateway was used.
+`test/api/profiles.test.ts` that a member's profile settings carry no key names. No live model or deployed gateway was used.
 
 ## Pi 1.10.0
 
@@ -571,6 +571,14 @@ Playwright browser on that VM) again on 1.9.1, where they failed too, then insta
 clean, and restarted. The next start copied the store aside, ran 1.10.0, and finished the action with "Pi 1.10.0 is
 running." After an `npm ci` put 1.9.1 back, the next start put 1.10.0 back before loading Pi. About four minutes in
 all. Not yet: an update on a deployed gateway, or the app's dot and banner.
+
+## Profiles (renamed from bots)
+
+Automated (2026-12-21, full suite): migration 25 keeps chats, members' profile lists and projects under the new
+column names (`test/store/migrations.test.ts`); a `config.yaml` with `bots:` and the audience `bots` loads and is
+rewritten once at start, keeping comments (`test/core/settings.test.ts`); a delegated result written before the
+rename is still not the owner's words to Jev (`test/core/review.test.ts`). Not yet on a deployed gateway; the
+app's side is step R2 of `docs/PERSISTENT-BOTS.md`.
 
 ## Open items
 

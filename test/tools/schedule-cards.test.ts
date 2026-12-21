@@ -1,5 +1,5 @@
 // The scheduler tools (src/tools/schedule.ts) return the client API's own Job and Run shapes beside their text,
-// so the bot can show them as cards, and `show` of one carries the same Job that `GET /jobs` lists.
+// so the profile can show them as cards, and `show` of one carries the same Job that `GET /jobs` lists.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
@@ -22,7 +22,7 @@ test("each scheduler tool returns its Job or Run beside its text with a named ha
 	const server = await startServer(core, { host: "127.0.0.1", port: 0, federationPort: null });
 	try {
 		const session = await core.sessions.create("main", { title: "Tasks" });
-		const existing = core.scheduler.create({ name: "Brief", prompt: "Summarize", schedule: "every 1h", bot: "main" });
+		const existing = core.scheduler.create({ name: "Brief", prompt: "Summarize", schedule: "every 1h", profile: "main" });
 		const c = collect(core.hub, session.id);
 		faux.setResponses([
 			step(call("schedule_create", { name: "Made", prompt: "Look", schedule: "every 6h" }, "k_create")),
@@ -50,7 +50,7 @@ test("each scheduler tool returns its Job or Run beside its text with a named ha
 
 		// Run it now, straight through the tool (a real run would use up the model's scripted answers), then read its history.
 		faux.setResponses([fauxAssistantMessage([fauxText("ok")])]);
-		const late = { sessions: () => ({ botOf: () => undefined }) } as unknown as LateServices;
+		const late = { sessions: () => ({ profileOf: () => undefined }) } as unknown as LateServices;
 		type Tool = { execute: (a: unknown, api: unknown) => Promise<{ output: { text: string }[]; details: { structured: Obj } }> };
 		const tools = scheduleFeature(late, () => core.scheduler, () => core.notifier).groups!.get("schedule") as unknown as (Tool & { name: string })[];
 		const tool = (name: string) => tools.find((t) => t.name === name)!;

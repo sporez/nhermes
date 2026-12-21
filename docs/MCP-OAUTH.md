@@ -15,7 +15,7 @@ Status: done (O0–O6); a renewal against a real server is still to be seen (`do
 ## Goal
 
 An MCP server that wants an OAuth sign-in works like any other: the owner adds its URL, presses **Sign In** in
-the panel or the app, approves in a browser on whatever device they are holding, and the bots that have the
+the panel or the app, approves in a browser on whatever device they are holding, and the profiles that have the
 server use it from then on. Tokens renew on their own. When a renewal fails for good, the owner is told once
 and signs in again from the same button. The sign-in is made on the gateway that uses it, and its tokens never
 leave that machine (the rule `docs/LOGINS.md` set for model providers).
@@ -105,7 +105,7 @@ leave that machine (the rule `docs/LOGINS.md` set for model providers).
    member's "Let my other machines manage this one" switch, through `/federation/manage/…` (TLS-PSK), like
    provider sign-ins (`src/federation/logins.ts`). Only the session crosses (link, prompt, progress, the pasted
    address, which carries a one-time code bound to that machine's PKCE verifier). Tokens never do.
-8. **The client API** (`docs/API.md`, with `botId?` for a member's server like the other `mcp.*` operations):
+8. **The client API** (`docs/API.md`, with `profileId?` for a member's server like the other `mcp.*` operations):
    - `mcp.signIn` `POST /mcp/servers/:name/sign-in` → `{login}` (`conflict` when one is open: the client joins it)
    - `mcp.signInGet` `GET /mcp/servers/:name/sign-in/:id` → `{login}`
    - `mcp.signInAnswer` `POST /mcp/servers/:name/sign-in/:id/answer` `value` → `{login}`
@@ -119,8 +119,8 @@ leave that machine (the rule `docs/LOGINS.md` set for model providers).
      attention", which is fine: apps and gateways update together.
 9. **CLI.** `nhermes mcp add|edit <name> --oauth [--client-id …] [--scope …]`, `nhermes mcp sign-in <name>`
    (prints the link, waits for the callback or a pasted address on stdin), `nhermes mcp sign-out <name>`.
-10. **Approvals and bots are unchanged.** Signing in is the owner's act in the panel, the app or the CLI. No tool
-    signs in, and a bot can't read or change `mcp-auth.json` (the gateway's data directory is refused in every
+10. **Approvals and profiles are unchanged.** Signing in is the owner's act in the panel, the app or the CLI. No tool
+    signs in, and a profile can't read or change `mcp-auth.json` (the gateway's data directory is refused in every
     mode, `docs/SECURITY.md`).
 
 ## Phases
@@ -206,14 +206,14 @@ tool, wait out an expiry to see a renewal, sign out. Record what was verified in
 ## Later: one server, shared by several machines (proposal; now planned in `docs/MCP-SHARED.md`)
 
 Today a server belongs to the gateway that configures it, and other machines reach it only by delegating to a
-bot there (`docs/MCP.md`, decision 8). A simpler model for the owner: **a server lives on one machine (its
-home), and the owner ticks which other machines may use it.** Those machines' bots get `mcp:<name>` like a local
+profile there (`docs/MCP.md`, decision 8). A simpler model for the owner: **a server lives on one machine (its
+home), and the owner ticks which other machines may use it.** Those machines' profiles get `mcp:<name>` like a local
 server, and their calls go over the member link to the home machine, which makes them.
 
 - One sign-in and one token for the whole network: no machines refreshing the same rotating refresh token,
   and one account for a pay-per-call server.
 - It also covers servers only the home machine can reach (a service on a laptop's `127.0.0.1`).
-- Approvals stay where the call starts (that machine's bot and chat); the home machine checks that the calling
+- Approvals stay where the call starts (that machine's profile and chat); the home machine checks that the calling
   machine was given the server, and logs the call under its name.
 - The cost: the server is offline to everyone while its home machine is. A server every machine can reach could
   later get "connect from each machine" instead, with a sign-in on each.

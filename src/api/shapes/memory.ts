@@ -1,5 +1,5 @@
-// Wire shape of one thing a bot remembers (docs/API.md "Memory"). Times leave as Unix milliseconds, and a
-// known key a bot wrote down is redacted like it is in a transcript.
+// Wire shape of one thing a profile remembers (docs/API.md "Memory"). Times leave as Unix milliseconds, and a
+// known key a profile wrote down is redacted like it is in a transcript.
 import { ms } from "../../core/job-shapes.ts";
 import { redact } from "../../log.ts";
 import type { MemoryItem } from "../../memory/memory.ts";

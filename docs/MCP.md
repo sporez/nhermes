@@ -10,29 +10,29 @@ Vory screen) were replaced by the client API (`docs/CLIENT-API.md`): the nHermes
 
 - [x] M0. Upstream checks: `pi-mcp` as a direct dependency, contract tests for what we rely on (2216433)
 - [x] M1. Connections: config, per-server lifecycle, health checks, backoff, tool snapshots (18b0ec6)
-- [x] M2. Tools: MCP tools in bots' tool groups, calls, outcomes, approvals, deferred exposure (ca9fda1)
+- [x] M2. Tools: MCP tools in profiles' tool groups, calls, outcomes, approvals, deferred exposure (ca9fda1)
 - [x] M3. Management: MCP tab in the panel, `nhermes mcp`, admin API, keys, doctor (56525ee)
-- [x] M4. Vory: `/api/mcp/servers` (list, per-bot toggle, test, remove) (f8f4633); replaced by the client API's `mcp.*` operations (2026-10-23)
+- [x] M4. Vory: `/api/mcp/servers` (list, per-profile toggle, test, remove) (f8f4633); replaced by the client API's `mcp.*` operations (2026-10-23)
 - [x] M5. Network: manage a member's MCP servers from any panel and from the app
 - [ ] Later: OAuth sign-in (done: `docs/MCP-OAUTH.md`), one server shared by several machines (planned: `docs/MCP-SHARED.md`), stdio servers, resources. (The stateless 2026-07-28 protocol came with pi-mcp 1.10.0.)
 
 ## Goal
 
-Any Model Context Protocol server that speaks Streamable HTTP can give tools to the bots the owner
+Any Model Context Protocol server that speaks Streamable HTTP can give tools to the profiles the owner
 picks. A typical case is a macOS service that exposes Calendar, Reminders and Contacts and runs on a
 laptop that is sometimes asleep or away. nHermes contains no code for any particular server. The
 same design must hold for every compliant server.
 
 Central rule: **an MCP server is an optional capability whose availability can change at any
 moment.** A server that is down, slow or misbehaving never stops the gateway from starting, never
-blocks another server, never stalls a bot that is not using it, and never makes a tool call look
+blocks another server, never stalls a profile that is not using it, and never makes a tool call look
 successful when it was not.
 
 ## Where we start
 
-- **Tools.** A bot's tools are the union of its tool groups (`tools:` in config.yaml,
+- **Tools.** A profile's tools are the union of its tool groups (`tools:` in config.yaml,
   `src/tools/index.ts`). `agentFor` (`src/app.ts`) turns them into Durable tool registrations, and
-  `Sessions.followBot` (`src/core/sessions.ts`) applies a bot's current tool list to each session
+  `Sessions.followProfile` (`src/core/sessions.ts`) applies a profile's current tool list to each session
   before each prompt, matched by name. Built-in tools are installed once as the `tools` extension.
 - **Pi Durable is ready for tools that come and go** (`reference/pi/packages/durable`):
   - `registry.install(extension)` replaces an installed extension in place at runtime. The tool-search
@@ -67,10 +67,10 @@ successful when it was not.
 - **Vory** had an MCP Servers screen (`HermesSettingsViews.swift`): `GET /api/mcp/servers?profile=`,
   `PUT …/{name}/enabled`, `POST …/{name}/test`, `DELETE …/{name}`, with no way to add a server. That was
   what M4 answered. The nHermes app uses `mcp.list`, `mcp.get`, `mcp.create`, `mcp.update`, `mcp.delete`,
-  `mcp.action` and `mcp.setForBot` (`docs/API.md`), which also add and edit servers.
+  `mcp.action` and `mcp.setForProfile` (`docs/API.md`), which also add and edit servers.
 - **Approvals.** `decide()` (`src/core/policy.ts`) classifies calls, and the `guard` hook
   (`src/agent/extensions.ts`) enforces them. Work a network member started (session source
-  `member:<node>`) runs in the stricter of the mode it was sent with and this machine's bot's, and is not
+  `member:<node>`) runs in the stricter of the mode it was sent with and this machine's profile's, and is not
   reviewed by Jev. Its asks are relayed to the owner through the member (`fromMachine` in
   `src/core/approvals.ts`, used by `src/tools/delegate.ts` and the member chat link, `src/federation/chats.ts`),
   and configuration changes are refused unless this machine lets the others manage it (then each asks the
@@ -121,9 +121,9 @@ Everything else below is an nHermes design choice.
    like the other tool modules. No server-specific code anywhere.
 2. **Streamable HTTP first. stdio later.** The connection layer takes a pi-mcp `McpTransport`, so
    stdio is a later phase with its own process and environment rules, not a redesign.
-3. **A server is a tool group.** Server `calendar` is group `mcp:calendar`. A bot gets it by listing
-   it under `tools:`, exactly like `web` or `browser`, so the panel's bot editor, the app's tool groups (`toolGroups.list`, `bots.update`) and
-   members' bot edits work unchanged. No bot gets a server by default.
+3. **A server is a tool group.** Server `calendar` is group `mcp:calendar`. A profile gets it by listing
+   it under `tools:`, exactly like `web` or `browser`, so the panel's profile editor, the app's tool groups (`toolGroups.list`, `profiles.update`) and
+   members' profile edits work unchanged. No profile gets a server by default.
 4. **Approvals.** An MCP call asks (Jev may answer in smart mode) unless the tool is read-only.
    - **Read-only comes from the owner:** a per-server `tools.readOnly` pattern list. Setting
      `trustReadOnlyHint: true` on a server also counts its tools' own `readOnlyHint`.
@@ -140,17 +140,17 @@ Everything else below is an nHermes design choice.
    starting point.
 8. **Network: per machine, plus remote management.**
    - A server belongs to the gateway that configures it. Only that gateway connects to it, and only
-     its bots call it.
-   - Other machines reach it by delegating to such a bot, the path that exists today, or, when the owner shares the
+     its profiles call it.
+   - Other machines reach it by delegating to such a profile, the path that exists today, or, when the owner shares the
      server (`share` on it), by calling it through the home machine (`docs/MCP-SHARED.md`).
-   - Any panel (and the app, with `botId` set to a member's bot) can manage a member's servers under that member's
+   - Any panel (and the app, with `profileId` set to a member's profile) can manage a member's servers under that member's
      "Let other machines manage this machine" switch. Listing, reading and testing a member's servers
      needs no switch (`/federation/read/mcp`). Key values never travel that way.
 9. **Work another machine started** uses MCP tools exactly like other tools on that path, as
    described in "Where we start": never trusted, no Jev, asks relayed to the owner through the
    member. Nothing MCP-specific is added.
-10. **The app's screen:** `mcp.setForBot` grants or removes the bot's `mcp:<server>` group. `mcp.action` with
-    `test` runs a live check. `mcp.delete` removes the server from the gateway and its group from every bot
+10. **The app's screen:** `mcp.setForProfile` grants or removes the profile's `mcp:<server>` group. `mcp.action` with
+    `test` runs a live check. `mcp.delete` removes the server from the gateway and its group from every profile
     (the app should ask first). (Vory's screen did the same through `/api/mcp/servers`.)
 11. **Exposure per server:**
     - `exposure: direct` (default): the tools are declared to the model.
@@ -164,7 +164,7 @@ offline. A call fails within a few seconds with an outcome that says "offline, n
 changed".** Tools leave the declaration only on events that really change them:
 
 - the server is disabled or removed;
-- the bot no longer has the group;
+- the profile no longer has the group;
 - an include/exclude change;
 - a fresh `tools/list` that no longer has the tool.
 
@@ -175,7 +175,7 @@ Why, in this runtime:
   try again when the laptop is awake". The structured failure gives that, and the requirement asks
   for it ("the agent should understand that a tool is temporarily unavailable").
 - **No churn in every chat.** Each change to a conversation's tool set appends a system delta at its
-  next request, in every session of every bot with the group. A laptop that sleeps nightly and drops
+  next request, in every session of every profile with the group. A laptop that sleeps nightly and drops
   Wi-Fi now and then would add deltas all day. Whether a removal also costs a provider cache miss
   depends on the provider's adapter (not verified). Stable tool sets avoid the question.
 - **Calls are what bring the server back.** A call to an offline server first makes one short
@@ -194,7 +194,7 @@ Rejected:
 - **Hide after N days offline.** It adds a timer and a surprising disappearance. The panel shows
   "offline since …", and disabling the server is one click.
 
-Never-connected servers have no definitions to declare. The bot's prompt names the server with
+Never-connected servers have no definitions to declare. The profile's prompt names the server with
 "no tools known yet", so the model can explain why it cannot help.
 
 ## Component architecture
@@ -218,11 +218,11 @@ src/mcp/outcome.ts: classifies every failure into an outcome (pure, unit-tested)
   Nothing awaits a server, so the gateway is up whatever the servers do.
 - **Groups.** `toolGroups` gets `mcp:<name>` for every configured server, empty until a snapshot
   exists, so `Settings.check` accepts it. `agentFor` reads the groups at each prompt, so changes reach
-  sessions through `followBot`.
+  sessions through `followProfile`.
 - **Republishing.** When a snapshot or server config changes, `src/tools/mcp.ts` rebuilds that
   server's registrations and calls `engine.registry.install()` with the new `mcp` extension.
   Durable publishes synchronously, and the next request in each chat gets the delta.
-- **Execution location.** MCP calls always go out from the gateway process, also for bots whose
+- **Execution location.** MCP calls always go out from the gateway process, also for profiles whose
   shell runs on an SSH host. The server has to be reachable from the gateway.
 - **Shutdown.** `close()` stops all connections in parallel, bounded at 2 s. pi-mcp's session
   DELETE is best effort, 1 s.
@@ -294,7 +294,7 @@ another, and a call waits only on its own server.
 - **Invalidation.** A changed URL means a different server, so the snapshot is dropped. Removing a
   server deletes its rows. A failed list keeps the previous snapshot and reports the error.
 - **Never connected:** no snapshot, no tools, prompt line "no tools known yet".
-- **Agent context.** One prompt part per bot lists its granted servers. It says each server's
+- **Agent context.** One prompt part per profile lists its granted servers. It says each server's
   owner-written `description` and, for deferred servers, "find its tools with tool_search". It
   carries no live status, so it changes only when the owner changes config. The server's own
   `instructions` from `initialize` are not put in the prompt (untrusted text). The panel shows them.
@@ -395,14 +395,14 @@ the server gives an idempotency key.
   - Secrets (`src/core/secrets.ts`) lists the name as "used by mcp:calendar".
   - Values are registered for log redaction at load and on change. A change reconnects the server.
   - Values are never returned by the panel, admin API, client API or `/federation/*`. Only names are.
-  - Bot shells never inherit them (`secretEnvNames`).
+  - Profile shells never inherit them (`secretEnvNames`).
 - **Transport.** `https`, or `http` with a warning when it goes to another machine (decision 6).
   - The server URL comes only from the owner (config, panel, CLI, or a member under the edit
     switch), never from a model.
   - URLs on this gateway's own ports on this machine are refused, extending `isOwnPanel` in
     `src/tools/own-gateway.ts` to any path.
-- **Which bots.** The `mcp:<server>` group (decision 3). The server's `tools.include`/`exclude`
-  narrows what any bot sees.
+- **Which profiles.** The `mcp:<server>` group (decision 3). The server's `tools.include`/`exclude`
+  narrows what any profile sees.
 - **Which calls ask.** `decide()` gets a read-only lookup for MCP tools:
   - read-only: allowed in smart mode;
   - not read-only: a `tool:mcp__…` reason, reviewable by Jev in smart mode, always asked in manual
@@ -425,22 +425,22 @@ the server gives an idempotency key.
 
 - **Ownership.** A gateway owns its servers: config, keys, connections, snapshots, status. MCP
   traffic leaves only that gateway.
-- **Members' bots.** The roster does not change. A `<bot>-<node>` reached by delegation runs on its
-  own machine with that machine's MCP tools. A remote bot has no tools on the calling gateway
-  (`src/core/bots.ts`).
+- **Members' profiles.** The roster does not change. A `<profile>-<node>` reached by delegation runs on its
+  own machine with that machine's MCP tools. A remote profile has no tools on the calling gateway
+  (`src/core/profiles.ts`).
 - **Remote management** (M5) is under the existing switch "Let other machines edit this machine's
-  bots":
+  profiles":
   - The owning gateway serves `/federation/manage/mcp/*` (list with status, add, edit, enable,
     disable, remove, test, refresh, tools), with the same calls its own panel uses.
   - A panel reaches it through `/panel/api/remote/<node>/mcp/*`.
-  - Granting a bot a server already works remotely, since `tools` is in `MEMBER_BOT_KEYS`.
+  - Granting a profile a server already works remotely, since `tools` is in `MEMBER_PROFILE_KEYS`.
   - Header values never travel. A member sets the secret name. The value is set on the owning
     machine, or copied with the existing key copy, under its own "accept keys" switch.
-- **The app with a member's bot** (`mcp.*` with `botId`, `src/api/ops/bots.ts`): reads and tests always
+- **The app with a member's profile** (`mcp.*` with `profileId`, `src/api/ops/profiles.ts`): reads and tests always
   (`/federation/read/mcp`), changes under the same switch (`/federation/manage/mcp`), as for its other
   settings screens.
 - **Shared servers** (`docs/MCP-SHARED.md`) are the exception to the last point, and only for servers the home owner
-  shared: a member's bot gets them as tool group `mcp:<server>-<home>`, approvals are decided on the calling machine
+  shared: a member's profile gets them as tool group `mcp:<server>-<home>`, approvals are decided on the calling machine
   with the read-only marks the home published, and the call is made by the home.
 - **Not in scope:** calling a member's MCP tools that it has not shared, without delegation. It would be a second
   execution path past the owner's approvals on that machine.
@@ -469,7 +469,7 @@ mcp:
       # auth: {type: oauth}         # sign in with OAuth instead of a header key (docs/MCP-OAUTH.md): optional clientId,
       #                             # clientSecret ({{secret:NAME}} only), scope, callbackPort, callbackUrl,
       #                             # authServerMetadataUrl. An Authorization header is refused with it.
-bots:
+profiles:
   - name: helper
     tools: [memory, web, mcp:calendar]
 ```
@@ -478,16 +478,16 @@ bots:
 - **Writes:** `Settings` (`addMcpServer`, `editMcpServer`, `removeMcpServer`), through the YAML
   document so comments survive, checked by loading before replacing.
 - **Applies live:** changed servers reconnect, removed ones close. No restart.
-- **Removing a server** also removes `mcp:<name>` from every bot in the same write, so config.yaml
+- **Removing a server** also removes `mcp:<name>` from every profile in the same write, so config.yaml
   stays loadable.
-- **Unknown groups.** A bot that lists `mcp:<name>` for a server that does not exist is a config
+- **Unknown groups.** A profile that lists `mcp:<name>` for a server that does not exist is a config
   error at edit time. At startup it is a warning and is ignored, so MCP can never stop the gateway
   from starting.
 
 ## Panel, CLI, admin API, client API
 
 - **Panel: a new MCP tab** (`src/panel/static/mcp.js`, routes in `src/panel/panel.ts`).
-  - The server list shows state badge, since when, URL, which bots have it, and tool count
+  - The server list shows state badge, since when, URL, which profiles have it, and tool count
     (fresh/cached).
   - Add/edit form. Header values are picked from Keys or set write-only there.
   - Actions: Test, Reconnect, Refresh tools, Enable/Disable, Remove (asked in the page).
@@ -498,11 +498,11 @@ bots:
 - **CLI:** `nhermes mcp list | show <name> | add <name> --url … [--header K=V] [--description …] |
   edit <name> … | remove <name> | enable <name> | disable <name> | test <name> | refresh <name> |
   tools <name>`, over `/admin/mcp/*`. Secret values use the existing `nhermes secret set`.
-- **Client API:** the `mcp.*` operations (`docs/API.md`), for the gateway's servers or, with `botId`, for that
-  bot's machine.
-  - `mcp.list` / `mcp.get`: the servers, each with `enabledForBot` when a `botId` is given; `mcp.get` adds the
+- **Client API:** the `mcp.*` operations (`docs/API.md`), for the gateway's servers or, with `profileId`, for that
+  profile's machine.
+  - `mcp.list` / `mcp.get`: the servers, each with `enabledForProfile` when a `profileId` is given; `mcp.get` adds the
     tools, the server's instructions and recent changes.
-  - `mcp.setForBot` adds or removes the group (`Settings.editBot`).
+  - `mcp.setForProfile` adds or removes the group (`Settings.editProfile`).
   - `mcp.action` `test` → a live check `{ok, error?, state, toolCount, tools}`.
   - `mcp.delete` → deletes the server.
   - M4 first built this as Vory's `/api/mcp/servers` (`{ ok, status, tool_count, tools, error }`), since removed.
@@ -524,13 +524,13 @@ bots:
 
 | # | Scenario | Test |
 |---|---|---|
-| 1 | Connect, discover, call | Bot with `mcp:x` calls a tool; result reaches the transcript; server saw one call |
-| 2 | Down at startup | `createCore` resolves with the server down; other bots answer; state `offline`; cached tools declared from `app.sqlite` |
+| 1 | Connect, discover, call | Profile with `mcp:x` calls a tool; result reaches the transcript; server saw one call |
+| 2 | Down at startup | `createCore` resolves with the server down; other profiles answer; state `offline`; cached tools declared from `app.sqlite` |
 | 3 | Goes down while running | Health check misses → `offline` once (one log line); calls answer `offline` without a request |
 | 4 | Drops during a call | `lost` (unknown), not success; server counted one call; no retry |
 | 5 | Comes back | Backoff (injected clock) → `online`; also the on-demand probe after "wake" |
 | 6 | Tools change on reconnect | Added, removed and changed tools reach the next request; stale call gets `tool_unavailable`; change log row |
-| 7 | Two servers, one offline | The other server's calls and other bots are unaffected, while one server hangs |
+| 7 | Two servers, one offline | The other server's calls and other profiles are unaffected, while one server hangs |
 | 8 | Wrong key | 401 → `needs_key`, `auth` outcome, no retry storm; fixing the secret reconnects |
 | 9 | Timeout on a write | `timeout`, "may have run", cancel received by the server, call count 1, nothing replayed on reconnect; read-only tool gets the "try again" text |
 | 10 | Network | Delegation from a member runs the tool on the owning gateway; a write's ask reaches the owner through the member; `/federation/manage/mcp` refused with the switch off; no header value in any response |
@@ -544,7 +544,7 @@ bots:
   - Settings writes (remove strips groups);
   - restart mid-call (unsafe → `interrupted`, safe → rerun);
   - deferred exposure with `tool_search`;
-  - the client API's `mcp.*` operations in `test/api/bots.test.ts` (M4's Vory routes were in `test/hermes/`, since removed).
+  - the client API's `mcp.*` operations in `test/api/profiles.test.ts` (M4's Vory routes were in `test/hermes/`, since removed).
 - **Upstream contract tests** in `test/upstream/mcp-contract.test.ts`:
   - pi-mcp error types for refused, reset and timed-out requests;
   - no retry on POST;
@@ -582,9 +582,9 @@ Each item is one or more tested commits with their docs.
   - Docs: `docs/OPERATIONS.md`.
 - **M4. Vory.** `/api/mcp/servers`, tests, `docs/COMPATIBILITY.md` (all since replaced by `mcp.*` in `docs/API.md`).
 - **M5. Network.**
-  - `/federation/manage/mcp/*`, the panel's members' section, Vory for members' profiles (now the app, through `mcp.*` with a member's `botId`).
+  - `/federation/manage/mcp/*`, the panel's members' section, Vory for members' profiles (now the app, through `mcp.*` with a member's `profileId`).
   - Test 10.
-  - Docs: `docs/FEDERATION.md` or `docs/REMOTE-BOT-EDITS.md`.
+  - Docs: `docs/FEDERATION.md` or `docs/REMOTE-PROFILE-EDITS.md`.
 - **Later.** Deferred until asked:
   - OAuth: planned in `docs/MCP-OAUTH.md`;
   - stdio servers (a child process with a scrubbed environment);
@@ -617,13 +617,13 @@ touched; that layer is since removed). New code goes in new files at its own sea
   looser than the server expects. M0 tests the common shapes, and a server's schema error shows in
   the panel.
 - **Removing a server (`mcp.delete`) removes it for the whole gateway, though a client may show it on a
-  per-bot screen.** The client should ask first, and the panel and the docs say so.
-- **The gateway's own network position decides reachability.** A bot on an SSH host still calls MCP
+  per-profile screen.** The client should ask first, and the panel and the docs say so.
+- **The gateway's own network position decides reachability.** A profile on an SSH host still calls MCP
   from the gateway.
 
 ## Settled in review
 
-1. **Trusted bots** do not skip the ask for MCP tools that are not read-only; an allow rule does that.
+1. **Trusted profiles** do not skip the ask for MCP tools that are not read-only; an allow rule does that.
 2. **Remote URLs:** a member may set or change a server's URL, under the edit switch.
 3. **Defaults:** call timeout 60 s, hard maximum 300 s, health check every 60 s, backoff cap 5 min,
    probe budget 3 s.

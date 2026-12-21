@@ -74,7 +74,7 @@ export const attachmentOps: Op[] = [
 			try {
 				data = readFileSync(a.path);
 			} catch {
-				throw new ApiError("not_found", `${a.name} is no longer in the bot's uploads folder.`);
+				throw new ApiError("not_found", `${a.name} is no longer in the profile's uploads folder.`);
 			}
 			// Over the socket the bytes travel as base64; over HTTP as themselves.
 			return cx.request ? new RawBody(data, a.mime, a.name) : { name: a.name, mime: a.mime, data: data.toString("base64") };

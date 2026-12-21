@@ -1,8 +1,8 @@
-// A bot's open spaces and live views of them (docs/API.md "Watching a space"): the list a client pins in every chat
-// with the bot (`spaces.changed` keeps it current), and the link behind a `space` card, made when the owner opens
-// it; the owner can also close one. A member's bot's space is viewed through this gateway too: the member makes the
+// A profile's open spaces and live views of them (docs/API.md "Watching a space"): the list a client pins in every chat
+// with the profile (`spaces.changed` keeps it current), and the link behind a `space` card, made when the owner opens
+// it; the owner can also close one. A member's profile's space is viewed through this gateway too: the member makes the
 // view for this gateway and it is served here (src/spaces/viewer.ts), so the app only ever talks to the gateway it
-// is connected to. The owner also has every bot's open spaces on this gateway in one list (`spaces.*`).
+// is connected to. The owner also has every profile's open spaces on this gateway in one list (`spaces.*`).
 import { SpaceGone, type SpaceInfo } from "../../spaces/spaces.ts";
 import { ApiError } from "../errors.ts";
 import { localSession } from "../lookup.ts";
@@ -10,7 +10,7 @@ import type { Op, OpContext } from "../ops.ts";
 import type { Params } from "../params.ts";
 import { ownerSpaceJson, spaceJson } from "../shapes/spaces.ts";
 
-/** The open space on this gateway a call names, whichever bot's it is. */
+/** The open space on this gateway a call names, whichever profile's it is. */
 function openSpace(p: Params, cx: OpContext): SpaceInfo {
 	const id = p.str("id");
 	const space = cx.core.spaces.list().find((s) => s.id === id);
@@ -29,7 +29,7 @@ export const spaceOps: Op[] = [
 		http: "DELETE /spaces/:id",
 		handle: async (p, cx) => {
 			const space = openSpace(p, cx);
-			await cx.core.spaces.close(space.bot, space.id, { byOwner: true });
+			await cx.core.spaces.close(space.profile, space.id, { byOwner: true });
 			return {};
 		},
 	},
@@ -38,7 +38,7 @@ export const spaceOps: Op[] = [
 		http: "POST /spaces/:id/view",
 		handle: async (p, cx) => {
 			const space = openSpace(p, cx);
-			return { view: await cx.core.viewer.open(space.bot, space.id, { control: p.optBool("control") ?? false }) };
+			return { view: await cx.core.viewer.open(space.profile, space.id, { control: p.optBool("control") ?? false }) };
 		},
 	},
 	{
@@ -46,7 +46,7 @@ export const spaceOps: Op[] = [
 		http: "GET /sessions/:id/spaces",
 		members: true,
 		forward: true,
-		handle: (p, cx) => ({ spaces: cx.core.spaces.list(localSession(cx, p.str("id")).bot).map(spaceJson) }),
+		handle: (p, cx) => ({ spaces: cx.core.spaces.list(localSession(cx, p.str("id")).profile).map(spaceJson) }),
 	},
 	{
 		name: "sessions.closeSpace",
@@ -56,8 +56,8 @@ export const spaceOps: Op[] = [
 		handle: async (p, cx) => {
 			const row = localSession(cx, p.str("id"));
 			const space = p.str("space");
-			if (!cx.core.spaces.list(row.bot).some((s) => s.id === space)) throw new SpaceGone(`Space ${space} is closed.`);
-			await cx.core.spaces.close(row.bot, space, { byOwner: true });
+			if (!cx.core.spaces.list(row.profile).some((s) => s.id === space)) throw new SpaceGone(`Space ${space} is closed.`);
+			await cx.core.spaces.close(row.profile, space, { byOwner: true });
 			return {};
 		},
 	},
@@ -74,7 +74,7 @@ export const spaceOps: Op[] = [
 		handle: async (p, cx) => {
 			const row = localSession(cx, p.str("id"));
 			const member = cx.caller.kind === "member" ? cx.caller.member.node_id : undefined;
-			return { view: await cx.core.viewer.open(row.bot, p.str("space"), { control: p.optBool("control") ?? false, ...(member ? { member } : {}) }) };
+			return { view: await cx.core.viewer.open(row.profile, p.str("space"), { control: p.optBool("control") ?? false, ...(member ? { member } : {}) }) };
 		},
 	},
 ];

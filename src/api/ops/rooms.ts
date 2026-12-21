@@ -1,4 +1,4 @@
-// Group chats (docs/API.md "Group chats"): rooms of 2-6 bots, this gateway's or members', and their typed log
+// Group chats (docs/API.md "Group chats"): rooms of 2-6 profiles, this gateway's or members', and their typed log
 // (core/rooms.ts drives the turns). New log events are pushed to owner sockets as `room.event`; the log can
 // also be read from any point, so a client that was away catches up.
 import { randomBytes } from "node:crypto";
@@ -35,12 +35,12 @@ export const roomOps: Op[] = [
 		http: "POST /rooms",
 		handle: (p, cx) => {
 			const members = p.raw.members;
-			if (!Array.isArray(members)) throw new ApiError("invalid_params", "members must be a list of bots.");
+			if (!Array.isArray(members)) throw new ApiError("invalid_params", "members must be a list of profiles.");
 			const room = cx.core.rooms.create({
 				room_id: p.optStr("id"),
 				name: p.optStr("name"),
 				members: members.map((m: Record<string, unknown> | null) => ({
-					profile: m?.botId,
+					profile: m?.profileId,
 					...(m?.id !== undefined ? { member_id: m.id } : {}),
 					...(m?.handle !== undefined ? { handle: m.handle } : {}),
 					...(m?.displayName !== undefined ? { display_name: m.displayName } : {}),

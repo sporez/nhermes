@@ -43,7 +43,7 @@ export function mcpServerView(core: Core, c: McpServerConfig) {
 	const secrets = serverSecretNames(c).map((n) => ({ name: n, set: Boolean(process.env[n]) }));
 	const warnings: string[] = [];
 	if (cleartextRemote(c.url)) warnings.push("Plain http:// to another machine: the headers travel unencrypted unless the network encrypts them.");
-	if (c.exposure === "direct" && exposedTools.length > MANY_TOOLS) warnings.push(`${exposedTools.length} tools are declared to every request of the bots that have it; consider exposure: deferred or tools.include.`);
+	if (c.exposure === "direct" && exposedTools.length > MANY_TOOLS) warnings.push(`${exposedTools.length} tools are declared to every request of the profiles that have it; consider exposure: deferred or tools.include.`);
 	// While the server waits for a key, its status already says which one.
 	if (st.state !== "needs_key") for (const s of secrets) if (!s.set) warnings.push(`The key ${s.name} is not set (Keys).`);
 	// Names in `share` that are not members of this network (yet): the owner is told, nothing is refused.
@@ -66,7 +66,7 @@ export function mcpServerView(core: Core, c: McpServerConfig) {
 		headers: Object.entries(c.headers).map(([n, v]) => headerView(n, v)),
 		...(c.auth ? { auth: authView(core, c, c.auth, st.lastError) } : {}),
 		secrets,
-		bots: core.bots.list().filter((b) => !b.remote && b.toolGroups.includes(`mcp:${c.name}`)).map((b) => b.name),
+		profiles: core.profiles.list().filter((b) => !b.remote && b.toolGroups.includes(`mcp:${c.name}`)).map((b) => b.name),
 		warnings,
 		status: {
 			state: st.state,
@@ -87,9 +87,9 @@ export function mcpServerView(core: Core, c: McpServerConfig) {
 }
 
 /**
- * A server another machine shares with this one, as a list entry (docs/MCP-SHARED.md, decision 7). It is named as bots
+ * A server another machine shares with this one, as a list entry (docs/MCP-SHARED.md, decision 7). It is named as profiles
  * here know it (`<server>-<home>`), says where it runs (`home`) and is never given a URL, header, key or sign-in
- * setting. `bots` are this machine's bots that have it: that is this machine's setting, toggled here. A home that
+ * setting. `profiles` are this machine's profiles that have it: that is this machine's setting, toggled here. A home that
  * does not answer reads as `offline`: its calls fail with nothing sent, as for a local server that went offline.
  */
 export function sharedServerView(core: Core, e: RemoteMcp) {
@@ -107,7 +107,7 @@ export function sharedServerView(core: Core, e: RemoteMcp) {
 		timeoutS: v.timeoutS,
 		maxTimeoutS: v.maxTimeoutS,
 		maxResultKB: v.maxResultKB,
-		bots: core.bots.list().filter((b) => !b.remote && b.toolGroups.includes(`mcp:${e.localName}`)).map((b) => b.name),
+		profiles: core.profiles.list().filter((b) => !b.remote && b.toolGroups.includes(`mcp:${e.localName}`)).map((b) => b.name),
 		warnings: [] as string[],
 		status: {
 			state,
@@ -128,7 +128,7 @@ export function sharedServerView(core: Core, e: RemoteMcp) {
 	};
 }
 
-/** A shared server by the name bots here know it by. */
+/** A shared server by the name profiles here know it by. */
 function sharedEntry(core: Core, name: string): RemoteMcp | undefined {
 	return core.mcpRoster.list().find((e) => e.localName === name);
 }
@@ -304,10 +304,10 @@ export async function mcpAction(core: Core, name: string, action: string) {
 	return mcpServerView(core, server(core, name));
 }
 
-/** Gives a bot an MCP server's tool group, or takes it away (the client API's per-bot switch). */
-export function setBotMcp(core: Core, botName: string, toolGroups: string[], server: string, enabled: boolean): void {
+/** Gives a profile an MCP server's tool group, or takes it away (the client API's per-profile switch). */
+export function setProfileMcp(core: Core, profileName: string, toolGroups: string[], server: string, enabled: boolean): void {
 	const group = `mcp:${server}`;
 	const tools = toolGroups.filter((g) => g !== group);
 	if (enabled) tools.push(group);
-	if (tools.length !== toolGroups.length || enabled !== toolGroups.includes(group)) core.settings.editBot(botName, { tools });
+	if (tools.length !== toolGroups.length || enabled !== toolGroups.includes(group)) core.settings.editProfile(profileName, { tools });
 }

@@ -8,12 +8,12 @@ import { collect } from "../helpers.ts";
 import { ApiSocketClient } from "./client.ts";
 import { type Gateway, code, gateways } from "./network.ts";
 
-type Chat = { id: string; botId: string; projectId: string | null; projectPrivate: boolean };
+type Chat = { id: string; profileId: string; projectId: string | null; projectPrivate: boolean };
 type Response = { session: Chat };
 type Chats = { items: Chat[]; total: number };
 
-async function start(g: Gateway, botId: string, projectId?: string, title?: string, projectPrivate?: boolean) {
-	return (await g.api<Response>("POST /sessions", { botId, projectId, title, projectPrivate })).session;
+async function start(g: Gateway, profileId: string, projectId?: string, title?: string, projectPrivate?: boolean) {
+	return (await g.api<Response>("POST /sessions", { profileId, projectId, title, projectPrivate })).session;
 }
 
 async function run(g: Gateway, id: string, input: string, answer: string, tools: [string, Record<string, string | number | boolean>][] = []) {
@@ -31,8 +31,8 @@ async function run(g: Gateway, id: string, input: string, answer: string, tools:
 	return { results, prompt };
 }
 
-test("one chat under its bot and project, live cross-bot recall, private and general history boundaries", async () => {
-	const network = await gateways(["alpha"], { bots: [{ name: "home", default: true }, { name: "media", tools: [] }] });
+test("one chat under its profile and project, live cross-profile recall, private and general history boundaries", async () => {
+	const network = await gateways(["alpha"], { profiles: [{ name: "home", default: true }, { name: "media", tools: [] }] });
 	const g = network.list[0]!;
 	try {
 		const project = g.core.projects.create({ name: "Theater", mode: "project", instructions: "Use only existing equipment." });
@@ -50,7 +50,7 @@ test("one chat under its bot and project, live cross-bot recall, private and gen
 		assert.equal(g.core.sessions.ownerChat("home", lights.id), undefined);
 		const projectChats = await g.api<Chats>("GET /sessions", { projectId: project.id });
 		assert.deepEqual(projectChats.items.map((r) => r.id).sort(), [lights.id, hidden.id].sort());
-		assert.ok((await g.api<Chats>("GET /sessions", { botId: "home" })).items.some((r) => r.id === lights.id && r.projectId === project.id));
+		assert.ok((await g.api<Chats>("GET /sessions", { profileId: "home" })).items.some((r) => r.id === lights.id && r.projectId === project.id));
 		const media = await start(g, "media", project.id);
 		const doc = g.core.projects.save(project.id, { title: "Manual.txt", body: "Start here." + "x".repeat(13000) + "Dimming protocol.", kind: "file" }).items[0]!;
 		const { results, prompt } = await run(g, media.id, "What did we decide?", "The plan uses a fade.", [
@@ -91,10 +91,10 @@ test("project-only suppresses personal memory, remember writes only the brief, p
 	const n = await gateways(["alpha"]);
 	const g = n.list[0]!;
 	try {
-		const bot = g.core.bots.defaultBot();
-		const global = g.core.memory.add(bot, { body: "Personal postcard", pinned: true });
+		const profile = g.core.profiles.defaultProfile();
+		const global = g.core.memory.add(profile, { body: "Personal postcard", pinned: true });
 		const project = g.core.projects.create({ name: "Gallery", mode: "project" });
-		const a = await start(g, bot.name, project.id);
+		const a = await start(g, profile.name, project.id);
 		const first = await run(g, a.id, "Remember the tiles.", "Done.", [
 			["remember", { text: "Use blue tiles.", pinned: true }],
 			["recall", { query: "postcard" }],
@@ -105,9 +105,9 @@ test("project-only suppresses personal memory, remember writes only the brief, p
 		assert.doesNotMatch(first.prompt + first.results.join(" "), /Personal postcard/);
 		assert.match(first.results[2]!, /blue tiles/);
 		assert.equal(g.core.memory.get(global.id)?.body, global.body);
-		assert.equal(g.core.memory.count(bot), 1);
+		assert.equal(g.core.memory.count(profile), 1);
 		assert.equal(g.core.projects.require(project.id).items.length, 1);
-		const b = await start(g, bot.name, project.id, "Private", true);
+		const b = await start(g, profile.name, project.id, "Private", true);
 		const second = await run(g, b.id, "Don't share this", "OK.", [
 			["remember", { text: "This stays private." }],
 			["chat_search", { query: "tiles" }],
@@ -119,8 +119,8 @@ test("project-only suppresses personal memory, remember writes only the brief, p
 		assert.match(second.prompt, /Use blue tiles/);
 		assert.equal(g.core.projects.require(project.id).items.length, 1);
 		g.core.projects.update(project.id, { mode: "standard" });
-		assert.match(await personaText(g.core.deps, bot, a.id), /Personal postcard/);
-		const ordinary = await start(g, bot.name);
+		assert.match(await personaText(g.core.deps, profile, a.id), /Personal postcard/);
+		const ordinary = await start(g, profile.name);
 		const plain = await run(g, ordinary.id, "Review", "OK.", [["chat_read", { id: a.id }]]);
 		assert.doesNotMatch(plain.prompt, /tiles|Gallery|Private/);
 		assert.match(plain.results[0]!, /No chat/);
@@ -161,7 +161,7 @@ test("a relayed owner chat can read the project across machines, another member 
 		assert.match(read.text, /Set the timer to sunset/);
 		assert.equal(b.core.sessions.ownerChat("betamain", remote.id), undefined);
 		await a.api(`PATCH /sessions/${remote.id}`, { projectId: null });
-		assert.doesNotMatch(await personaText(b.core.deps, b.core.bots.defaultBot(), remote.id), /Scene rules|Use timers/);
+		assert.doesNotMatch(await personaText(b.core.deps, b.core.profiles.defaultProfile(), remote.id), /Scene rules|Use timers/);
 		assert.equal(b.core.sessions.require(remote.id).project_relay, 0);
 	} finally {
 		stranger.close();
@@ -199,8 +199,8 @@ test("a pending search drops chats made private and documents removed during a t
 	}
 });
 
-test("moving an existing chat adds scoped tools, older matches stay readable, removal restores the bot's tools", async () => {
-	const n = await gateways(["alpha"], { bots: [{ name: "main", default: true, tools: [], approvals: { mode: "ask" } }] });
+test("moving an existing chat adds scoped tools, older matches stay readable, removal restores the profile's tools", async () => {
+	const n = await gateways(["alpha"], { profiles: [{ name: "main", default: true, tools: [], approvals: { mode: "ask" } }] });
 	const g = n.list[0]!;
 	try {
 		const { sessions, projects, engine } = g.core;

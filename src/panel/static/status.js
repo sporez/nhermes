@@ -4,7 +4,7 @@ import { MODE_LABELS, ago, api, ask, badge, h, loadState, pollWhile, registerTab
 const show = registerTab("status", statusScreen);
 
 const OUTCOMES = { auto_allowed: ["auto-approved", "ok"], asked: ["sent to you", "warn"], unavailable: ["unavailable", ""] };
-const JOB_NOTIFY = { never: "never notifies", always: "notifies every run", on_error: "notifies on failure", on_change: "notifies on change", agent: "bot decides when to notify" };
+const JOB_NOTIFY = { never: "never notifies", always: "notifies every run", on_error: "notifies on failure", on_change: "notifies on change", agent: "profile decides when to notify" };
 
 async function reviewSection() {
 	const q = new URLSearchParams({ limit: "30" });
@@ -22,7 +22,7 @@ async function reviewSection() {
 	const item = (x) => {
 		const [label, cls] = OUTCOMES[x.outcome] ?? [x.outcome, ""];
 		return h("div", { class: "card" },
-			h("div", { class: "row" }, h("span", { class: "muted small" }, ago(x.at)), badge(x.bot), badge(label, cls), h("strong", { class: "small" }, x.tool),
+			h("div", { class: "row" }, h("span", { class: "muted small" }, ago(x.at)), badge(x.profile), badge(label, cls), h("strong", { class: "small" }, x.tool),
 				x.elapsed_ms != null && h("span", { class: "muted small" }, `${x.elapsed_ms} ms`),
 				x.owner_choice && h("span", { class: "small" }, `you chose: ${x.owner_choice}`)),
 			h("div", { class: "mono trunc review-cmd", title: x.command ?? "", on: { click: (e) => e.currentTarget.classList.toggle("trunc") } }, x.command ?? ""),
@@ -43,7 +43,7 @@ async function statusScreen() {
 	const reviews = await reviewSection();
 	const answer = (a, choice) => () => run(async () => { await api("POST", `/approvals/${a.id}`, { choice }); await statusScreen(); });
 	const approvals = s.approvals.map((a) => h("div", { class: "card" },
-		h("div", { class: "row" }, h("strong", {}, a.tool), badge(a.bot), h("span", { class: "muted small" }, ago(a.createdAt))),
+		h("div", { class: "row" }, h("strong", {}, a.tool), badge(a.profile), h("span", { class: "muted small" }, ago(a.createdAt))),
 		h("pre", { class: "mono pre-wrap" }, a.command || ""),
 		a.description && h("div", { class: "muted small" }, a.description),
 		h("div", { class: "field" }),
@@ -52,9 +52,9 @@ async function statusScreen() {
 			a.choices.includes("chat") && h("button", { on: { click: answer(a, "chat") } }, a.chatLabel || "Allow for this chat"),
 			h("button", { class: "danger", on: { click: answer(a, "deny") } }, "Deny"))));
 
-	// A task runs in its bot's mode unless the owner picks one for it here.
+	// A task runs in its profile's mode unless the owner picks one for it here.
 	const jobMode = (j) => {
-		const s = select(["", "ask", "smart", "yolo"], j.mode ?? "", { "": "Its bot's mode", ...MODE_LABELS });
+		const s = select(["", "ask", "smart", "yolo"], j.mode ?? "", { "": "Its profile's mode", ...MODE_LABELS });
 		s.addEventListener("change", () => run(async () => {
 			try { await api("PATCH", `/jobs/${j.id}`, { mode: s.value || null }); toast("Saved"); }
 			catch (e) { s.value = j.mode ?? ""; throw e; }
@@ -64,7 +64,7 @@ async function statusScreen() {
 	};
 
 	const jobRow = (j) => h("tr", {},
-		h("td", {}, h("div", {}, j.name), h("div", { class: "muted small" }, `${j.bot} - ${j.schedule} (${j.timezone})`),
+		h("td", {}, h("div", {}, j.name), h("div", { class: "muted small" }, `${j.profile} - ${j.schedule} (${j.timezone})`),
 			h("div", { class: "muted small" }, [j.context === "continue" ? "same thread every run" : "fresh thread each run", j.deliver === "chat" ? "posts result to chat" : "result stays in its session", JOB_NOTIFY[j.notify] ?? `notify: ${j.notify}`].join(" - ")),
 			h("label", { class: "row small muted" }, "Approval mode: ", jobMode(j))),
 		h("td", {}, j.running ? badge("running", "ok") : j.enabled ? badge("scheduled") : badge("paused", "warn")),
@@ -91,14 +91,14 @@ async function statusScreen() {
 		}
 	});
 	const spaceRow = (x) => h("tr", {},
-		h("td", { class: "mono" }, x.id), h("td", {}, badge(x.bot)),
+		h("td", { class: "mono" }, x.id), h("td", {}, badge(x.profile)),
 		h("td", {}, ago(x.createdAt).replace(/ ago$/, "")),
 		h("td", {}, h("div", {}, x.controlling > 0 ? "you have control" : x.watching > 0 ? "being watched" : ago(x.lastUsed)), h("div", { class: "muted small" }, `deleted after ${x.idleMinutes} min unused`)),
 		h("td", {}, h("div", { class: "row" },
 			h("button", { class: "link", on: { click: () => watch(x, false) } }, "Watch"),
 			h("button", { class: "link", on: { click: () => watch(x, true) } }, "Take control"),
 			h("button", { class: "link danger", on: { click: () => run(async () => {
-			if (!await ask(`Delete space ${x.id} of ${x.bot}? Whatever is open in it is lost.`, "Delete")) return;
+			if (!await ask(`Delete space ${x.id} of ${x.profile}? Whatever is open in it is lost.`, "Delete")) return;
 			await api("DELETE", `/spaces/${encodeURIComponent(x.id)}`);
 			await statusScreen();
 		}) } }, "Delete"))));
@@ -108,7 +108,7 @@ async function statusScreen() {
 		h("h2", {}, "Waiting for you"),
 		approvals.length ? approvals : h("div", { class: "muted" }, "Nothing is waiting for approval."),
 		s.spaces.length > 0 && h("h2", {}, "Running spaces"),
-		s.spaces.length > 0 && h("div", { class: "card" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Space"), h("th", {}, "Bot"), h("th", {}, "Open for"), h("th", {}, "Last used"), h("th"))), h("tbody", {}, s.spaces.map(spaceRow)))),
+		s.spaces.length > 0 && h("div", { class: "card" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Space"), h("th", {}, "Profile"), h("th", {}, "Open for"), h("th", {}, "Last used"), h("th"))), h("tbody", {}, s.spaces.map(spaceRow)))),
 		h("h2", {}, "Scheduled jobs"),
 		s.jobs.length
 			? h("div", { class: "card" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Job"), h("th", {}, "State"), h("th", { class: "hide-s" }, "Next run"), h("th", {}, "Last run"), h("th"))), h("tbody", {}, s.jobs.map(jobRow))))

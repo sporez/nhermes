@@ -63,7 +63,7 @@ export type LoginsOptions = {
 	authPath?: string;
 	/** Where the names of providers' keys are declared. */
 	keySources?: KeyEnvSources;
-	/** The providers this machine's own bots are set to. */
+	/** The providers this machine's own profiles are set to. */
 	usedProviders?: () => ReadonlySet<string>;
 	/** Whether a provider that is not here yet has its model list on the way. */
 	listPending?: (providerId: string) => boolean;
@@ -172,7 +172,7 @@ export class Logins {
 		}
 	}
 
-	/** A provider appeared with its model list, or that list did not come: it, and what a bot on it needs, may differ now. */
+	/** A provider appeared with its model list, or that list did not come: it, and what a profile on it needs, may differ now. */
 	providerListed(providerId: string): void {
 		this.changed(providerId);
 		try {
@@ -258,7 +258,7 @@ export class Logins {
 		}
 	}
 
-	/** The key each provider here reads, where one can be told. `awaited`: a bot uses the provider and it has no credential. */
+	/** The key each provider here reads, where one can be told. `awaited`: a profile uses the provider and it has no credential. */
 	async providerKeys(): Promise<ReadKey[]> {
 		await this.settled();
 		const used = this.usedProviders();
@@ -272,7 +272,7 @@ export class Logins {
 	}
 
 	/**
-	 * Providers that can be signed in to (OAuth) or hold a key, with their status, and a catalog's that a bot
+	 * Providers that can be signed in to (OAuth) or hold a key, with their status, and a catalog's that a profile
 	 * waits for the key of. Makes no network call.
 	 */
 	async list(): Promise<LoginProvider[]> {
@@ -297,7 +297,7 @@ export class Logins {
 		return out;
 	}
 
-	/** A catalog's provider is not here while its key is unset: one a bot is set to is listed all the same, so the key can be asked for. */
+	/** A catalog's provider is not here while its key is unset: one a profile is set to is listed all the same, so the key can be asked for. */
 	private awaitedCatalogProviders(): LoginProvider[] {
 		const used = this.usedProviders();
 		const declared = declaredProviders(this.keySources);

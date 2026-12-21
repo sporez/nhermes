@@ -1,4 +1,4 @@
-// The cards a bot builds itself with `show {card}` (docs/API.md "Cards"): their model-facing schema and the
+// The cards a profile builds itself with `show {card}` (docs/API.md "Cards"): their model-facing schema and the
 // checks behind it. The schema tells the model the shapes; this file's `buildCard` is what enforces them and the
 // caps, because over-long text is cut, not refused, and a schema check can only refuse. Every failure is a
 // plain sentence the model can act on. The data kept in the card is the checked, trimmed copy, never the raw
@@ -21,7 +21,7 @@ export const MAX_DAYS = 15;
 export const MAX_ALERTS = 5;
 export const MAX_CONDITION = 60;
 
-/** The kinds a bot can build. */
+/** The kinds a profile can build. */
 export const BUILT_KINDS = ["weather", "list", "facts", "links", "chart", "html", "image"] as const;
 export type BuiltKind = (typeof BUILT_KINDS)[number];
 
@@ -162,14 +162,14 @@ function items(v: unknown, kind: string, max: number): Obj[] {
 }
 
 /**
- * The checked data of a card the bot built, and the kind it is. Cuts over-long text; refuses (plain error) a wrong
+ * The checked data of a card the profile built, and the kind it is. Cuts over-long text; refuses (plain error) a wrong
  * shape, a missing title, too many items and an address that is not http(s). The data does not repeat the kind.
  */
 export function buildCard(raw: unknown): { kind: BuiltKind; data: Obj } {
 	if (!isObj(raw)) throw new Error(`card must be an object with a kind: ${BUILT_KINDS.join(", ")}.`);
 	if (raw.kind === "html") return buildHtml(raw);
 	if (raw.kind === "weather") return { kind: "weather", data: buildWeather(raw) };
-	// The picture itself is read by the show tool (it needs the bot's machine); here only the path is checked.
+	// The picture itself is read by the show tool (it needs the profile's machine); here only the path is checked.
 	if (raw.kind === "image") return { kind: "image", data: { path: required(raw.path, MAX_URL, "The picture's path") } };
 	const title = required(raw.title, MAX_TITLE, "The card's title");
 	const subtitle = text(raw.subtitle, MAX_TEXT);

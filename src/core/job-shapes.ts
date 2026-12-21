@@ -1,5 +1,5 @@
 // The client API's wire shapes of a scheduled task and one of its runs (docs/API.md "Scheduled tasks"). The API's
-// operations and the scheduler tools (src/tools/schedule.ts) both use them, so a bot's `schedule_*` result and
+// operations and the scheduler tools (src/tools/schedule.ts) both use them, so a profile's `schedule_*` result and
 // `GET /jobs` carry the same Job. Times leave as Unix milliseconds.
 import { describeSpec } from "./schedule.ts";
 import { type JobRow, type RunRow, type Scheduler, specOf } from "./scheduler.ts";
@@ -13,7 +13,7 @@ export function jobJson(scheduler: Scheduler, job: JobRow) {
 	return {
 		id: job.id,
 		name: job.name,
-		botId: job.bot,
+		profileId: job.profile,
 		prompt: job.prompt,
 		schedule: describeSpec(spec),
 		scheduleDetail: { kind: spec.kind, timezone: job.timezone },

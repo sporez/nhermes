@@ -1,6 +1,6 @@
 // Approval broker: holds what needs the owner's answer until a client answers, the turn is interrupted, or the
 // timeout passes. A request is a tool call waiting for approval (asked from the Durable `beforeTool` hook,
-// before the call's intent is recorded) or a bot's question (asked from its `ask` tool, src/tools/ask.ts, which
+// before the call's intent is recorded) or a profile's question (asked from its `ask` tool, src/tools/ask.ts, which
 // is replay-safe). Either way, if the process dies while it waits, Durable runs the step again after restart and
 // it is asked again. An approval nobody answers is denied (fails closed); a question nobody answers ends unanswered.
 import { randomUUID } from "node:crypto";
@@ -86,7 +86,7 @@ export class Approvals {
 		});
 	}
 
-	/** Waits for the owner's answer to a bot's questions. Rejects never; aborting ends it unanswered. */
+	/** Waits for the owner's answer to a profile's questions. Rejects never; aborting ends it unanswered. */
 	question(input: QuestionInput, signal: AbortSignal): Promise<QuestionOutcome> {
 		const { timeoutMs, ...rest } = input;
 		const request: QuestionRequest = { toolName: "ask", description: rest.caption, ...rest, kind: "question", requestId: newId(), createdAt: Date.now() / 1000, choices: ["answer", "dismiss"] };
@@ -149,17 +149,17 @@ export class Approvals {
 	}
 
 	/**
-	 * Asks here what another machine asked its owner (an approval, or a bot's question, checked again here) and
+	 * Asks here what another machine asked its owner (an approval, or a profile's question, checked again here) and
 	 * answers what to send back there. `here`: the chat it is asked in and how it reads.
 	 */
-	async relay(r: ForwardedRequest, here: { sessionId: string; bot: string; description: string }, signal: AbortSignal): Promise<ForwardedAnswer> {
+	async relay(r: ForwardedRequest, here: { sessionId: string; profile: string; description: string }, signal: AbortSignal): Promise<ForwardedAnswer> {
 		if (r.question) {
 			const { caption, questions } = checkQuestions(r.question.caption, r.question.questions);
-			const o = await this.question({ sessionId: here.sessionId, bot: here.bot, toolName: r.toolName, caption, questions, description: here.description }, signal);
+			const o = await this.question({ sessionId: here.sessionId, profile: here.profile, toolName: r.toolName, caption, questions, description: here.description }, signal);
 			return o.answered ? { choice: "answer", values: o.values } : { choice: "dismiss" };
 		}
 		// "Allow for this chat" is kept by the machine that asked, so nothing is stored here.
-		const choice = await this.ask({ sessionId: here.sessionId, bot: here.bot, toolName: r.toolName, command: r.command, description: here.description, keys: [], choices: r.choices, ...(r.chatLabel ? { chatLabel: r.chatLabel } : {}), ...(r.allowLabel ? { allowLabel: r.allowLabel } : {}) }, signal);
+		const choice = await this.ask({ sessionId: here.sessionId, profile: here.profile, toolName: r.toolName, command: r.command, description: here.description, keys: [], choices: r.choices, ...(r.chatLabel ? { chatLabel: r.chatLabel } : {}), ...(r.allowLabel ? { allowLabel: r.allowLabel } : {}) }, signal);
 		return { choice };
 	}
 
@@ -181,7 +181,7 @@ export class Approvals {
 	/** A question's audit entry keeps its caption, never the answers. */
 	private audit(r: ApprovalRequest, what: string): void {
 		const detail = r.kind === "question" ? { tool: r.toolName, caption: redact(r.caption).slice(0, 200), questions: r.questions.length } : { tool: r.toolName, command: redact(r.command).slice(0, 500), keys: r.keys };
-		this.db.run("INSERT INTO audit (at, bot, session_id, kind, detail) VALUES (?, ?, ?, ?, ?)", Date.now() / 1000, r.bot, r.sessionId, `${r.kind === "question" ? "question" : "approval"}.${what}`, JSON.stringify(detail));
+		this.db.run("INSERT INTO audit (at, profile, session_id, kind, detail) VALUES (?, ?, ?, ?, ?)", Date.now() / 1000, r.profile, r.sessionId, `${r.kind === "question" ? "question" : "approval"}.${what}`, JSON.stringify(detail));
 	}
 }
 

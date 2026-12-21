@@ -394,7 +394,7 @@ export class Members {
 	}
 
 	/**
-	 * "Let my other machines manage this one" (off until the owner turns it on): other members may edit its bots,
+	 * "Let my other machines manage this one" (off until the owner turns it on): other members may edit its profiles,
 	 * MCP servers and gateway settings, sign it in to model providers, set keys in its secrets.env, and their work
 	 * may ask the owner to change its settings. One switch in place of three (docs/SECURITY.md).
 	 */

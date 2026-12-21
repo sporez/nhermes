@@ -8,8 +8,8 @@ import { type AgentDeps, fullGroundRules, guardExtension, personaExtension, type
 import { type Config, scrubbedShellEnv } from "./config.ts";
 import { Approvals } from "./core/approvals.ts";
 import { Attachments, type PdfRenderer } from "./core/attachments.ts";
-import { BotKeys } from "./core/bot-keys.ts";
-import { type Bot, Bots } from "./core/bots.ts";
+import { ProfileKeys } from "./core/profile-keys.ts";
+import { type Profile, Profiles } from "./core/profiles.ts";
 import { Hub } from "./core/events.ts";
 import { Logins } from "./core/logins.ts";
 import { ProjectContext } from "./core/project-context.ts";
@@ -77,7 +77,7 @@ export type Core = {
 	projects: Projects;
 	projectContext: ProjectContext;
 	engine: Engine;
-	bots: Bots;
+	profiles: Profiles;
 	sessions: Sessions;
 	/** Pictures and files uploaded for a session's next prompt. */
 	attachments: Attachments;
@@ -89,16 +89,16 @@ export type Core = {
 	toolGroups: ToolGroups;
 	deps: AgentDeps;
 	hosts: HostEnvs;
-	/** Disposable desktops bots open on this host (src/spaces/). */
+	/** Disposable desktops profiles open on this host (src/spaces/). */
 	spaces: Spaces;
 	/** The owner's live views of spaces, here and on members (src/spaces/viewer.ts). */
 	viewer: SpaceViewer;
 	memory: MemoryStore;
 	skills: Skills;
 	scheduler: Scheduler;
-	/** Wake-ups bots set in their chats (wake_me). */
+	/** Wake-ups profiles set in their chats (wake_me). */
 	wakeUps: WakeUps;
-	/** Group chats between this gateway's bots. */
+	/** Group chats between this gateway's profiles. */
 	rooms: Rooms;
 	notifier: Notifier;
 	/** Only this gateway's own transports (no forwarding to a member). */
@@ -114,11 +114,11 @@ export type Core = {
 	roster: Roster;
 	/** The MCP servers members share with this machine, last known (docs/MCP-SHARED.md). */
 	mcpRoster: McpRoster;
-	/** The owner's chats with members' bots on the client API. */
+	/** The owner's chats with members' profiles on the client API. */
 	memberChats: MemberChats;
 	secrets: Secrets;
-	/** Which bots may use which keys (their `secrets:` lists). */
-	botKeys: BotKeys;
+	/** Which profiles may use which keys (their `secrets:` lists). */
+	profileKeys: ProfileKeys;
 	/** Providers whose model list is fetched once their key is set. */
 	catalogs: ProviderCatalogs;
 	reviewer: JevReviewer;
@@ -134,14 +134,14 @@ export type Core = {
 	mcpTools: McpTools;
 	/** What this machine shares of its MCP servers with its members, and the nudge when that changes. */
 	sharedMcp: SharedMcp;
-	agentFor(bot: Bot, scope?: ChatScope): AgentChange;
+	agentFor(profile: Profile, scope?: ChatScope): AgentChange;
 	close(): Promise<void>;
 };
 
 /** A feature module: tool groups, Durable extensions and prompt parts it contributes. */
 export type Feature = {
 	groups?: ToolGroups;
-	/** Tools every bot has, whatever its tool groups (cards' `show`). */
+	/** Tools every profile has, whatever its tool groups (cards' `show`). */
 	always?: ToolRegistration[];
 	extensions?: Extension[];
 	promptParts?: PromptPart[];
@@ -188,7 +188,7 @@ export type CoreOptions = {
 };
 
 /** Services features may reach at call time (they are created after the engine opens). */
-export type LateServices = { sessions: () => Sessions; bots: () => Bots; attachments: () => Attachments; agentFor: (bot: Bot, scope?: ChatScope) => AgentChange; config: Config; db: AppDb; hub: Hub; spaces: () => Spaces; /** Ports this gateway's web server answers on (its panel is on them). */ ownPorts: () => number[] };
+export type LateServices = { sessions: () => Sessions; profiles: () => Profiles; attachments: () => Attachments; agentFor: (profile: Profile, scope?: ChatScope) => AgentChange; config: Config; db: AppDb; hub: Hub; spaces: () => Spaces; /** Ports this gateway's web server answers on (its panel is on them). */ ownPorts: () => number[] };
 
 export async function loadModels(config: Config): Promise<Models> {
 	const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
@@ -209,7 +209,7 @@ function rootSession(sessions: Sessions, id: string): string {
 export async function createCore(config: Config, options: CoreOptions = {}): Promise<Core> {
 	const db = new AppDb(options.appDbPath ?? join(config.dataDir, "app.sqlite"));
 	const hub = new Hub();
-	const bots = new Bots(config, db);
+	const profiles = new Profiles(config, db);
 	const members = new Members(db, config, options.members);
 	const roster = new Roster(db, members);
 	const mcpRoster = new McpRoster(db, members, () => config.mcp.servers.map((s) => s.name));
@@ -225,10 +225,10 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		canRestart: () => updates.canRestart,
 		changed: () => hub.publishGlobal({ type: "pi.changed" }),
 	});
-	bots.setRemote(() => roster.list());
+	profiles.setRemote(() => roster.list());
 	let sharedMcp: SharedMcp | undefined;
 	members.onChange(() => {
-		void roster.sync().then(() => hub.publishGlobal({ type: "bots.changed" }));
+		void roster.sync().then(() => hub.publishGlobal({ type: "profiles.changed" }));
 		sharedMcp?.changed();
 	});
 	const approvals = new Approvals(hub, db, config.defaults.approvalTimeoutS * 1000, () => config.defaults.questionTimeoutS * 1000);
@@ -236,8 +236,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	// Before any chat resumes, so one on a catalog model finds it.
 	const catalogs = new ProviderCatalogs({ models, db, modelsPath: config.pi.modelsPath, catalogs: options.catalogs, fetch: options.catalogFetch });
 	await catalogs.start();
-	/** The providers this machine's own bots are set to. */
-	const usedProviders = () => new Set(bots.list().filter((b) => !b.remote && !b.isPeer).map((b) => b.model.provider));
+	/** The providers this machine's own profiles are set to. */
+	const usedProviders = () => new Set(profiles.list().filter((b) => !b.remote && !b.isPeer).map((b) => b.model.provider));
 	// The notifier is built further down; the callback runs only when a model call fails, long after.
 	let tellOwner: ((n: Notification) => Promise<void>) | undefined;
 	const logins = new Logins({
@@ -254,11 +254,11 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		onChange: (provider) => hub.publishGlobal({ type: "logins.changed", provider }),
 		onNeedChange: (providers) => {
 			const used = usedProviders();
-			if (providers.some((p) => used.has(p))) hub.publishGlobal({ type: "bots.changed" });
+			if (providers.some((p) => used.has(p))) hub.publishGlobal({ type: "profiles.changed" });
 		},
 	});
 	catalogs.onNews((provider) => logins.providerListed(provider));
-	// Keys lists what a provider reads once it is set, and before that when one of this machine's bots waits for it.
+	// Keys lists what a provider reads once it is set, and before that when one of this machine's profiles waits for it.
 	const secrets = new Secrets(config, db, catalogs.keys(), () => logins.providerKeys());
 	await secrets.registerEnvironment();
 	secrets.watch((name) => logins.keyChanging(name));
@@ -272,13 +272,13 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	let sessions: Sessions | undefined;
 	const toolGroups = coreToolGroups();
 	let mcpTools: McpTools | undefined;
-	const agentFor = (bot: Bot, scope?: ChatScope): AgentChange => {
+	const agentFor = (profile: Profile, scope?: ChatScope): AgentChange => {
 		const leftOut = scope ? memoryToolsLeftOut(scope) : [];
-		const tools = [...toolsFor(toolGroups, bot.toolGroups), ...alwaysTools].filter((t) => !leftOut.includes(t.name));
+		const tools = [...toolsFor(toolGroups, profile.toolGroups), ...alwaysTools].filter((t) => !leftOut.includes(t.name));
 		if (scope?.project) tools.push(...contextTools);
 		// Deferred MCP tools are found with tool_search.
 		if (mcpTools && tools.some((t) => t.deferred)) tools.push(mcpTools.searchTool);
-		return { model: bot.model, thinkingLevel: bot.thinking as AgentChange["thinkingLevel"], cwd: HostEnvs.isRemote(bot) ? undefined : bot.workspace, tools };
+		return { model: profile.model, thinkingLevel: profile.thinking as AgentChange["thinkingLevel"], cwd: HostEnvs.isRemote(profile) ? undefined : profile.workspace, tools };
 	};
 	const ownPorts = (): number[] => {
 		const ports = new Set<number>([config.server.port]);
@@ -320,11 +320,11 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	mcpTools = new McpTools({ servers: mcp, toolGroups, configs: () => config.mcp.servers, shared: { roster: mcpRoster, call: (entry, tool, args, opts) => callShared(members, entry, tool, args, opts) } });
 	mcpRoster.onChange(() => mcpTools?.republish());
 	mcp.onToolsChanged(() => mcpTools?.republish());
-	const late: LateServices = { sessions: () => sessions!, bots: () => bots, attachments: () => attachments, agentFor, config, db, hub, spaces: () => spaces, ownPorts };
+	const late: LateServices = { sessions: () => sessions!, profiles: () => profiles, attachments: () => attachments, agentFor, config, db, hub, spaces: () => spaces, ownPorts };
 
 	const delegation = delegateExtension({
 		sessions: late.sessions,
-		bots: late.bots,
+		profiles: late.profiles,
 		agentFor,
 		maxDepth: 2,
 		// The guard's own rule (deps is the guard's, below; this runs only once a delegate call is made).
@@ -347,7 +347,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	const browsers = new Browsers(config.dataDir, { headless: options.browserHeadless ?? true, executablePath: options.browserExecutable ?? config.browserExecutable });
 	const devices = new Devices(db);
 	const apns = new ApnsTransport({ config: config.apns, devices, gatewayId: () => members.self().id, hosts: options.apnsHosts });
-	const push = new Push({ hub, bots, sessions: () => sessions, transports: [apns], settleDelayMs: options.pushSettleMs });
+	const push = new Push({ hub, profiles, sessions: () => sessions, transports: [apns], settleDelayMs: options.pushSettleMs });
 	removeVoryRegistrations(config.dataDir);
 	// What this gateway can deliver itself; /federation/notify uses only this. The gateway's own notifier adds
 	// forwarding to a member as the fallback for when nothing local can deliver.
@@ -358,7 +358,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	let rooms: Rooms | undefined;
 	const selfServices: SelfServices = {
 		skills,
-		view: { config, toolGroups, bots },
+		view: { config, toolGroups, profiles },
 		settings: () => settings,
 		updates: () => updates,
 		modelExists: (ref) => {
@@ -373,7 +373,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		abort: async (taskId) => engineRef?.abortTask(taskId),
 		changed: (sessionId) => {
 			const row = sessions?.get(sessionId);
-			if (row) hub.publishGlobal({ type: "sessions.changed", bot: row.bot, sessionId });
+			if (row) hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId });
 		},
 	});
 	const desktop = desktopFeature(late);
@@ -396,18 +396,18 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	const alwaysTools = features.flatMap((f) => f.always ?? []);
 
 	const promptParts: PromptPart[] = [
-		(bot) => {
-			if (!bot.toolGroups.includes("delegate")) return undefined;
-			const others = bots.list().filter((b) => b.name !== bot.name && b.audience !== "me");
+		(profile) => {
+			if (!profile.toolGroups.includes("delegate")) return undefined;
+			const others = profiles.list().filter((b) => b.name !== profile.name && b.audience !== "me");
 			if (others.length === 0) return undefined;
-			const line = (b: Bot) => {
+			const line = (b: Profile) => {
 				// A member's description is text from another machine: shown quoted, as data.
 				if (b.remote) return `- ${b.name}: ${JSON.stringify(b.description || b.displayName)} (on the machine "${b.remote.node}"${b.remote.reachable ? "" : ", offline right now"})`;
 				return `- ${b.name}: ${b.description || b.displayName}${b.isPeer ? " (an independent agent on another machine)" : ""}`;
 			};
 			return (
-				`Other bots you can ask with the delegate tool:\n${others.map(line).join("\n")}\n` +
-				"When the user addresses one of them with @name, they want that bot to do it: delegate the task to it. " +
+				`Other profiles you can ask with the delegate tool:\n${others.map(line).join("\n")}\n` +
+				"When the user addresses one of them with @name, they want that profile to do it: delegate the task to it. " +
 				"Use wait: false for anything that may take more than a minute or two; its answer comes back as a new message."
 			);
 		},
@@ -421,11 +421,11 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		promptParts,
 		attentionSession: (id) => rootSession(sessions!, id),
 		delegationChain: (id) => {
-			const out: Bot[] = [];
+			const out: Profile[] = [];
 			let row = sessions!.get(id);
 			for (let i = 0; row?.parent_id && i < 20; i++) {
 				row = sessions!.get(row.parent_id);
-				const b = row ? bots.get(row.bot) : undefined;
+				const b = row ? profiles.get(row.profile) : undefined;
 				if (b) out.push(b);
 			}
 			return out;
@@ -435,13 +435,13 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		groundRules: () => fullGroundRules(config),
 		reviewer,
 		reviewLog,
-		describeConfig: (bot, name, args) => describeConfigCall(selfServices, bot, name, args),
+		describeConfig: (profile, name, args) => describeConfigCall(selfServices, profile, name, args),
 		gatewayFiles: gatewayFilesPattern(config.configDir, config.dataDir, [config.pi.authPath, config.pi.modelsPath]),
 		managed: () => members.managed(),
 		machine: () => members.self().name,
 		roomOwnerMessages: (id) => rooms?.ownerMessages(id),
 		mcpTool: (name) => mcpTools?.lookup(name),
-		botKeys: () => botKeys,
+		profileKeys: () => profileKeys,
 	};
 	// MCP tools live in their own extension, which is re-installed when a server's tool list changes.
 	const allTools: ToolRegistration[] = [...new Map([...[...toolGroups.entries()].filter(([g]) => !g.startsWith("mcp:")).flatMap(([, tools]) => tools), ...alwaysTools, ...contextTools].map((t) => [t.name, t])).values()];
@@ -449,7 +449,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		personaExtension(deps),
 		defineExtension({ name: "tools", tools: allTools }),
 		delegation.extension,
-		hostsExtension((convId) => sessions?.botOf(convId)),
+		hostsExtension((convId) => sessions?.profileOf(convId)),
 		...features.flatMap((f) => f.extensions ?? []),
 		mcpTools.extension(),
 		guardExtension(deps),
@@ -459,9 +459,9 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			dbPath: options.durablePath ?? join(config.dataDir, "durable.sqlite"),
 			models,
 			env: async (convId, cwd) => {
-				const bot = sessions?.botOf(convId);
-				if (bot && HostEnvs.isRemote(bot)) return hosts.env(bot);
-				return new NodeExecutionEnv({ cwd: cwd ?? bot?.workspace ?? config.dataDir, shellEnv: scrubbedShellEnv() as NodeJS.ProcessEnv });
+				const profile = sessions?.profileOf(convId);
+				if (profile && HostEnvs.isRemote(profile)) return hosts.env(profile);
+				return new NodeExecutionEnv({ cwd: cwd ?? profile?.workspace ?? config.dataDir, shellEnv: scrubbedShellEnv() as NodeJS.ProcessEnv });
 			},
 		},
 		extensions,
@@ -470,21 +470,21 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	await restoreWakeUps(engine, wakeUps);
 	mcpTools.attach(engine.registry);
 	const titles = new ChatTitles(config, engine, db, hub);
-	sessions = new Sessions(engine, db, bots, hub, approvals, agentFor, titles, (m) => logins.modelOutcome(m));
-	// The chats of a bot that are followed hear about its spaces; one space belongs to all of the bot's chats.
-	spaces.onChanged((bot) => {
-		const list = spaces.list(bot);
-		for (const id of hub.followed()) if (sessions?.get(id)?.bot === bot) hub.publish(id, { type: "spaces", spaces: list });
+	sessions = new Sessions(engine, db, profiles, hub, approvals, agentFor, titles, (m) => logins.modelOutcome(m));
+	// The chats of a profile that are followed hear about its spaces; one space belongs to all of the profile's chats.
+	spaces.onChanged((profile) => {
+		const list = spaces.list(profile);
+		for (const id of hub.followed()) if (sessions?.get(id)?.profile === profile) hub.publish(id, { type: "spaces", spaces: list });
 	});
-	const attachments = new Attachments({ db, bots, sessions: late.sessions, engine, renderPdf: options.renderPdf });
-	const memberChats = new MemberChats({ sessions: late.sessions, bots, members, approvals, hub, finished: (id, t) => push.remoteFinished(id, t) });
+	const attachments = new Attachments({ db, profiles, sessions: late.sessions, engine, renderPdf: options.renderPdf });
+	const memberChats = new MemberChats({ sessions: late.sessions, profiles, members, approvals, hub, finished: (id, t) => push.remoteFinished(id, t) });
 	members.onRevoke(() => memberChats.dropGone());
 	sessions.setRemoteHooks({ running: (id) => memberChats.isRunning(id), deleted: (row) => memberChats.deleted(row) });
 	scheduler = new Scheduler({
 		db,
 		engine,
 		sessions,
-		bots,
+		profiles,
 		hub,
 		notifier,
 		defaultTimezone: config.timezone,
@@ -496,10 +496,10 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 
 	const settings = new Settings({
 		config,
-		bots,
+		profiles,
 		toolGroups: () => [...toolGroups.keys()],
-		botChanged: (name) => hosts.reset(name),
-		applied: () => hub.publishGlobal({ type: "bots.changed" }),
+		profileChanged: (name) => hosts.reset(name),
+		applied: () => hub.publishGlobal({ type: "profiles.changed" }),
 		chatTitlesChanged: () => titles.settingsChanged(),
 		mcpChanged: () => {
 			mcp.apply();
@@ -507,12 +507,12 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			sharedMcp?.changed();
 		},
 	});
-	const botKeys = new BotKeys(config, secrets, () => settings);
+	const profileKeys = new ProfileKeys(config, secrets, () => settings);
 	// Before folding: an edit is refused while config.yaml still names a tool group this version lacks.
 	const retired = settings.withBackup(() => settings.dropRetired());
-	if (retired.length > 0) log.info("removed retired tool groups and settings from config.yaml", { bots: retired });
+	if (retired.length > 0) log.info("removed retired tool groups and settings from config.yaml", { profiles: retired });
 	const folded = settings.withBackup(() => settings.foldOverrides());
-	if (folded.length > 0) log.info("moved bot overrides into config.yaml", { bots: folded });
+	if (folded.length > 0) log.info("moved profile overrides into config.yaml", { profiles: folded });
 
 	push.start();
 	engine.resume();
@@ -520,7 +520,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	if (reattached > 0) log.info("re-attached interrupted runs", { count: reattached });
 	// Ephemeral chats left idle (their app quit or crashed with them open) are deleted.
 	sessions.startSweep();
-	rooms = new Rooms({ db, engine, sessions, bots, hub, notifier, approvals, members, memberChats });
+	rooms = new Rooms({ db, engine, sessions, profiles, hub, notifier, approvals, members, memberChats });
 	rooms.start();
 	// In the background: a server that is down or slow never holds up the gateway.
 	mcp.start();
@@ -533,7 +533,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		projects,
 		projectContext,
 		engine,
-		bots,
+		profiles,
 		sessions,
 		attachments,
 		hub,
@@ -562,7 +562,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		mcpRoster,
 		memberChats,
 		secrets,
-		botKeys,
+		profileKeys,
 		catalogs,
 		reviewer,
 		reviewLog,

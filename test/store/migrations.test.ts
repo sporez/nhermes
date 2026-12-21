@@ -9,6 +9,21 @@ import { tempDir } from "../helpers.ts";
 function upgradeFrom(path: string, version: number, prepare: (db: AppDb) => void): AppDb {
 	const db = new AppDb(path);
 	// Recreate the older schema before replaying migrations that add columns.
+	if (version < 25) db.db.exec(`
+		ALTER TABLE sessions RENAME COLUMN profile TO bot;
+		DROP INDEX sessions_profile_recent;
+		CREATE INDEX sessions_bot_recent ON sessions(bot, deleted, last_active DESC);
+		ALTER TABLE profile_overrides RENAME COLUMN profile TO bot;
+		ALTER TABLE profile_overrides RENAME TO bot_overrides;
+		ALTER TABLE audit RENAME COLUMN profile TO bot;
+		ALTER TABLE skill_usage RENAME COLUMN profile TO bot;
+		ALTER TABLE jobs RENAME COLUMN profile TO bot;
+		ALTER TABLE remote_profiles RENAME COLUMN profile TO bot;
+		ALTER TABLE remote_profiles RENAME TO remote_bots;
+		ALTER TABLE reviews RENAME COLUMN profile TO bot;
+		ALTER TABLE attachments RENAME COLUMN profile TO bot;
+		ALTER TABLE projects RENAME COLUMN default_profile_id TO default_bot_id;
+	`);
 	if (version < 24) db.db.exec("DROP TABLE remote_mcp");
 	if (version < 23) db.db.exec(`
 		ALTER TABLE sessions DROP COLUMN ephemeral;
@@ -69,6 +84,24 @@ test("the three network switches become one, on only if all three were on", asyn
 		const some = upgradeFrom(join(dir, "some.sqlite"), 20, flags(["acceptBotEdits", "acceptLogins"]));
 		assert.deepEqual(managed(some), [["federation.managed", "0"]]);
 		some.close();
+	} finally {
+		await cleanup();
+	}
+});
+
+test("what was called a bot is a profile: chats, tasks, members' lists and projects keep their rows", async () => {
+	const { dir, cleanup } = await tempDir();
+	try {
+		const db = upgradeFrom(join(dir, "rename.sqlite"), 24, (prior) => {
+			prior.run("INSERT INTO sessions (id, conversation_id, bot, title, created_at, last_active) VALUES ('chat', 7, 'main', 'Workshop', 1, 2)");
+			prior.run("INSERT INTO remote_bots (node_id, bot, display_name, description, model, updated_at) VALUES ('n1', 'nas', 'NAS', '', 'faux/faux-1', 1)");
+			prior.run("INSERT INTO projects (id, name, instructions, default_bot_id, mode, icon, color, pinned, archived) VALUES ('p', 'Home', '', 'main', 'standard', 'house', 'blue', 0, 0)");
+		});
+		assert.deepEqual({ ...db.get<object>("SELECT profile, title FROM sessions WHERE id = 'chat'") }, { profile: "main", title: "Workshop" });
+		assert.deepEqual({ ...db.get<object>("SELECT node_id, profile FROM remote_profiles") }, { node_id: "n1", profile: "nas" });
+		assert.deepEqual({ ...db.get<object>("SELECT default_profile_id FROM projects WHERE id = 'p'") }, { default_profile_id: "main" });
+		assert.ok(db.get("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'sessions_profile_recent'"));
+		db.close();
 	} finally {
 		await cleanup();
 	}

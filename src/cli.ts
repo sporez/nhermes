@@ -21,8 +21,8 @@ Commands:
   serve                       Run the gateway (one process owns the data directory)
   init [dir] [--name n] [--port p] [--data-dir d]
                               Write a starter config.yaml and secrets.env into dir (default: .)
-  status                      Bots, running sessions and scheduled jobs of the running gateway
-  reload                      Re-read config.yaml (bots and defaults apply at once; also on SIGHUP)
+  status                      Profiles, running sessions and scheduled jobs of the running gateway
+  reload                      Re-read config.yaml (profiles and defaults apply at once; also on SIGHUP)
   backup [--out f] [--secrets]  Consistent backup (.tar.gz) made by the running gateway
   restore <file> [--with-config]  Restore a backup; the gateway must be stopped
   invite [--url u]            A one-time code (10 minutes) for another machine to join this network
@@ -41,16 +41,16 @@ Commands:
   update [--check]            Install the latest version from GitHub and restart (--check: only list what is new)
   update rollback             Go back to the version before the last update
   panel password [--clear]    Set (or remove) the web panel's password; without one it is open on the LAN
-  host trust <bot>            Show a bot's SSH host key fingerprints and trust them after you confirm
-  memory <bot> [search text]  List or search a bot's memories
-  memory <bot> add <text>     Save a memory for a bot (source: owner)
-  memory <bot> rm <id>        Forget a memory
-  mcp [list]                  MCP servers: state, tools, which bots have them
+  host trust <profile>            Show a profile's SSH host key fingerprints and trust them after you confirm
+  memory <profile> [search text]  List or search a profile's memories
+  memory <profile> add <text>     Save a memory for a profile (source: owner)
+  memory <profile> rm <id>        Forget a memory
+  mcp [list]                  MCP servers: state, tools, which profiles have them
   mcp show <name>             One server: status, warnings, its tools and what changed
   mcp add <name> --url u [--header 'Authorization=Bearer {{secret:NAME}}'] [--description d]
                 [--read-only 'list_*'] [--include p] [--exclude p] [--exposure direct|deferred]
-                              Add a server (keys go in secrets.env: nhermes secret set NAME). A bot gets it
-                              by adding mcp:<name> to its tools (panel, Bots)
+                              Add a server (keys go in secrets.env: nhermes secret set NAME). A profile gets it
+                              by adding mcp:<name> to its tools (panel, Profiles)
                 [--oauth [--client-id id] [--client-secret '{{secret:NAME}}'] [--scope s] [--callback-port n]]
                               The server signs in with OAuth (then: nhermes mcp sign-in <name>). Without a
                               client id the gateway registers itself with the server
@@ -58,7 +58,7 @@ Commands:
   mcp sign-in <name>          Sign in to a server that uses OAuth: shows a link, waits for the browser (or for
                               the address of the page it ended on, pasted here); Ctrl-C cancels
   mcp sign-out <name>         Remove this machine's sign-in to the server
-  mcp share <name> <machine…|all>   Let other machines use the server (they turn it on for their bots); adds to the machines already named
+  mcp share <name> <machine…|all>   Let other machines use the server (they turn it on for their profiles); adds to the machines already named
   mcp unshare <name> [machine…]     Stop sharing with those machines, or with all when none are named
   mcp test|refresh|enable|disable|rm <name>
                               Check it now, list its tools again, turn it on or off, remove it
@@ -88,7 +88,7 @@ defaults:
   approvals: smart       # smart | manual | off
   approvalTimeoutS: 600
 
-bots:
+profiles:
   - name: main
     displayName: Main
     default: true
@@ -119,7 +119,7 @@ async function serve(configPath: string): Promise<void> {
 	core.members.start(() => core.roster.sync());
 	core.updates.start();
 	core.piUpdates.start();
-	log.info("gateway ready", { bots: core.bots.names(), port: server.port, dataDir: config.dataDir });
+	log.info("gateway ready", { profiles: core.profiles.names(), port: server.port, dataDir: config.dataDir });
 	let stopping = false;
 	const stop = async (signal: string) => {
 		if (stopping) return;
@@ -348,7 +348,7 @@ async function main(): Promise<void> {
 			const r = (await admin(configPath, "POST", "/admin/reload")) as { added: string[]; removed: string[]; changed: string[]; restartNeeded: string[] };
 			const groups: [string, string[]][] = [["added", r.added], ["removed", r.removed], ["changed", r.changed]];
 			const parts = groups.filter(([, v]) => v.length > 0).map(([k, v]) => `${k}: ${v.join(", ")}`);
-			process.stdout.write(`Reloaded${parts.length ? ` (${parts.join("; ")})` : ", no bot changes"}.\n`);
+			process.stdout.write(`Reloaded${parts.length ? ` (${parts.join("; ")})` : ", no profile changes"}.\n`);
 			if (r.restartNeeded.length > 0) process.stdout.write(`Needs a restart to take effect: ${r.restartNeeded.join(", ")}\n`);
 			return;
 		}
@@ -376,7 +376,7 @@ async function main(): Promise<void> {
 			let answer = "y";
 			if (!values.yes) {
 				const rl = createInterface({ input: process.stdin, output: process.stdout });
-				answer = (await rl.question(`Join the network of "${p.name}" (${p.url}, ${p.members} member${p.members === 1 ? "" : "s"})? Its members will be able to use this machine's bots, and this machine theirs. [y/N] `)).trim().toLowerCase();
+				answer = (await rl.question(`Join the network of "${p.name}" (${p.url}, ${p.members} member${p.members === 1 ? "" : "s"})? Its members will be able to use this machine's profiles, and this machine theirs. [y/N] `)).trim().toLowerCase();
 				rl.close();
 			} else process.stdout.write(`Joining the network of "${p.name}" (${p.url}).\n`);
 			if (answer !== "y" && answer !== "yes") return void process.stdout.write("Not joined.\n");
@@ -454,24 +454,24 @@ async function main(): Promise<void> {
 			return void process.stdout.write("Left the network.\n");
 		}
 		case "host": {
-			const [sub, bot] = rest;
-			if (sub !== "trust" || !bot) throw new ConfigError("usage: nhermes host trust <bot>");
-			const scan = (await admin(configPath, "POST", `/admin/hosts/${bot}/scan`)) as { lines: string[]; fingerprints: string[] };
-			process.stdout.write(`Host key fingerprints for ${bot}'s host:\n${scan.fingerprints.map((f) => `  ${f}`).join("\n")}\nCompare them with the host's own (ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub on it).\n`);
+			const [sub, profile] = rest;
+			if (sub !== "trust" || !profile) throw new ConfigError("usage: nhermes host trust <profile>");
+			const scan = (await admin(configPath, "POST", `/admin/hosts/${profile}/scan`)) as { lines: string[]; fingerprints: string[] };
+			process.stdout.write(`Host key fingerprints for ${profile}'s host:\n${scan.fingerprints.map((f) => `  ${f}`).join("\n")}\nCompare them with the host's own (ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub on it).\n`);
 			const rl = createInterface({ input: process.stdin, output: process.stdout });
 			const answer = (await rl.question("Trust these keys? [y/N] ")).trim().toLowerCase();
 			rl.close();
 			if (answer !== "y" && answer !== "yes") return void process.stdout.write("Not trusted.\n");
-			await admin(configPath, "POST", `/admin/hosts/${bot}/trust`, { lines: scan.lines });
+			await admin(configPath, "POST", `/admin/hosts/${profile}/trust`, { lines: scan.lines });
 			return void process.stdout.write("Trusted.\n");
 		}
 		case "memory": {
-			const [bot, sub, ...words] = rest;
-			if (!bot) throw new ConfigError("usage: nhermes memory <bot> [search text | add <text> | rm <id>]");
-			if (sub === "add") return print(await admin(configPath, "POST", `/admin/memory/${bot}`, { text: words.join(" ") }));
-			if (sub === "rm") return print(await admin(configPath, "DELETE", `/admin/memory/${bot}/${words[0]}`));
+			const [profile, sub, ...words] = rest;
+			if (!profile) throw new ConfigError("usage: nhermes memory <profile> [search text | add <text> | rm <id>]");
+			if (sub === "add") return print(await admin(configPath, "POST", `/admin/memory/${profile}`, { text: words.join(" ") }));
+			if (sub === "rm") return print(await admin(configPath, "DELETE", `/admin/memory/${profile}/${words[0]}`));
 			const q = [sub, ...words].filter(Boolean).join(" ");
-			const r = (await admin(configPath, "GET", `/admin/memory/${bot}${q ? `?q=${encodeURIComponent(q)}` : ""}`)) as { items: { id: number; owner: string; pinned: number; body: string }[] };
+			const r = (await admin(configPath, "GET", `/admin/memory/${profile}${q ? `?q=${encodeURIComponent(q)}` : ""}`)) as { items: { id: number; owner: string; pinned: number; body: string }[] };
 			for (const m of r.items) process.stdout.write(`#${m.id} ${m.owner}${m.pinned ? " pinned" : ""}: ${m.body}\n`);
 			return;
 		}

@@ -76,7 +76,7 @@ function listView(root, providers, machine, mname) {
 		await loginsScreen();
 	});
 	const signOut = (p) => run(async () => {
-		if (!await ask(`Sign ${mname} out of ${p.name}? Bots that use it stop working until it is signed in again.`, "Sign out")) return;
+		if (!await ask(`Sign ${mname} out of ${p.name}? Profiles that use it stop working until it is signed in again.`, "Sign out")) return;
 		await api("DELETE", `${base(machine)}/providers/${encodeURIComponent(p.id)}`);
 		toast(`Signed out of ${p.name}`);
 		await loginsScreen();

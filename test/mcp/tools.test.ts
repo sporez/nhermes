@@ -1,11 +1,11 @@
-// MCP tools in bots (src/tools/mcp.ts): the `mcp:<server>` group, calls through a real chat with the faux
+// MCP tools in profiles (src/tools/mcp.ts): the `mcp:<server>` group, calls through a real chat with the faux
 // model, approvals for tools that are not read-only, what the model is told when a server is offline or a
 // call may have run, tool lists that change, deferred exposure with tool_search, redaction, and a restart
 // in the middle of a call.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
-import type { BotConfig, McpServerConfig } from "../../src/config.ts";
+import type { ProfileConfig, McpServerConfig } from "../../src/config.ts";
 import { decide } from "../../src/core/policy.ts";
 import type { SessionEvent } from "../../src/core/events.ts";
 import { registerSecret } from "../../src/log.ts";
@@ -22,11 +22,11 @@ const TOOLS = [
 
 type Finished = Extract<SessionEvent, { type: "tool.finished" }>;
 
-async function setup(server: (url: string) => McpServerConfig, bots?: BotConfig[], fake?: FakeMcpServer, tuning: Record<string, number> = {}) {
+async function setup(server: (url: string) => McpServerConfig, profiles?: ProfileConfig[], fake?: FakeMcpServer, tuning: Record<string, number> = {}) {
 	const t = await tempDir();
 	const mcp = fake ?? (await FakeMcpServer.start(TOOLS));
 	const { models, faux } = fauxModels();
-	const config = testConfig(t.dir, bots ?? [{ name: "main", default: true, instructions: "test", tools: ["memory", "mcp:cal"] }, { name: "other", instructions: "test", tools: ["memory"] }], { mcp: { servers: [server(mcp.url)] } });
+	const config = testConfig(t.dir, profiles ?? [{ name: "main", default: true, instructions: "test", tools: ["memory", "mcp:cal"] }, { name: "other", instructions: "test", tools: ["memory"] }], { mcp: { servers: [server(mcp.url)] } });
 	const core = await testCore(t.dir, { models, config, mcpTuning: { ...FAST, ...tuning } });
 	await online(core, "cal");
 	return {
@@ -51,8 +51,8 @@ function online(core: Awaited<ReturnType<typeof testCore>>, name: string): Promi
 	});
 }
 
-async function run(s: Awaited<ReturnType<typeof setup>>, bot: string, steps: ReturnType<typeof fauxAssistantMessage>[]) {
-	const session = await s.core.sessions.create(bot);
+async function run(s: Awaited<ReturnType<typeof setup>>, profile: string, steps: ReturnType<typeof fauxAssistantMessage>[]) {
+	const session = await s.core.sessions.create(profile);
 	const c = collect(s.core.hub, session.id);
 	s.faux.setResponses([...steps, fauxAssistantMessage([fauxText("done")])]);
 	await s.core.sessions.submit(session.id, "go");
@@ -62,7 +62,7 @@ async function run(s: Awaited<ReturnType<typeof setup>>, bot: string, steps: Ret
 
 const call = (name: string, args: Record<string, string> = {}) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
 
-test("a bot with mcp:cal calls its tools; a bot without the group has none; the prompt names the server", async () => {
+test("a profile with mcp:cal calls its tools; a profile without the group has none; the prompt names the server", async () => {
 	const s = await setup((url) => mcpServerConfig("cal", url, { description: "The owner's calendar", tools: { include: ["*"], exclude: [], readOnly: ["list_*"] } }));
 	try {
 		assert.deepEqual(s.core.toolGroups.get("mcp:cal")?.map((t) => t.name), ["mcp__cal__list_events", "mcp__cal__add_event"]);
@@ -72,14 +72,14 @@ test("a bot with mcp:cal calls its tools; a bot without the group has none; the 
 		assert.deepEqual(s.mcp.calls.map((c) => [c.name, c.args]), [["list_events", { day: "today" }]]);
 		const agent = await s.core.engine.agentModel(s.core.sessions.require(r.session.id).conversation_id);
 		assert.ok(agent.tools.includes("mcp__cal__add_event"));
-		const prompt = await s.core.deps.promptParts.at(-1)!(s.core.bots.require("main"), r.session.id);
+		const prompt = await s.core.deps.promptParts.at(-1)!(s.core.profiles.require("main"), r.session.id);
 		assert.match(prompt ?? "", /- cal: "The owner's calendar"\./);
 
 		const other = await run(s, "other", [call("mcp__cal__list_events")]);
 		assert.equal(other.finished[0]?.isError, true);
 		assert.match(other.finished[0]?.resultText ?? "", /not available/);
-		assert.equal(s.mcp.calls.length, 1, "a bot without the group never reaches the server");
-		assert.equal(await s.core.deps.promptParts.at(-1)!(s.core.bots.require("other"), ""), undefined);
+		assert.equal(s.mcp.calls.length, 1, "a profile without the group never reaches the server");
+		assert.equal(await s.core.deps.promptParts.at(-1)!(s.core.profiles.require("other"), ""), undefined);
 	} finally {
 		await s.cleanup();
 	}
@@ -260,7 +260,7 @@ test("a server's changed tool list reaches chats: new tools are callable, remove
 	}
 });
 
-test("include/exclude narrow what bots get; a disabled server declares nothing but its group stays valid", async () => {
+test("include/exclude narrow what profiles get; a disabled server declares nothing but its group stays valid", async () => {
 	const s = await setup((url) => mcpServerConfig("cal", url, { tools: { include: ["*"], exclude: ["add_*"], readOnly: [] } }));
 	try {
 		assert.deepEqual(s.core.toolGroups.get("mcp:cal")?.map((t) => t.name), ["mcp__cal__list_events"]);
@@ -272,7 +272,7 @@ test("include/exclude narrow what bots get; a disabled server declares nothing b
 		assert.equal(s.core.mcp.status()[0]?.state, "disabled");
 		const r = await run(s, "main", [call("mcp__cal__list_events")]);
 		assert.match(r.finished[0]?.resultText ?? "", /not available/);
-		assert.match((await s.core.deps.promptParts.at(-1)!(s.core.bots.require("main"), "")) ?? "", /turned off by the owner/);
+		assert.match((await s.core.deps.promptParts.at(-1)!(s.core.profiles.require("main"), "")) ?? "", /turned off by the owner/);
 	} finally {
 		await s.cleanup();
 	}
@@ -292,7 +292,7 @@ test("deferred exposure: the tools are found with tool_search and then called", 
 		assert.equal(finished[1]?.resultText, "list_events ok");
 		const agent = await s.core.engine.agentModel(conv);
 		assert.ok(agent.tools.includes("tool_search"));
-		const prompt = await s.core.deps.promptParts.at(-1)!(s.core.bots.require("main"), session.id);
+		const prompt = await s.core.deps.promptParts.at(-1)!(s.core.profiles.require("main"), session.id);
 		assert.match(prompt ?? "", /find them with tool_search/);
 	} finally {
 		await s.cleanup();
@@ -360,7 +360,7 @@ test("restart mid-call: a write is not run again (the model hears it was interru
 	}
 });
 
-test("a call that hangs holds up only its own chat: another bot answers meanwhile", async () => {
+test("a call that hangs holds up only its own chat: another profile answers meanwhile", async () => {
 	const s = await setup((url) => mcpServerConfig("cal", url, { timeoutS: 30 }), [
 		{ name: "main", default: true, instructions: "t", tools: ["mcp:cal"], approvals: { mode: "yolo" } },
 		{ name: "other", instructions: "t", tools: ["memory"] },

@@ -5,9 +5,9 @@ import { test } from "node:test";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { Connection, localDaemon } from "@earendil-works/pi-env";
 import { collect, fauxModels, tempDir, testConfig, testCore } from "../helpers.ts";
-import { DEFAULT_TOOL_GROUPS } from "../../src/core/bots.ts";
+import { DEFAULT_TOOL_GROUPS } from "../../src/core/profiles.ts";
 
-test("a bot with a host runs its shell tool through the pi-env daemon, and survives the daemon dying", async () => {
+test("a profile with a host runs its shell tool through the pi-env daemon, and survives the daemon dying", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const config = testConfig(dir, [
@@ -60,7 +60,7 @@ test("a bot with a host runs its shell tool through the pi-env daemon, and survi
 	}
 });
 
-test("high-impact commands on a trusted host bot still ask; routine ones do not", async () => {
+test("high-impact commands on a trusted host profile still ask; routine ones do not", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const config = testConfig(dir, [{ name: "nas", default: true, instructions: "nas", tools: [...DEFAULT_TOOL_GROUPS, "gateway"], host: { ssh: { host: "nas.invalid", cwd: dir } } }]);
@@ -69,7 +69,7 @@ test("high-impact commands on a trusted host bot still ask; routine ones do not"
 		const s = await core.sessions.create("nas");
 		const c = collect(core.hub, s.id);
 		faux.setResponses([
-			// rm -rf in a working dir is routine for a trusted bot; zpool destroy is not.
+			// rm -rf in a working dir is routine for a trusted profile; zpool destroy is not.
 			fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir -p junk && rm -rf junk && echo cleaned" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxToolCall("bash", { command: "zpool destroy tank" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("done")]),

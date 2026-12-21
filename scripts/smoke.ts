@@ -1,5 +1,5 @@
 // Live smoke test against a running gateway: one real model turn over the client API's socket (/api/v1/ws).
-// usage: node scripts/smoke.ts [port|host:port] [prompt]   (token from NHERMES_TOKEN, bot from NH_BOT)
+// usage: node scripts/smoke.ts [port|host:port] [prompt]   (token from NHERMES_TOKEN, profile from NH_PROFILE)
 import { ApiClient } from "../src/remote/api-client.ts";
 
 const target = process.argv[2] ?? "9119";
@@ -18,7 +18,7 @@ c.onEvent((e) => {
 		void c.call("approvals.answer", { id: a.id, choice: "once" });
 	}
 });
-const { session } = await c.call<{ session: { id: string; model: { provider: string; id: string } } }>("sessions.create", process.env.NH_BOT ? { botId: process.env.NH_BOT } : {});
+const { session } = await c.call<{ session: { id: string; model: { provider: string; id: string } } }>("sessions.create", process.env.NH_PROFILE ? { profileId: process.env.NH_PROFILE } : {});
 const sid = session.id;
 console.log(`session ${sid} on ${session.model.provider}/${session.model.id}`);
 const t0 = Date.now();

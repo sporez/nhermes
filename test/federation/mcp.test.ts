@@ -1,7 +1,7 @@
 // MCP servers in a network (docs/MCP.md, "Network"): a server belongs to the machine that configures it, and
-// other machines reach its tools only by delegating to a bot there (the call goes out from that machine,
-// a write's approval comes back to the chat that started it). Any panel, and the client API for a member's bot,
-// manage a member's servers once that machine allows bot edits; key values never travel.
+// other machines reach its tools only by delegating to a profile there (the call goes out from that machine,
+// a write's approval comes back to the chat that started it). Any panel, and the client API for a member's profile,
+// manage a member's servers once that machine allows profile edits; key values never travel.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -48,8 +48,8 @@ const api = (g: Gw) => v1(g.server.port);
 async function network(root: string, fake: FakeMcpServer) {
 	process.env.NHERMES_TOKEN = TOKEN;
 	process.env.TEST_FED_MCP_KEY = "fed-mcp-key-0123456789";
-	const a = await gateway(root, "alpha", "bots:\n  - name: main\n    default: true\n    tools: [delegate]\n");
-	const b = await gateway(root, "beta", `mcp:\n  servers:\n    cal:\n      url: ${fake.url}\n      headers:\n        Authorization: "Bearer {{secret:TEST_FED_MCP_KEY}}"\n      tools:\n        readOnly: ["list_*"]\nbots:\n  - name: nasbot\n    default: true\n    description: Has the calendar\n    tools: [mcp:cal]\n`);
+	const a = await gateway(root, "alpha", "profiles:\n  - name: main\n    default: true\n    tools: [delegate]\n");
+	const b = await gateway(root, "beta", `mcp:\n  servers:\n    cal:\n      url: ${fake.url}\n      headers:\n        Authorization: "Bearer {{secret:TEST_FED_MCP_KEY}}"\n      tools:\n        readOnly: ["list_*"]\nprofiles:\n  - name: nasbot\n    default: true\n    description: Has the calendar\n    tools: [mcp:cal]\n`);
 	await b.core.members.join(a.core.members.invite().code);
 	await Promise.all([a.core.roster.sync(), b.core.roster.sync()]);
 	await online(b.core, "cal");
@@ -63,7 +63,7 @@ async function close(...gws: Gw[]) {
 	}
 }
 
-test("a member's MCP tools are used by delegating to its bot: the call goes out from that machine, a write asks in the caller's chat", async () => {
+test("a member's MCP tools are used by delegating to its profile: the call goes out from that machine, a write asks in the caller's chat", async () => {
 	const { dir, cleanup } = await tempDir();
 	const fake = await FakeMcpServer.start([{ name: "list_events" }, { name: "add_event" }], { token: "fed-mcp-key-0123456789" });
 	const { a, b } = await network(dir, fake);
@@ -74,7 +74,7 @@ test("a member's MCP tools are used by delegating to its bot: the call goes out 
 		const s = await a.core.sessions.create("main");
 		const ev = collect(a.core.hub, s.id);
 		a.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("delegate", { bot: "nasbot-beta", task: "Put the dentist on Friday" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("delegate", { profile: "nasbot-beta", task: "Put the dentist on Friday" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("It is on the calendar.")]),
 		]);
 		b.faux.setResponses([
@@ -86,7 +86,7 @@ test("a member's MCP tools are used by delegating to its bot: the call goes out 
 		const asked = await ev.until((e) => e.type === "approval.requested", 15000);
 		if (asked.type !== "approval.requested") return;
 		assert.equal(asked.request.sessionId, s.id, "asked in the chat on alpha");
-		assert.equal(asked.request.bot, "nasbot-beta");
+		assert.equal(asked.request.profile, "nasbot-beta");
 		assert.match(asked.request.description, /use mcp__cal__add_event/);
 		assert.deepEqual(fake.calls.map((c) => c.name), ["list_events"], "the read-only call ran without asking; the write waits");
 		a.core.approvals.answer(asked.request.requestId, "once");
@@ -104,20 +104,20 @@ test("a member's MCP tools are used by delegating to its bot: the call goes out 
 	}
 });
 
-test("a member's MCP servers are managed from another panel and from the client API once that machine allows bot edits", async () => {
+test("a member's MCP servers are managed from another panel and from the client API once that machine allows profile edits", async () => {
 	const { dir, cleanup } = await tempDir();
 	const fake = await FakeMcpServer.start([{ name: "list_events" }, { name: "add_event" }], { token: "fed-mcp-key-0123456789" });
 	const { a, b } = await network(dir, fake);
 	try {
-		// Off by default: refused, and the client API's toggle for the member's bot too.
+		// Off by default: refused, and the client API's toggle for the member's profile too.
 		const refused = await panel(a, "GET", "/remote/beta/mcp");
 		assert.equal(refused.status, 403);
 		assert.match(refused.json.detail, /doesn't let other machines manage it/);
-		await assert.rejects(api(a)("PUT /mcp/servers/cal/bots/nasbot-beta", { enabled: false }), (e: { status: number }) => e.status === 403);
+		await assert.rejects(api(a)("PUT /mcp/servers/cal/profiles/nasbot-beta", { enabled: false }), (e: { status: number }) => e.status === 403);
 		// Reading and testing need no switch: the client shows the member's servers either way.
-		const read = await api(a)<{ items: { name: string; enabledForBot: boolean }[] }>("GET /mcp/servers", { botId: "nasbot-beta" });
+		const read = await api(a)<{ items: { name: string; enabledForProfile: boolean }[] }>("GET /mcp/servers", { profileId: "nasbot-beta" });
 		assert.deepEqual(read.items.map((x) => x.name), ["cal"]);
-		assert.equal((await api(a)<{ ok: boolean }>("POST /mcp/servers/cal/test", { botId: "nasbot-beta" })).ok, true);
+		assert.equal((await api(a)<{ ok: boolean }>("POST /mcp/servers/cal/test", { profileId: "nasbot-beta" })).ok, true);
 
 		assert.equal((await panel(b, "PATCH", "/network/settings", { managed: true })).status, 200);
 		const list = await panel(a, "GET", "/remote/beta/mcp");
@@ -140,11 +140,11 @@ test("a member's MCP servers are managed from another panel and from the client 
 		assert.equal((await panel(a, "DELETE", "/remote/beta/mcp/notes")).status, 200);
 		assert.deepEqual(b.core.config.mcp.servers.map((s) => s.name), ["cal"]);
 
-		// The client API with the member's bot selected: its toggle changes nasbot on beta.
-		await api(a)("PUT /mcp/servers/cal/bots/nasbot-beta", { enabled: false });
-		assert.deepEqual(b.core.bots.get("nasbot")?.toolGroups, []);
-		assert.equal((await api(a)<{ items: { enabledForBot: boolean }[] }>("GET /mcp/servers", { botId: "nasbot-beta" })).items[0]!.enabledForBot, false);
-		assert.equal((await api(a)<{ toolCount: number }>("POST /mcp/servers/cal/test", { botId: "nasbot-beta" })).toolCount, 2);
+		// The client API with the member's profile selected: its toggle changes nasbot on beta.
+		await api(a)("PUT /mcp/servers/cal/profiles/nasbot-beta", { enabled: false });
+		assert.deepEqual(b.core.profiles.get("nasbot")?.toolGroups, []);
+		assert.equal((await api(a)<{ items: { enabledForProfile: boolean }[] }>("GET /mcp/servers", { profileId: "nasbot-beta" })).items[0]!.enabledForProfile, false);
+		assert.equal((await api(a)<{ toolCount: number }>("POST /mcp/servers/cal/test", { profileId: "nasbot-beta" })).toolCount, 2);
 	} finally {
 		await close(a, b);
 		await fake.stop();

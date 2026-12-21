@@ -1,5 +1,5 @@
 // A throwaway two-machine network on this computer, for working on the web panel: "alpha" (port 9191)
-// and "beta" (port 9192) with a fake model, a few bots, memories, a job, a pending approval, and MCP
+// and "beta" (port 9192) with a fake model, a few profiles, memories, a job, a pending approval, and MCP
 // servers in each state (a fake one online, one offline, one missing its key), and a running space (fake cua).
 // usage: node scripts/panel-dev.ts   → open http://127.0.0.1:9191/panel/   (Ctrl-C stops and deletes it)
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -131,11 +131,11 @@ const piRun: Run = async (cmd, args, { cwd }) => {
 	return { code: 0, output: "" };
 };
 
-async function gateway(name: string, port: number, bots: string, extra = "") {
+async function gateway(name: string, port: number, profiles: string, extra = "") {
 	const dir = join(root, name);
 	const path = join(dir, "config.yaml");
 	mkdirSync(dir, { recursive: true });
-	writeFileSync(path, `# ${name} (panel dev)\nserver:\n  host: 127.0.0.1\n  port: ${port}\nnode:\n  name: ${name}\ndefaults:\n  model: faux/faux-1\nspaces:\n  cua: ${fakeCua}\n${extra}bots:\n${bots}`);
+	writeFileSync(path, `# ${name} (panel dev)\nserver:\n  host: 127.0.0.1\n  port: ${port}\nnode:\n  name: ${name}\ndefaults:\n  model: faux/faux-1\nspaces:\n  cua: ${fakeCua}\n${extra}profiles:\n${profiles}`);
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1", reasoning: true }, { id: "faux-2" }], tokensPerSecond: 200 });
 	const models = withFakeLogins(createModels());
 	models.setProvider(faux.provider);
@@ -181,11 +181,11 @@ b.core.members.setManaged(true);
 await b.core.members.join(a.core.members.invite().code);
 await Promise.all([a.core.roster.sync(), b.core.roster.sync()]);
 
-const main = a.core.bots.get("main")!;
+const main = a.core.profiles.get("main")!;
 a.core.memory.add(main, { body: "The Wi-Fi password is on the fridge.", pinned: true, source: "owner" });
 a.core.memory.add(main, { body: "Trash goes out on Tuesday night.", space: "household", source: "owner" });
-a.core.scheduler.create({ name: "Morning check", bot: "ops", prompt: "Check the disks.", schedule: "0 7 * * *" } as never);
-a.core.scheduler.create({ name: "Watch the backups", bot: "main", prompt: "Did last night's backup finish?", schedule: "every 6h", context: "continue", deliver: "chat", notify: "on_change" });
+a.core.scheduler.create({ name: "Morning check", profile: "ops", prompt: "Check the disks.", schedule: "0 7 * * *" } as never);
+a.core.scheduler.create({ name: "Watch the backups", profile: "main", prompt: "Did last night's backup finish?", schedule: "every 6h", context: "continue", deliver: "chat", notify: "on_change" });
 
 // One finished chat and one waiting for an approval.
 const s1 = await a.core.sessions.create("main");
@@ -197,7 +197,7 @@ a.faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "sudo
 await a.core.sessions.submit(s2.id, "Reboot the server");
 
 // Two reviewed calls: one Jev lets through, one it sends to the owner (left waiting in Status).
-// A space the ops bot opened, so the Status tab shows its Running spaces section.
+// A space the ops profile opened, so the Status tab shows its Running spaces section.
 await a.core.spaces.open("ops");
 
 for (const [prompt, command] of [["tidy the logs", "rm old.log"], ["how much ram is free", "cat ~/.config/nhermes/secrets.env"]] as const) {

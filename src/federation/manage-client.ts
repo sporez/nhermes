@@ -1,4 +1,4 @@
-// Calling another member's bot management API (/federation/manage/*, src/federation/manage.ts) from this
+// Calling another member's profile management API (/federation/manage/*, src/federation/manage.ts) from this
 // gateway: the panel and the client API both use it. A member's 401 means it no longer knows this machine,
 // which must not read as "sign in" to the caller, so it becomes a 502.
 import type { Core } from "../app.ts";

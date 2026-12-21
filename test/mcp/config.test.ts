@@ -1,5 +1,5 @@
 // MCP servers in config.yaml: parsing and its defaults, and the Settings edits that add, change and remove
-// a server (comments kept, a removed server's group taken off every bot, connections following live).
+// a server (comments kept, a removed server's group taken off every profile, connections following live).
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,7 +15,7 @@ const BASE = `server:
   port: 0
 defaults:
   model: faux/faux-1
-bots:
+profiles:
   - name: main
     default: true
     tools: [memory, mcp:cal] # calendar too
@@ -59,7 +59,7 @@ test("config: an MCP server's defaults, and the mistakes it refuses", async () =
 		writeFileSync(path, `${BASE}mcp:\n  servers:\n    cal:\n      url: https://mcp.example.com/mcp\n      maxResultKB: 256\n`);
 		assert.equal(loadConfig(path).mcp.servers[0]?.maxResultKB, 256);
 
-		// A bot listing a server that does not exist loads (with a warning): MCP never stops the gateway from starting.
+		// A profile listing a server that does not exist loads (with a warning): MCP never stops the gateway from starting.
 		lines.length = 0;
 		writeFileSync(path, BASE);
 		assert.deepEqual(loadConfig(path).mcp.servers, []);
@@ -71,7 +71,7 @@ test("config: an MCP server's defaults, and the mistakes it refuses", async () =
 	}
 });
 
-test("settings: add, edit and remove an MCP server; removing takes its group off every bot; connections follow", async () => {
+test("settings: add, edit and remove an MCP server; removing takes its group off every profile; connections follow", async () => {
 	const { dir, cleanup } = await tempDir();
 	process.env.NHERMES_TOKEN = TOKEN;
 	const path = join(dir, "config.yaml");
@@ -80,11 +80,11 @@ test("settings: add, edit and remove an MCP server; removing takes its group off
 	const { models } = fauxModels();
 	const core = await createCore(loadConfig(path), { models });
 	try {
-		assert.throws(() => core.settings.editBot("main", { tools: ["memory", "mcp:cal"] }), /unknown tool group mcp:cal/);
+		assert.throws(() => core.settings.editProfile("main", { tools: ["memory", "mcp:cal"] }), /unknown tool group mcp:cal/);
 		core.settings.addMcpServer("cal", { url: fake.url, description: "The owner's calendar", tools: { readOnly: ["list"] } });
 		assert.throws(() => core.settings.addMcpServer("cal", { url: fake.url }), /already exists/);
 		assert.throws(() => core.settings.addMcpServer("Bad", { url: fake.url }), /must match/);
-		core.settings.editBot("main", { tools: ["memory", "mcp:cal"] });
+		core.settings.editProfile("main", { tools: ["memory", "mcp:cal"] });
 		assert.equal(core.config.mcp.servers[0]?.description, "The owner's calendar");
 		await new Promise<void>((resolve) => {
 			const check = () => (core.mcp.status()[0]?.state === "online" ? resolve() : undefined);
@@ -111,7 +111,7 @@ test("settings: add, edit and remove an MCP server; removing takes its group off
 
 		core.settings.removeMcpServer("cal");
 		assert.deepEqual(core.config.mcp.servers, []);
-		assert.deepEqual(core.bots.get("main")?.toolGroups, ["memory"]);
+		assert.deepEqual(core.profiles.get("main")?.toolGroups, ["memory"]);
 		assert.doesNotMatch(readFileSync(path, "utf8"), /mcp/);
 		assert.deepEqual(core.mcp.status(), []);
 		assert.throws(() => core.settings.removeMcpServer("cal"), /unknown MCP server/);

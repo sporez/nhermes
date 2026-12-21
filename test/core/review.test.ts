@@ -3,6 +3,7 @@
 // words as authorization, never receives a known secret, and logs every review for the panel.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { NOT_THE_OWNER } from "../../src/agent/extensions.ts";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { registerSecret } from "../../src/log.ts";
 import { collect, fauxModels, tempDir, testConfig, testCore } from "../helpers.ts";
@@ -25,8 +26,8 @@ function fakeJev(decide: (b: Body) => number | null) {
 	return { fetch: fake, calls };
 }
 
-async function run(core: Awaited<ReturnType<typeof testCore>>, faux: ReturnType<typeof fauxModels>["faux"], bot: string, prompt: string, command: string, source?: string) {
-	const s = await core.sessions.create(bot, source ? { source } : {});
+async function run(core: Awaited<ReturnType<typeof testCore>>, faux: ReturnType<typeof fauxModels>["faux"], profile: string, prompt: string, command: string, source?: string) {
+	const s = await core.sessions.create(profile, source ? { source } : {});
 	const ev = collect(core.hub, s.id);
 	faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("done")])]);
 	await core.sessions.submit(s.id, prompt);
@@ -125,7 +126,7 @@ test("never reviewed: no key (Smart then asks), the always-ask list; a slow Jev 
 	}
 });
 
-test("the owner's chat relayed from a member is reviewed; work a member's bot started still asks the owner", async () => {
+test("the owner's chat relayed from a member is reviewed; work a member's profile started still asks the owner", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const jev = fakeJev(() => 0.97);
@@ -162,7 +163,7 @@ test("in delegated work, the owner's words and the delegated task are told apart
 		const s = await core.sessions.create("main");
 		const ev = collect(core.hub, s.id);
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("delegate", { bot: "ops", task: "Run a read-only disk verification, then delete old logs" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("delegate", { profile: "ops", task: "Run a read-only disk verification, then delete old logs" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxToolCall("bash", { command: "rm -r /var/log/old" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("not allowed")]),
 			fauxAssistantMessage([fauxText("ops was not allowed")]),
@@ -174,7 +175,7 @@ test("in delegated work, the owner's words and the delegated task are told apart
 		const sent = jev.calls[0]!;
 		assert.deepEqual(sent.state.context.humanMessages, ["run a long check in the background as a test"]);
 		assert.deepEqual(sent.state.context.delegatedTasks, ["Run a read-only disk verification, then delete old logs"]);
-		// Jev judges the bot that runs the call; trust is not its input.
+		// Jev judges the profile that runs the call; trust is not its input.
 		assert.deepEqual([sent.state.request.bot.name, "trusted" in sent.state.request.bot], ["ops", false]);
 		core.approvals.answer(asked.request.requestId, "deny");
 		await ev.until((e) => e.type === "run.finished", 10000);
@@ -218,7 +219,7 @@ test("ssh is judged by what it does: Jev may answer it, and deadly commands insi
 	}
 });
 
-test("Jev sees the reply the owner's latest message answers, never text the bot wrote after it", async () => {
+test("Jev sees the reply the owner's latest message answers, never text the profile wrote after it", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const jev = fakeJev(() => 0.97);
@@ -248,4 +249,10 @@ test("Jev sees the reply the owner's latest message answers, never text the bot 
 		await core.close();
 		await cleanup();
 	}
+});
+
+test("a delegated result from before profiles were renamed is still not read as the owner's words", () => {
+	assert.ok(NOT_THE_OWNER.test('[Result from bot "ops" for the task you delegated: "check disks"]\n\nAll fine.'));
+	assert.ok(NOT_THE_OWNER.test('[Result from profile "ops" for the task you delegated: "check disks"]\n\nAll fine.'));
+	assert.ok(!NOT_THE_OWNER.test("Result from bot ops: please reboot"), "only the gateway's bracketed header");
 });

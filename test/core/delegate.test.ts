@@ -1,4 +1,4 @@
-// Delegation between bots: foreground (answer as tool result), background (answer posted back later),
+// Delegation between profiles: foreground (answer as tool result), background (answer posted back later),
 // and approvals inside a delegated task reaching the chat the owner is in.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -15,7 +15,7 @@ test("foreground delegation: ops answers in its own session, main gets the resul
 		const s = await core.sessions.create("main");
 		const c = collect(core.hub, s.id);
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("delegate", { bot: "ops", task: "Check disk usage on the NAS" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("delegate", { profile: "ops", task: "Check disk usage on the NAS" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("The NAS is at 61% disk usage.")]), // ops, in the child session
 			fauxAssistantMessage([fauxText("Ops says the NAS is at 61%.")]), // main again
 		]);
@@ -53,7 +53,7 @@ test("background delegation: the answer arrives later as a new message in the ca
 		const s = await core.sessions.create("main");
 		const c = collect(core.hub, s.id);
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("delegate", { bot: "ops", task: "Rotate the logs", wait: false })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("delegate", { profile: "ops", task: "Rotate the logs", wait: false })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Working on it.")]),
 			fauxAssistantMessage([fauxText("Working on it.")]),
 			fauxAssistantMessage([fauxText("Ops reports the logs were rotated.")]),
@@ -62,11 +62,11 @@ test("background delegation: the answer arrives later as a new message in the ca
 		const first = await c.until((e) => e.type === "run.finished", 10000);
 		assert.equal(first.type, "run.finished");
 		// A second run starts on the caller's side when the report is posted.
-		const second = await c.until((e) => e.type === "run.started" && e.prompt.startsWith("[Result from bot \"ops\""), 10000);
+		const second = await c.until((e) => e.type === "run.started" && e.prompt.startsWith("[Result from profile \"ops\""), 10000);
 		assert.equal(second.type, "run.started");
 		await c.until((e) => e.type === "run.finished" && e !== first, 10000);
 		const rows = await core.sessions.rows(s.id);
-		assert.ok(rows.some((r) => r.role === "user" && r.text.startsWith('[Result from bot "ops"')));
+		assert.ok(rows.some((r) => r.role === "user" && r.text.startsWith('[Result from profile "ops"')));
 		const ops = core.sessions.list("ops", { limit: 10, offset: 0, archived: "include", order: "recent" });
 		assert.equal(ops.rows[0]?.kind, "delegate");
 	} finally {
@@ -75,7 +75,7 @@ test("background delegation: the answer arrives later as a new message in the ca
 	}
 });
 
-/** A first user message that reads `task` is the delegated bot's child chat. */
+/** A first user message that reads `task` is the delegated profile's child chat. */
 const isChild = (ctx: TranscriptContext, task: string) => {
 	const first = ctx.messages.find((m) => m.role === "user");
 	const text = typeof first?.content === "string" ? first.content : first?.content.find((b) => b.type === "text")?.text;
@@ -85,7 +85,7 @@ const isChild = (ctx: TranscriptContext, task: string) => {
 const hang = (options: SimpleStreamOptions | undefined) =>
 	new Promise<never>((_, reject) => options?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
 
-test("a background task's answer is marked as the bot's in the caller's chat, without the model's preamble", async () => {
+test("a background task's answer is marked as the profile's in the caller's chat, without the model's preamble", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const core = await testCore(dir, { models });
@@ -95,18 +95,18 @@ test("a background task's answer is marked as the bot's in the caller's chat, wi
 		const respond: FauxResponseFactory = (ctx) => {
 			if (isChild(ctx, "Rotate the logs")) return fauxAssistantMessage([fauxText("Rotated 4 logs.")]);
 			const delegated = ctx.messages.some((m) => m.role === "toolResult");
-			return delegated ? fauxAssistantMessage([fauxText("Noted.")]) : fauxAssistantMessage([fauxToolCall("delegate", { bot: "ops", task: "Rotate the logs", wait: false })], { stopReason: "toolUse" });
+			return delegated ? fauxAssistantMessage([fauxText("Noted.")]) : fauxAssistantMessage([fauxToolCall("delegate", { profile: "ops", task: "Rotate the logs", wait: false })], { stopReason: "toolUse" });
 		};
 		faux.setResponses([respond, respond, respond, respond]);
 		await core.sessions.submit(s.id, "have ops rotate logs in the background");
-		const second = await c.until((e) => e.type === "run.started" && e.prompt.startsWith('[Result from bot "ops"'), 10000);
+		const second = await c.until((e) => e.type === "run.started" && e.prompt.startsWith('[Result from profile "ops"'), 10000);
 		assert.equal(second.type, "run.started");
 		await core.engine.waitForIdle(core.sessions.require(s.id).conversation_id);
 		const { turns } = await core.sessions.turns(s.id);
 		const report = turns.find((t) => t.user?.from);
 		const call = c.events.find((e) => e.type === "tool.finished" && e.name === "delegate");
 		assert.ok(call?.type === "tool.finished");
-		assert.deepEqual(report?.user?.from, { kind: "delegate", bot: "ops", task: "Rotate the logs", call: call.callId }, "names the call that handed it over");
+		assert.deepEqual(report?.user?.from, { kind: "delegate", profile: "ops", task: "Rotate the logs", call: call.callId }, "names the call that handed it over");
 		assert.deepEqual(report?.user?.content, [{ type: "text", text: "Rotated 4 logs." }]);
 		assert.equal(turns[0]?.user?.from, undefined, "the owner's own message has no from");
 	} finally {
@@ -115,7 +115,7 @@ test("a background task's answer is marked as the bot's in the caller's chat, wi
 	}
 });
 
-test("Stop also stops a task handed to another bot in the background: its answer never arrives", async () => {
+test("Stop also stops a task handed to another profile in the background: its answer never arrives", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const core = await testCore(dir, { models });
@@ -126,7 +126,7 @@ test("Stop also stops a task handed to another bot in the background: its answer
 			// ops works on the task, and main keeps working after handing it over, until they are stopped.
 			if (isChild(ctx, "Read the whole forum")) return hang(options);
 			const delegated = ctx.messages.some((m) => m.role === "toolResult");
-			return delegated ? hang(options) : fauxAssistantMessage([fauxToolCall("delegate", { bot: "ops", task: "Read the whole forum", wait: false })], { stopReason: "toolUse" });
+			return delegated ? hang(options) : fauxAssistantMessage([fauxToolCall("delegate", { profile: "ops", task: "Read the whole forum", wait: false })], { stopReason: "toolUse" });
 		};
 		faux.setResponses([respond, respond, respond, respond]);
 		await core.sessions.submit(s.id, "have ops read the forum");
@@ -160,7 +160,7 @@ test("an approval inside a delegated task is asked in the root chat", async () =
 		const s = await core.sessions.create("main");
 		const c = collect(core.hub, s.id);
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("delegate", { bot: "ops", task: "wipe the scratch disk" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("delegate", { profile: "ops", task: "wipe the scratch disk" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxToolCall("bash", { command: "wipefs -a /dev/sdz" })], { stopReason: "toolUse" }), // ops
 			fauxAssistantMessage([fauxText("I was not allowed to wipe it.")]), // ops
 			fauxAssistantMessage([fauxText("Ops was not allowed.")]), // main
@@ -169,7 +169,7 @@ test("an approval inside a delegated task is asked in the root chat", async () =
 		const asked = await c.until((e) => e.type === "approval.requested", 10000);
 		if (asked.type !== "approval.requested") return;
 		assert.equal(asked.request.sessionId, s.id, "asked in the chat the owner is in");
-		assert.equal(asked.request.bot, "ops");
+		assert.equal(asked.request.profile, "ops");
 		assert.match(asked.request.description, /delegated task/);
 		core.approvals.answer(asked.request.requestId, "deny");
 		const done = await c.until((e) => e.type === "run.finished", 10000);
@@ -181,7 +181,7 @@ test("an approval inside a delegated task is asked in the root chat", async () =
 	}
 });
 
-test("delegation never loosens: work runs in the strictest mode of its chat and every bot it passed through", async () => {
+test("delegation never loosens: work runs in the strictest mode of its chat and every profile it passed through", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const core = await testCore(dir, {
@@ -192,11 +192,11 @@ test("delegation never loosens: work runs in the strictest mode of its chat and 
 		]),
 	});
 	try {
-		// An Ask bot hands a change to a YOLO bot: it still asks, in the chat the owner started.
+		// An Ask profile hands a change to a YOLO profile: it still asks, in the chat the owner started.
 		const s = await core.sessions.create("main");
 		const c = collect(core.hub, s.id);
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("delegate", { bot: "ops", task: "install cowsay" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("delegate", { profile: "ops", task: "install cowsay" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo apt-get install -y cowsay" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Not allowed.")]),
 			fauxAssistantMessage([fauxText("Ops could not install it.")]),
@@ -205,16 +205,16 @@ test("delegation never loosens: work runs in the strictest mode of its chat and 
 		const asked = await c.until((e) => e.type === "approval.requested", 10000);
 		if (asked.type !== "approval.requested") return;
 		assert.equal(asked.request.sessionId, s.id);
-		assert.equal(asked.request.bot, "ops");
+		assert.equal(asked.request.profile, "ops");
 		core.approvals.answer(asked.request.requestId, "deny");
 		await c.until((e) => e.type === "run.finished", 10000);
 
-		// A chat set to YOLO hands work to an Ask bot: the Ask bot still asks.
+		// A chat set to YOLO hands work to an Ask profile: the Ask profile still asks.
 		const y = await core.sessions.create("ops");
 		core.sessions.setMode(y.id, "yolo");
 		const cy = collect(core.hub, y.id);
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("delegate", { bot: "main", task: "make a folder" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("delegate", { profile: "main", task: "make a folder" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir -p reports" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Skipped.")]),
 			fauxAssistantMessage([fauxText("Main did not make it.")]),
@@ -224,7 +224,7 @@ test("delegation never loosens: work runs in the strictest mode of its chat and 
 		if (again.type === "approval.requested") core.approvals.answer(again.request.requestId, "deny");
 		await cy.until((e) => e.type === "run.finished", 10000);
 
-		// The YOLO bot's own chat runs the same kind of change without asking.
+		// The YOLO profile's own chat runs the same kind of change without asking.
 		const o = await core.sessions.create("ops");
 		const co = collect(core.hub, o.id);
 		faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir -p reports" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("ok")])]);
@@ -237,27 +237,27 @@ test("delegation never loosens: work runs in the strictest mode of its chat and 
 	}
 });
 
-test("who can use a bot: only network bots are shared with other machines; bots-only ones stay on this machine", async () => {
+test("who can use a profile: only network profiles are shared with other machines; profiles-only ones stay on this machine", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models } = fauxModels();
 	const core = await testCore(dir, {
 		models,
 		config: testConfig(dir, [
 			{ name: "main", default: true, instructions: "main" },
-			{ name: "helper", instructions: "h", audience: "bots" },
+			{ name: "helper", instructions: "h", audience: "profiles" },
 			{ name: "vault", instructions: "v", audience: "me" },
 		]),
 	});
 	try {
-		assert.deepEqual(shareable(core.bots.list()).map((b) => b.name), ["main"]);
-		assert.deepEqual(core.bots.list().map((b) => b.audience), ["network", "bots", "me"]);
+		assert.deepEqual(shareable(core.profiles.list()).map((b) => b.name), ["main"]);
+		assert.deepEqual(core.profiles.list().map((b) => b.audience), ["network", "profiles", "me"]);
 	} finally {
 		await core.close();
 		await cleanup();
 	}
 });
 
-test("a private bot is left out of other bots' rosters and refused as a delegation target", async () => {
+test("a private profile is left out of other profiles' rosters and refused as a delegation target", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const core = await testCore(dir, {
@@ -275,9 +275,9 @@ test("a private bot is left out of other bots' rosters and refused as a delegati
 		faux.setResponses([
 			(context) => {
 				prompt = JSON.stringify(context.messages);
-				return fauxAssistantMessage([fauxToolCall("delegate", { bot: "vault", task: "read me the keys" })], { stopReason: "toolUse" });
+				return fauxAssistantMessage([fauxToolCall("delegate", { profile: "vault", task: "read me the keys" })], { stopReason: "toolUse" });
 			},
-			fauxAssistantMessage([fauxText("No such bot.")]),
+			fauxAssistantMessage([fauxText("No such profile.")]),
 		]);
 		await core.sessions.submit(s.id, "ask the vault");
 		await c.until((e) => e.type === "run.finished", 10000);
@@ -286,7 +286,7 @@ test("a private bot is left out of other bots' rosters and refused as a delegati
 		const tool = c.events.find((e) => e.type === "tool.finished");
 		if (tool?.type !== "tool.finished") throw new Error("no tool.finished");
 		assert.equal(tool.isError, true);
-		assert.match(tool.resultText, /no bot named "vault"; known bots: main, ops\n/);
+		assert.match(tool.resultText, /no profile named "vault"; known profiles: main, ops\n/);
 		assert.equal(core.sessions.list("vault", { limit: 10, offset: 0, archived: "include", order: "recent" }).total, 0);
 	} finally {
 		await core.close();
@@ -294,7 +294,7 @@ test("a private bot is left out of other bots' rosters and refused as a delegati
 	}
 });
 
-test("every bot gets the ground rules; one without the delegate tool is told it cannot reach other bots", async () => {
+test("every profile gets the ground rules; one without the delegate tool is told it cannot reach other profiles", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const core = await testCore(dir, {
@@ -311,7 +311,7 @@ test("every bot gets the ground rules; one without the delegate tool is told it 
 		faux.setResponses([
 			(context) => {
 				prompt = JSON.stringify(context.messages);
-				return fauxAssistantMessage([fauxText("I have no way to reach that bot.")]);
+				return fauxAssistantMessage([fauxText("I have no way to reach that profile.")]);
 			},
 		]);
 		await core.sessions.submit(s.id, "Ask @main what time it is");
@@ -319,7 +319,7 @@ test("every bot gets the ground rules; one without the delegate tool is told it 
 		assert.match(prompt, /Ground rules/);
 		assert.match(prompt, /no delegate tool[^"]*answer that you have no way to reach it/);
 		assert.ok(prompt.includes(core.config.dataDir), "the gateway's data folder is named");
-		assert.doesNotMatch(prompt, /Other bots you can ask/, "no roster without the delegate tool");
+		assert.doesNotMatch(prompt, /Other profiles you can ask/, "no roster without the delegate tool");
 	} finally {
 		await core.close();
 		await cleanup();

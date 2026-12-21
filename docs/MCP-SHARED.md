@@ -9,35 +9,35 @@ section proposed it.
 - [x] S1. The shared list on each member: fetched with the roster, kept while the home machine is away, nudged on change (b04b4b9)
 - [x] S2. Calls over the member link: `/federation/mcp/call`, outcomes, cancellation, timeouts, logs on both sides (8a1cdcb)
 - [x] S3. Shared servers' tools on a member: tool groups, names, the prompt, approvals, read-only (3110607)
-- [x] S4. Client API, panel and CLI: share with machines, shared servers in a member's list, bots on or off (07c0bbe, 57fbfe9, 4609be3)
+- [x] S4. Client API, panel and CLI: share with machines, shared servers in a member's list, profiles on or off (07c0bbe, 57fbfe9, 4609be3)
 - [x] S5. The nHermes app (Mac, iPhone, iPad) (app: 2fe667b, 76fb60f, c58903a)
 - [ ] S6. Live: a server shared from one deployed machine to the others
 
 ## Goal
 
 The owner adds an MCP server once, on the machine that should run it (its **home**), signs in there once if it
-needs a sign-in, and ticks the other machines that may use it. Bots on those machines get it like a local server:
-the owner turns it on for a bot, the bot calls its tools, and the call is made by the home machine. Nothing is
+needs a sign-in, and ticks the other machines that may use it. Profiles on those machines get it like a local server:
+the owner turns it on for a profile, the profile calls its tools, and the call is made by the home machine. Nothing is
 configured twice, no key or token leaves the home machine, and a server only one machine can reach (a service on a
 laptop's `127.0.0.1`, such as MacBridge) is usable from every machine it is shared with.
 
 ## Where we start
 
-- **A server belongs to one gateway** (`docs/MCP.md`, decision 8): only that gateway connects, only its bots get
-  `mcp:<server>`. Another machine reaches it only by delegating to one of those bots: a whole extra model turn,
-  and the bot on the home machine must have the server.
-- **Members already share their bots** (`docs/FEDERATION.md`, F4): `GET /federation/roster` publishes the shareable
-  bots, every member fetches every other's list on a timer and after membership changes (`src/federation/roster.ts`),
-  keeps the last list in `app.sqlite` (`remote_bots`) so an offline member's bots stay listed, and names them
-  `<bot>-<node>`. Text from another machine that reaches prompts is cleaned and capped.
+- **A server belongs to one gateway** (`docs/MCP.md`, decision 8): only that gateway connects, only its profiles get
+  `mcp:<server>`. Another machine reaches it only by delegating to one of those profiles: a whole extra model turn,
+  and the profile on the home machine must have the server.
+- **Members already share their profiles** (`docs/FEDERATION.md`, F4): `GET /federation/roster` publishes the shareable
+  profiles, every member fetches every other's list on a timer and after membership changes (`src/federation/roster.ts`),
+  keeps the last list in `app.sqlite` (`remote_profiles`) so an offline member's profiles stay listed, and names them
+  `<profile>-<node>`. Text from another machine that reaches prompts is cleaned and capped.
 - **Member calls** go over the TLS-PSK port (`Members.call`, 10 s default timeout, no abort signal today).
   `/federation/manage/…` routes run behind the home machine's "Let my other machines manage this one" switch.
 - **MCP tools** (`src/tools/mcp.ts`): one Durable tool per exposed tool of each server, group `mcp:<server>`, named
-  `mcp__<server>__<tool>`, `replay: "safe"` only when read-only. The prompt names a bot's servers and the owner's
+  `mcp__<server>__<tool>`, `replay: "safe"` only when read-only. The prompt names a profile's servers and the owner's
   descriptions. `lookup(name)` tells the policy whether a tool is read-only. Results are redacted, then cut to the
   server's `maxResultKB`, and may carry structured data for cards.
 - **Approvals** are decided on the machine where the work runs, under the strictest mode of the chat and every
-  bot it passed through (`docs/PERMISSIONS.md`). Reading never asks.
+  profile it passed through (`docs/PERMISSIONS.md`). Reading never asks.
 - **Sign-ins** stay on the machine that uses them (`docs/MCP-OAUTH.md`), and the app can already sign in to a
   member's server.
 
@@ -47,11 +47,11 @@ laptop's `127.0.0.1`, such as MacBridge) is usable from every machine it is shar
    `share`: a list of member names, or `all` (every member, including ones that join later). Without `share`, the
    server is local, as today. Changing a member's `share` from another machine is a managed change (the home's
    switch), like any other edit of its servers. Nothing is needed on the receiving machine: it gets the server's
-   tools, and no bot has them until the owner turns them on for it.
+   tools, and no profile has them until the owner turns them on for it.
 2. **A shared server appears on a member as `<server>-<home>`** (group `mcp:glim-hermes`, tools
-   `mcp__glim_hermes__<tool>`), as remote bots are named. That keeps names unique across machines, says in every
+   `mcp__glim_hermes__<tool>`), as remote profiles are named. That keeps names unique across machines, says in every
    prompt and approval card where the call runs, and lets a member have a local server with the same name. A
-   remote name that collides with a local one is skipped and reported, as for bots.
+   remote name that collides with a local one is skipped and reported, as for profiles.
 3. **The home publishes, members fetch.** `GET /federation/mcp/shared` answers the servers shared with the calling
    member: name, the owner's description, state (online, offline, needs a sign-in, …), the last tool list (names,
    descriptions, schemas, read-only, deferred), `maxResultKB`, `timeoutS`, `maxTimeoutS`. Never URLs, headers, keys or tokens.
@@ -59,10 +59,10 @@ laptop's `127.0.0.1`, such as MacBridge) is usable from every machine it is shar
    (`remote_mcp`), so a server whose home is offline keeps its tools declared, as a local server that went offline
    does (`docs/MCP.md`, "Down servers"). The home nudges the members it shares with (`POST /federation/mcp/changed`,
    no body) when a shared server's tools, state or `share` change, so a change arrives in seconds, not minutes.
-   Tool text from another machine is cleaned and capped like remote bot descriptions.
+   Tool text from another machine is cleaned and capped like remote profile descriptions.
 4. **A call is made by the home machine.** The member's tool sends `POST /federation/mcp/call` (`server`, `tool`,
    `args`) over the PSK link. The home checks that the server is shared with that member and the tool is exposed,
-   then calls it through its own connection (`McpServers.call`), exactly as for its own bots, and answers the raw
+   then calls it through its own connection (`McpServers.call`), exactly as for its own profiles, and answers the raw
    MCP result (bounded: 1 MiB) or the outcome. The member then redacts, cuts to the published `maxResultKB` and
    builds cards as for a local result.
    - **Outcomes keep their meaning across the hop.** Home unreachable before sending: "not sent" ("hermes is
@@ -76,7 +76,7 @@ laptop's `127.0.0.1`, such as MacBridge) is usable from every machine it is shar
      (they would need a streamed answer); on the member a long call shows as running until it ends.
    - **Logs:** the home logs every shared call with the member's name (`mcp call … for media`), never arguments;
      the member logs its side as for a local call.
-5. **Approvals are decided where the call starts, and only there.** The calling machine's bot and chat decide,
+5. **Approvals are decided where the call starts, and only there.** The calling machine's profile and chat decide,
    with the read-only flags the home published (which come from the home owner's `tools.readOnly` and
    `trustReadOnlyHint`). The home does not ask again: sharing the server with that machine was the owner's
    decision. Delegation still never loosens: a call from a delegated chain runs under that chain's mode on the
@@ -86,10 +86,10 @@ laptop's `127.0.0.1`, such as MacBridge) is usable from every machine it is shar
    sees the server's URL, headers, keys or tokens.
 7. **Who owns what in the UI.** The home's server editor and detail get **Share with**: a switch per member and
    "All my machines". A member's MCP list shows shared servers under their home ("From hermes"): state, tools,
-   the bots on this machine that have them (toggled here, since that is this machine's setting), and Sign In,
+   the profiles on this machine that have them (toggled here, since that is this machine's setting), and Sign In,
    Test and Edit going to the home. Removing a shared server is done on its home.
 8. **Local servers are unchanged.** Sharing is opt-in per server; a gateway with no `share` behaves exactly as
-   today. Delegating to a bot on the home machine still works for everything else.
+   today. Delegating to a profile on the home machine still works for everything else.
 
 ## Phases
 
@@ -119,7 +119,7 @@ the home's server).
 
 ### S3. Tools on a member
 
-Test budget: +3 (groups and names from the shared list, a bot gets them only when turned on; the policy uses the
+Test budget: +3 (groups and names from the shared list, a profile gets them only when turned on; the policy uses the
 published read-only flags, so a write asks and a read doesn't; the prompt says where the server runs).
 
 `McpTools` gains shared servers as a second source (same registration code, a different `call`), `lookup` covers
@@ -130,7 +130,7 @@ them, the prompt part says "runs on hermes", `toolGroups` lists `mcp:<server>-<h
 Test budget: +2 (`mcp.list` on a member lists shared servers with `home`; `mcp.update` with `share` on the home,
 and from another machine only under its switch).
 
-API: `MCPServer.share` (home) and `home` (a member's view of a shared server); `mcp.setForBot` works for shared
+API: `MCPServer.share` (home) and `home` (a member's view of a shared server); `mcp.setForProfile` works for shared
 servers; `mcp.changed` when the shared list changes. Panel: Share with on the home's editor and detail, "From
 <home>" on members. CLI: `nhermes mcp share <name> <member…|all>`, `nhermes mcp unshare <name> <member…>`.
 
@@ -140,12 +140,12 @@ Test budget: +3 in NHermesKit (decoding `share` and `home`, the share update, th
 home).
 
 Settings ▸ MCP: Share with on the home's server, shared servers listed under each member with their home named,
-bots toggled locally, Sign In / Test / Edit routed to the home. Checked on Mac and iPhone, light and dark.
+profiles toggled locally, Sign In / Test / Edit routed to the home. Checked on Mac and iPhone, light and dark.
 
 ### S6. Live
 
 Share a server from the machine that runs it to the others (for example a pay-per-call server from the always-on
-machine, or MacBridge from a Mac), turn it on for a bot on another machine, call a tool, take the home offline and
+machine, or MacBridge from a Mac), turn it on for a profile on another machine, call a tool, take the home offline and
 see the "not sent" answer, bring it back. Record it in `docs/STATUS.md`.
 
 ## Risks

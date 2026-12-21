@@ -30,7 +30,7 @@ test("a due job runs in its own session without a client and records history; th
 	const notifier = new Recorder();
 	const core = await testCore(dir, { models, notifier });
 	try {
-		const job = core.scheduler.create({ name: "Disk check", bot: "ops", prompt: "Check disk usage", schedule: "every 1h", notify: "always" });
+		const job = core.scheduler.create({ name: "Disk check", profile: "ops", prompt: "Check disk usage", schedule: "every 1h", notify: "always" });
 		assert.ok(job.next_run_at! > Date.now() / 1000);
 		faux.setResponses([fauxAssistantMessage([fauxText("All disks below 70%.")])]);
 		const due = job.next_run_at! + 1;
@@ -45,14 +45,14 @@ test("a due job runs in its own session without a client and records history; th
 		assert.equal(after.next_run_at, job.next_run_at! + 3600);
 		const session = core.sessions.require(after.session_id!);
 		assert.equal(session.kind, "job");
-		assert.equal(session.bot, "ops");
+		assert.equal(session.profile, "ops");
 		assert.equal(session.title, "Disk check");
 		// The chat shows the task's prompt, marked as the task's, without the lines the model reads before it.
 		const [first] = (await core.sessions.turns(session.id)).turns;
 		assert.deepEqual(first?.user?.from, { kind: "schedule", job: job.id, name: "Disk check" });
 		assert.deepEqual(first?.user?.content, [{ type: "text", text: "Check disk usage" }]);
 		await until(() => notifier.sent.length > 0 || undefined);
-		assert.deepEqual(notifier.sent[0], { title: "Disk check", message: "All disks below 70%.", priority: 0, sessionId: session.id, bot: "ops" });
+		assert.deepEqual(notifier.sent[0], { title: "Disk check", message: "All disks below 70%.", priority: 0, sessionId: session.id, profile: "ops" });
 
 		// A second run starts from a fresh context but in the same session.
 		faux.setResponses([fauxAssistantMessage([fauxText("Still fine.")])]);
@@ -79,7 +79,7 @@ test("context: continue keeps one thread across runs; fresh (default) starts eac
 			return fauxAssistantMessage([fauxText(text)]);
 		};
 		const runTwice = async (context: "fresh" | "continue") => {
-			const job = core.scheduler.create({ name: `Watch ${context}`, bot: "main", prompt: "check", schedule: "every 1h", context });
+			const job = core.scheduler.create({ name: `Watch ${context}`, profile: "main", prompt: "check", schedule: "every 1h", context });
 			assert.equal(job.context, context);
 			seen.length = 0;
 			faux.setResponses([reply(`first-${context}-marker`), reply("second")]);
@@ -91,8 +91,8 @@ test("context: continue keeps one thread across runs; fresh (default) starts eac
 		};
 		assert.ok((await runTwice("continue")).includes("first-continue-marker"), "the second run sees the first run");
 		assert.ok(!(await runTwice("fresh")).includes("first-fresh-marker"), "a fresh run does not");
-		assert.equal(core.scheduler.create({ name: "Default", bot: "main", prompt: "x", schedule: "every 1h" }).context, "fresh");
-		assert.throws(() => core.scheduler.create({ name: "Bad", bot: "main", prompt: "x", schedule: "every 1h", context: "forever" as never }), /context must be/);
+		assert.equal(core.scheduler.create({ name: "Default", profile: "main", prompt: "x", schedule: "every 1h" }).context, "fresh");
+		assert.throws(() => core.scheduler.create({ name: "Bad", profile: "main", prompt: "x", schedule: "every 1h", context: "forever" as never }), /context must be/);
 		const job = core.scheduler.list()[0]!;
 		assert.throws(() => core.scheduler.update(job.id, { context: "x" as never }), /context must be/);
 		assert.equal(core.scheduler.update(job.id, { context: "fresh" }).context, "fresh");
@@ -109,7 +109,7 @@ test("overlap is skipped, long-missed occurrences are recorded as missed, recent
 	models.setProvider(faux.provider);
 	const core = await testCore(dir, { models, notifier: new Recorder() });
 	try {
-		const job = core.scheduler.create({ name: "Slow", bot: "main", prompt: "work", schedule: "every 1h", catchUpS: 1800 });
+		const job = core.scheduler.create({ name: "Slow", profile: "main", prompt: "work", schedule: "every 1h", catchUpS: 1800 });
 		faux.setResponses([fauxAssistantMessage([fauxText("slow answer ".repeat(60))]), fauxAssistantMessage([fauxText("caught up")])]);
 		const t0 = job.next_run_at!;
 		await core.scheduler.tick(t0 + 1);
@@ -148,7 +148,7 @@ test("a run in progress at shutdown finishes after restart, once", async () => {
 	ma.setProvider(a.provider);
 	let core = await testCore(dir, { models: ma, config, notifier: new Recorder() });
 	try {
-		const job = core.scheduler.create({ name: "Report", bot: "main", prompt: "write the report", schedule: "every 1d" });
+		const job = core.scheduler.create({ name: "Report", profile: "main", prompt: "write the report", schedule: "every 1d" });
 		a.setResponses([fauxAssistantMessage([fauxText("partial report ".repeat(100))])]);
 		await core.scheduler.trigger(job.id);
 		await new Promise((r) => setTimeout(r, 150));
@@ -177,8 +177,8 @@ test("a scheduled run's change asks the owner and waits; a denied step is report
 	const core = await testCore(dir, { models, notifier });
 	core.config.defaults.approvals = "smart";
 	try {
-		const job = core.scheduler.create({ name: "Cleanup", bot: "main", prompt: "free disk space", schedule: "every 1d", notify: "on_error" });
-		assert.equal(job.mode, null, "the bot's mode unless the owner sets one");
+		const job = core.scheduler.create({ name: "Cleanup", profile: "main", prompt: "free disk space", schedule: "every 1d", notify: "on_error" });
+		assert.equal(job.mode, null, "the profile's mode unless the owner sets one");
 		faux.setResponses([
 			fauxAssistantMessage([fauxToolCall("bash", { command: "rm -rf /var/cache/old && echo freed" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("I could not delete the cache without approval.")]),
@@ -199,13 +199,13 @@ test("a scheduled run's change asks the owner and waits; a denied step is report
 	}
 });
 
-test("a task's own mode is the owner's: YOLO runs its changes; the bot's schedule tools cannot set one", async () => {
+test("a task's own mode is the owner's: YOLO runs its changes; the profile's schedule tools cannot set one", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const core = await testCore(dir, { models });
 	core.config.defaults.approvals = "ask";
 	try {
-		const job = core.scheduler.create({ name: "Tidy", bot: "main", prompt: "tidy up", schedule: "every 1d", mode: "yolo" });
+		const job = core.scheduler.create({ name: "Tidy", profile: "main", prompt: "tidy up", schedule: "every 1d", mode: "yolo" });
 		faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir -p tidy" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Tidied.")])]);
 		await core.scheduler.trigger(job.id);
 		const run = await until(() => core.scheduler.runs(job.id).find((r) => r.status !== "running"));
@@ -214,7 +214,7 @@ test("a task's own mode is the owner's: YOLO runs its changes; the bot's schedul
 		// A card a scheduled run raises waits until the task comes due again.
 		const s = await core.sessions.create("main");
 		const due = Date.now() + 60_000;
-		const ask = core.approvals.ask({ sessionId: s.id, bot: "main", toolName: "bash", command: "x", description: "x", keys: ["x"], choices: ["once", "chat", "deny"], unattended: { until: due } }, new AbortController().signal);
+		const ask = core.approvals.ask({ sessionId: s.id, profile: "main", toolName: "bash", command: "x", description: "x", keys: ["x"], choices: ["once", "chat", "deny"], unattended: { until: due } }, new AbortController().signal);
 		const pending = core.approvals.pendingFor(s.id);
 		assert.equal(pending.length, 1);
 		core.approvals.answer(pending[0]!.requestId, "once");
@@ -225,12 +225,12 @@ test("a task's own mode is the owner's: YOLO runs its changes; the bot's schedul
 	}
 });
 
-test("a bot cannot give its own task a mode, even with an argument its schedule tools do not offer", async () => {
+test("a profile cannot give its own task a mode, even with an argument its schedule tools do not offer", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const core = await testCore(dir, { models });
 	try {
-		const job = core.scheduler.create({ name: "Tidy", bot: "main", prompt: "tidy up", schedule: "every 1d" });
+		const job = core.scheduler.create({ name: "Tidy", profile: "main", prompt: "tidy up", schedule: "every 1d" });
 		const s = await core.sessions.create("main");
 		const c = collect(core.hub, s.id);
 		faux.setResponses([
@@ -248,14 +248,14 @@ test("a bot cannot give its own task a mode, even with an argument its schedule 
 	}
 });
 
-test("a failed run notifies with priority; deliver: chat posts a notice into the bot's chat", async () => {
+test("a failed run notifies with priority; deliver: chat posts a notice into the profile's chat", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const notifier = new Recorder();
 	const core = await testCore(dir, { models, notifier });
 	try {
 		const chat = await core.sessions.create("main");
-		const job = core.scheduler.create({ name: "Brief", bot: "main", prompt: "brief me", schedule: "0 7 * * *", deliver: "chat", notify: "on_error" });
+		const job = core.scheduler.create({ name: "Brief", profile: "main", prompt: "brief me", schedule: "0 7 * * *", deliver: "chat", notify: "on_error" });
 		faux.setResponses([fauxAssistantMessage([fauxText("Two meetings today.")])]);
 		await core.scheduler.trigger(job.id);
 		await until(() => core.scheduler.runs(job.id).find((r) => r.status !== "running"));

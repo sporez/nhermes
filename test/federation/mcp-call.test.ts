@@ -22,7 +22,7 @@ async function gateway(root: string, name: string, yaml = ""): Promise<Gw> {
 	const dir = join(root, name);
 	mkdirSync(dir, { recursive: true });
 	const path = join(dir, "config.yaml");
-	writeFileSync(path, `server:\n  host: 127.0.0.1\n  port: 0\nnode:\n  name: ${name}\ndefaults:\n  model: faux/faux-1\nbots:\n  - name: main\n    default: true\n${yaml}`);
+	writeFileSync(path, `server:\n  host: 127.0.0.1\n  port: 0\nnode:\n  name: ${name}\ndefaults:\n  model: faux/faux-1\nprofiles:\n  - name: main\n    default: true\n${yaml}`);
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
 	const models = createModels();
 	models.setProvider(faux.provider);

@@ -22,13 +22,13 @@ test("projects: a second device learns of edits, including files, notes and proj
 		assert.deepEqual((await app.waitEvent("projects.changed")).data, {});
 		const { id } = project;
 		assert.deepEqual(project, {
-			id, name: "Workshop", instructions: "", defaultBotId: null, mode: "standard", icon: "folder", color: "caramel", archived: false, pinned: false, items: [],
+			id, name: "Workshop", instructions: "", defaultProfileId: null, mode: "standard", icon: "folder", color: "caramel", archived: false, pinned: false, items: [],
 		});
-		const edits = { instructions: "Use metric units.", defaultBotId: "alphamain", mode: "project", icon: "hammer", color: "green", pinned: true };
+		const edits = { instructions: "Use metric units.", defaultProfileId: "alphamain", mode: "project", icon: "hammer", color: "green", pinned: true };
 		assert.deepEqual((await app.call<Result>("projects.update", { id, ...edits })).project, { ...project, ...edits });
 		const path = `/projects/${id}`;
-		const { project: archived } = await g.api<Result>(`PATCH ${path}`, { archived: true, defaultBotId: null });
-		assert.deepEqual(archived, { ...project, ...edits, archived: true, defaultBotId: null });
+		const { project: archived } = await g.api<Result>(`PATCH ${path}`, { archived: true, defaultProfileId: null });
+		assert.deepEqual(archived, { ...project, ...edits, archived: true, defaultProfileId: null });
 		const file = { title: "Layout.md", kind: "file", body: "    Cabinet plan\n" };
 		const upload = await g.api<Result>(`POST ${path}/items`, file);
 		const itemId = upload.project.items[0]!.id;
@@ -85,7 +85,7 @@ test("project deletion waits for a reply, then removes references and preserves 
 	}
 });
 
-test("projects: scope item ids, page the catalogue, reject unknown bots and oversized text, redact secrets", async () => {
+test("projects: scope item ids, page the catalogue, reject unknown profiles and oversized text, redact secrets", async () => {
 	const n = await gateways(["alpha"]);
 	const g = n.list[0]!;
 	try {
@@ -100,11 +100,11 @@ test("projects: scope item ids, page the catalogue, reject unknown bots and over
 		const wrong = `/projects/${b.id}/items`;
 		assert.equal(await code(g.api(`DELETE ${wrong}/${item.id}`)), "not_found");
 		assert.equal(await code(g.api(`POST ${wrong}`, { ...note, itemId: item.id })), "not_found");
-		await assert.rejects(g.api("POST /projects", { name: "Shed", defaultBotId: secret }), (e: Error) => !e.message.includes(secret));
+		await assert.rejects(g.api("POST /projects", { name: "Shed", defaultProfileId: secret }), (e: Error) => !e.message.includes(secret));
 		for (const [params, error] of [
 			[{ name: " " }, "invalid_params"],
 			[{ name: "House", mode: "shared" }, "invalid_params"],
-			[{ name: "Hill", defaultBotId: "nobody" }, "bot_not_found"],
+			[{ name: "Hill", defaultProfileId: "nobody" }, "profile_not_found"],
 			[{ name: "Mill", instructions: "x".repeat(16_001) }, "too_large"],
 		] as const) {
 			assert.equal(await code(g.api("POST /projects", params)), error);
@@ -148,8 +148,8 @@ test("a network member cannot browse, change or listen for project edits", async
 	try {
 		const events: string[] = [];
 		member.onEvent((e) => events.push(e.event));
-		const { project } = await a!.api<Result>("POST /projects", { name: "Workshop", defaultBotId: "betamain-beta" });
-		assert.equal(project.defaultBotId, "betamain-beta");
+		const { project } = await a!.api<Result>("POST /projects", { name: "Workshop", defaultProfileId: "betamain-beta" });
+		assert.equal(project.defaultProfileId, "betamain-beta");
 		for (const op of ["projects.create", "projects.update", "projects.delete", "projects.list", "projects.save", "projects.remove"]) {
 			assert.equal(await code(member.call(op, { id: project.id, name: "Rename" })), "unknown_op", op);
 		}

@@ -29,7 +29,7 @@ export function localTime(epochS: number, timezone: string): string {
 export function describeJob(s: Scheduler, j: JobRow): string {
 	const last = s.lastRun(j.id);
 	const next = j.next_run_at ? localTime(j.next_run_at, j.timezone) : "none";
-	return `${j.id} "${j.name}" bot=${j.bot} schedule="${describeSpec(specOf(j))}" tz=${j.timezone} ${j.enabled ? "enabled" : "paused"} next=${next} notify=${j.notify} context=${j.context}${last ? ` last=${last.status}` : ""}`;
+	return `${j.id} "${j.name}" profile=${j.profile} schedule="${describeSpec(specOf(j))}" tz=${j.timezone} ${j.enabled ? "enabled" : "paused"} next=${next} notify=${j.notify} context=${j.context}${last ? ` last=${last.status}` : ""}`;
 }
 
 const ContextMode = Type.Union([Type.Literal("fresh"), Type.Literal("continue")], {
@@ -38,10 +38,10 @@ const ContextMode = Type.Union([Type.Literal("fresh"), Type.Literal("continue")]
 const NotifyPolicy = Type.Union([Type.Literal("never"), Type.Literal("always"), Type.Literal("on_error"), Type.Literal("on_change"), Type.Literal("agent")]);
 
 export function scheduleFeature(late: LateServices, scheduler: () => Scheduler, notifier: () => Notifier): Feature {
-	const botOf = (conversationId: number) => {
-		const bot = late.sessions().botOf(conversationId);
-		if (!bot) throw new Error("this conversation has no bot");
-		return bot;
+	const profileOf = (conversationId: number) => {
+		const profile = late.sessions().profileOf(conversationId);
+		if (!profile) throw new Error("this conversation has no profile");
+		return profile;
 	};
 	const wrap = <T>(fn: () => T): T => {
 		try {
@@ -63,7 +63,7 @@ export function scheduleFeature(late: LateServices, scheduler: () => Scheduler, 
 			prompt: Type.String({ description: "What the run should do, self-contained" }),
 			schedule: Type.String(),
 			timezone: Type.Optional(Type.String()),
-			bot: Type.Optional(Type.String({ description: "Which bot runs it (default: you)" })),
+			profile: Type.Optional(Type.String({ description: "Which profile runs it (default: you)" })),
 			notify: Type.Optional(NotifyPolicy),
 			skills: Type.Optional(Type.Array(Type.String())),
 			model: Type.Optional(Type.String({ description: "provider/model override" })),
@@ -71,20 +71,20 @@ export function scheduleFeature(late: LateServices, scheduler: () => Scheduler, 
 			context: Type.Optional(ContextMode),
 		}),
 		execute: async (args, api) => {
-			const bot = botOf(api.conversationId as number);
+			const profile = profileOf(api.conversationId as number);
 			const job = wrap(() =>
-				scheduler().create({ name: args.name, prompt: args.prompt, schedule: args.schedule, timezone: args.timezone, bot: args.bot ?? bot.name, notify: args.notify, skills: args.skills, model: args.model, deliver: args.deliver, context: args.context }),
+				scheduler().create({ name: args.name, prompt: args.prompt, schedule: args.schedule, timezone: args.timezone, profile: args.profile ?? profile.name, notify: args.notify, skills: args.skills, model: args.model, deliver: args.deliver, context: args.context }),
 			);
 			return withData(`Created ${describeJob(scheduler(), job)}`, "schedule_create", api.callId, { job: jobJson(scheduler(), job) });
 		},
 	});
 	const list = defineTool({
 		name: "schedule_list",
-		description: "List scheduled tasks (all bots, or one) with their next and last run.",
-		parameters: Type.Object({ bot: Type.Optional(Type.String()) }),
+		description: "List scheduled tasks (all profiles, or one) with their next and last run.",
+		parameters: Type.Object({ profile: Type.Optional(Type.String()) }),
 		replay: "safe",
 		execute: async (args, api) => {
-			const jobs = scheduler().list(args.bot);
+			const jobs = scheduler().list(args.profile);
 			return withData(jobs.length ? jobs.map((j) => describeJob(scheduler(), j)).join("\n") : "No scheduled tasks.", "schedule_list", api.callId, { jobs: jobs.map((j) => jobJson(scheduler(), j)) });
 		},
 	});
@@ -152,7 +152,7 @@ export function scheduleFeature(late: LateServices, scheduler: () => Scheduler, 
 		execute: async (args, api) => {
 			// The chat it came from, so tapping it opens that chat.
 			const row = late.sessions().byConversation(api.conversationId as number);
-			await notifier().send({ title: args.title, message: args.message, priority: args.priority, sessionId: row?.id, bot: row?.bot });
+			await notifier().send({ title: args.title, message: args.message, priority: args.priority, sessionId: row?.id, profile: row?.profile });
 			return text(notifier().name === "none" ? "No notification transport is configured; the message was not delivered." : "Notification sent.");
 		},
 	});

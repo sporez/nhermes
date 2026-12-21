@@ -1,11 +1,11 @@
-// Push notifications to the owner's devices: what to send and when, whatever carries it. An approval or a bot's
+// Push notifications to the owner's devices: what to send and when, whatever carries it. An approval or a profile's
 // question asked in a chat is sent at once, and replaced quietly on the devices it reached once it is answered,
 // times out or is withdrawn; a chat's turn that finished or failed is sent too (jobs notify through the scheduler, and
 // delegated work answers in its parent chat); scheduled-task results, the `notify` tool and other
 // notifications arrive through `send`. A chat another gateway in the network started here is that gateway's
 // to notify, so a phone registered on both gets each notification once. A transport (src/notify/apns.ts) only
 // delivers.
-import type { Bots } from "../core/bots.ts";
+import type { Profiles } from "../core/profiles.ts";
 import type { Hub, SessionEvent } from "../core/events.ts";
 import type { SessionRow, Sessions } from "../core/sessions.ts";
 import { logger, redact } from "../log.ts";
@@ -20,9 +20,9 @@ export type PushMessage = {
 	kind: PushKind;
 	title: string;
 	body: string;
-	/** The chat it is about (tapping it opens that chat), its bot, and the approval it asks for. */
+	/** The chat it is about (tapping it opens that chat), its profile, and the approval it asks for. */
 	sessionId?: string;
-	botId?: string;
+	profileId?: string;
 	approvalId?: string;
 	/** A provider that needs signing in again, and the machine it needs it on (tapping it opens that sign-in). */
 	provider?: string;
@@ -45,20 +45,20 @@ export interface PushTransport {
 
 export type PushOptions = {
 	hub: Hub;
-	bots: Bots;
+	profiles: Profiles;
 	sessions: () => Sessions | undefined;
 	transports: PushTransport[];
 	/** How long after an approval is settled its banners are replaced (the answering device acts first). */
 	settleDelayMs?: number;
 };
 
-type Open = { sessionId: string; botId: string; reached: Map<PushTransport, Set<string>>; question: boolean };
+type Open = { sessionId: string; profileId: string; reached: Map<PushTransport, Set<string>>; question: boolean };
 
-// Keep the chat on the same line as the bot. An automatic title can still be the opening prompt.
+// Keep the chat on the same line as the profile. An automatic title can still be the opening prompt.
 const characters = new Intl.Segmenter();
-function heading(bot: string, title: string, action?: string): string {
+function heading(profile: string, title: string, action?: string): string {
 	const topic = redact(title).replace(/\s+/g, " ").trim();
-	const parts = [bot, action];
+	const parts = [profile, action];
 	if (topic && topic !== "New chat") {
 		const chars: string[] = [];
 		for (const { segment } of characters.segment(topic)) {
@@ -99,23 +99,23 @@ export class Push implements OptionalNotifier {
 	/** Scheduled-task results, the notify tool, forwarded notifications. */
 	async send(n: Notification): Promise<void> {
 		const row = n.sessionId ? this.o.sessions()?.get(n.sessionId) : undefined;
-		const botId = n.bot ?? row?.bot;
-		const bot = botId ? (this.o.bots.get(botId)?.displayName ?? botId) : undefined;
+		const profileId = n.profile ?? row?.profile;
+		const profile = profileId ? (this.o.profiles.get(profileId)?.displayName ?? profileId) : undefined;
 		const kind: PushKind = n.signIn ? "signin" : n.priority === 1 ? "error" : row?.kind === "job" ? "cron" : "notice";
 		const reached = await this.pushAll({
 			kind,
-			title: bot ? `${bot} · ${n.title}` : n.title,
+			title: profile ? `${profile} · ${n.title}` : n.title,
 			body: n.message.slice(0, 300),
 			text: n.message.slice(0, 1200),
 			...(n.sessionId ? { sessionId: n.sessionId } : {}),
-			...(botId ? { botId } : {}),
+			...(profileId ? { profileId } : {}),
 			...(n.signIn && "provider" in n.signIn ? { provider: n.signIn.provider, node: n.signIn.node, collapse: `signin-${n.signIn.node}-${n.signIn.provider}` } : {}),
 			...(n.signIn && "mcpServer" in n.signIn ? { mcpServer: n.signIn.mcpServer, node: n.signIn.node, collapse: `signin-${n.signIn.node}-mcp-${n.signIn.mcpServer}` } : {}),
 		});
 		if (count(reached) === 0) throw new Error("no device accepted the notification");
 	}
 
-	/** A turn of a member's bot finished, in a chat this gateway runs for its client (src/federation/chats.ts). */
+	/** A turn of a member's profile finished, in a chat this gateway runs for its client (src/federation/chats.ts). */
 	remoteFinished(sessionId: string, t: { text: string; status: string; error?: string }): void {
 		this.turnFinished(sessionId, t).catch((error) => log.warn("push failed", { error: String(error).slice(0, 300) }));
 	}
@@ -131,14 +131,14 @@ export class Push implements OptionalNotifier {
 		run().catch((error) => log.warn("push failed", { error: String(error).slice(0, 300) }));
 	}
 
-	private about(sessionId: string, fallbackBot = "") {
+	private about(sessionId: string, fallbackProfile = "") {
 		const row = this.o.sessions()?.get(sessionId);
-		const botId = row?.bot ?? fallbackBot;
-		return { row, botId, bot: this.o.bots.get(botId)?.displayName ?? (botId || "nHermes"), title: row?.title ?? "" };
+		const profileId = row?.profile ?? fallbackProfile;
+		return { row, profileId, profile: this.o.profiles.get(profileId)?.displayName ?? (profileId || "nHermes"), title: row?.title ?? "" };
 	}
 
 	private async approvalRequested(r: Extract<SessionEvent, { type: "approval.requested" }>["request"]): Promise<void> {
-		const { row, botId, bot, title } = this.about(r.sessionId, r.bot);
+		const { row, profileId, profile, title } = this.about(r.sessionId, r.profile);
 		if (drivenElsewhere(row)) return;
 		// Lead with the actual question. Keep raw commands in the chat, even when the rule has no description.
 		const what = redact(r.kind === "question"
@@ -146,15 +146,15 @@ export class Push implements OptionalNotifier {
 			: r.description.trim() || "A command is waiting for your decision.");
 		const reached = await this.pushAll({
 			kind: r.kind,
-			title: heading(bot, title, r.kind === "question" ? "Question" : "Approval"),
+			title: heading(profile, title, r.kind === "question" ? "Question" : "Approval"),
 			body: what.slice(0, 180),
 			...(r.kind === "question" ? { text: what.slice(0, 1200) } : {}),
 			sessionId: r.sessionId,
-			botId,
+			profileId,
 			approvalId: r.requestId,
 			collapse: `approval-${r.requestId}`,
 		});
-		this.open.set(r.requestId, { sessionId: r.sessionId, botId, reached, question: r.kind === "question" });
+		this.open.set(r.requestId, { sessionId: r.sessionId, profileId, reached, question: r.kind === "question" });
 	}
 
 	/** The approval is no longer waiting: its banner is replaced, quietly, on every device it reached. */
@@ -162,14 +162,14 @@ export class Push implements OptionalNotifier {
 		const o = this.open.get(requestId);
 		if (!o) return;
 		this.open.delete(requestId);
-		const { bot, botId, title } = this.about(o.sessionId, o.botId);
+		const { profile, profileId, title } = this.about(o.sessionId, o.profileId);
 		const request = o.question ? "Question" : "Approval";
 		const m: PushMessage = {
 			kind: "settled",
-			title: heading(bot, title),
+			title: heading(profile, title),
 			body: reason === "answered" ? `${request} answered.` : `${request} no longer pending.`,
 			sessionId: o.sessionId,
-			botId,
+			profileId,
 			approvalId: requestId,
 			collapse: `approval-${requestId}`,
 		};
@@ -177,18 +177,18 @@ export class Push implements OptionalNotifier {
 	}
 
 	private async turnFinished(sid: string, e: { text: string; status: string; error?: string }): Promise<void> {
-		const { row, botId, bot, title } = this.about(sid);
+		const { row, profileId, profile, title } = this.about(sid);
 		if (!row || row.kind !== "chat" || drivenElsewhere(row)) return;
 		if (e.status === "interrupted") return;
 		const failed = e.status === "error";
 		const text = redact(failed ? e.error?.trim() || "The turn failed." : e.text.trim() || "Done");
 		await this.pushAll({
 			kind: failed ? "error" : "turn",
-			title: heading(bot, title, failed ? "Failed" : undefined),
+			title: heading(profile, title, failed ? "Failed" : undefined),
 			body: text.slice(0, 300),
 			text: text.slice(0, 1200),
 			sessionId: sid,
-			botId,
+			profileId,
 			collapse: `turn-${sid}`,
 		});
 	}
@@ -223,8 +223,8 @@ export class Push implements OptionalNotifier {
 const count = (reached: Map<PushTransport, Set<string>>) => [...reached.values()].reduce((n, s) => n + s.size, 0);
 
 /**
- * A chat another gateway in the network started here (its client chats with our bot through it, or one of its
- * bots delegated to ours). That gateway notifies for it.
+ * A chat another gateway in the network started here (its client chats with our profile through it, or one of its
+ * profiles delegated to ours). That gateway notifies for it.
  */
 function drivenElsewhere(row: SessionRow | undefined): boolean {
 	return row?.source.startsWith("member:") ?? false;

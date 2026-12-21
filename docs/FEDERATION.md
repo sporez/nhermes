@@ -8,8 +8,8 @@ sessions in `src/federation/proxy.ts`, the member link in `link.ts`, `vory.ts`) 
 works now.
 
 Note (2026-12-16): the simpler permission model (`docs/PERMISSIONS.md`, `docs/SECURITY.md`) removed hand-listed
-`peer:` bots (a config that still has one skips it with a warning), replaced `private: true` with "Who can use
-this bot" (`audience`: `me`, `bots` or `network`), folded the three network switches into one ("Let my other
+`peer:` profiles (a config that still has one skips it with a warning), replaced `private: true` with "Who can use
+this profile" (`audience`: `me`, `profiles` or `network`), folded the three network switches into one ("Let my other
 machines manage this one"), and replaced "work a member started is never trusted" with the mode travelling: work
 sent to another machine runs there no looser than it did where it started. Sections below that say otherwise
 keep their history.
@@ -18,23 +18,23 @@ keep their history.
 
 Any number of machines run the same `nhermes serve` and form one network of equals. Adding a machine is
 one command and a short code, with no tokens to create or copy by hand. Every member knows every other
-member's bots: local bots can delegate to them, and the nHermes app, connected to any member, lists all of
-them (`bots.list`) and chats with remote bots as if they were local. A bot can be kept private to its own
-machine. A web control panel served by every gateway at `/panel` manages the network and the bots.
+member's profiles: local profiles can delegate to them, and the nHermes app, connected to any member, lists all of
+them (`profiles.list`) and chats with remote profiles as if they were local. A profile can be kept private to its own
+machine. A web control panel served by every gateway at `/panel` manages the network and the profiles.
 
 ## Where we start
 
 - Every gateway runs the same software; there is no "main" role. Today the gateway a client points at lists
-  remote bots one by one as `peer: { url, tokenEnv, profile }` bot entries (`src/config.ts:44`,
+  remote profiles one by one as `peer: { url, tokenEnv, profile }` profile entries (`src/config.ts:44`,
   `deploy/config.example.yaml:46-49`). The link is one-way and the token is created and copied by hand.
-- Delegation (`src/tools/delegate.ts`) reaches peer bots over the client API's socket, `/api/v1/ws`
+- Delegation (`src/tools/delegate.ts`) reaches peer profiles over the client API's socket, `/api/v1/ws`
   (`src/remote/peer.ts`, `docs/API.md`), idempotently and with approvals relayed to the root chat.
-- Peers are not chat targets for the owner's app: `sessions.create` refuses `peer:` bots. (Written when the
+- Peers are not chat targets for the owner's app: `sessions.create` refuses `peer:` profiles. (Written when the
   Hermes profile list was the client's view, which also never listed a gateway's own peers and so prevented
   transitive forwarding.)
-- Bots come from `config.yaml`, read once at startup; edits from the panel and the app are written
+- Profiles come from `config.yaml`, read once at startup; edits from the panel and the app are written
   back to it at runtime (`src/core/settings.ts`); only skill toggles live in `app.sqlite`
-  (`src/core/bots.ts`). The bot roster in each prompt is
+  (`src/core/profiles.ts`). The profile roster in each prompt is
   rebuilt every turn (`src/agent/extensions.ts:40-50`), so roster changes reach running conversations on
   their next turn.
 - The CLI talks to the running gateway through `/admin/*` with the gateway token as `Authorization: Bearer`.
@@ -48,13 +48,13 @@ machine. A web control panel served by every gateway at `/panel` manages the net
 2. **Joining any member joins the whole network.** The member that accepts a join introduces the newcomer
    to everyone else over its existing authenticated links.
 3. **Only the roster and reachability are shared.** Conversations, memory, skills, schedules, secrets
-   and tool execution stay on the machine that owns the bot. No memory sync.
+   and tool execution stay on the machine that owns the profile. No memory sync.
 4. **Credentials are managed by the software.** Pairwise secrets are generated at join, stored in
    `app.sqlite` (`members` table), registered with the log scrubber, and included in backups only with
    `--secrets`. No `tokenEnv` for federation.
-5. **Remote bots appear in the app's bot list through a live proxy**, not a turn-by-turn delegation mirror:
-   streaming, tool calls, reasoning and approval cards behave as for a local bot.
-6. **`private: true` keeps a bot on its own machine**: not in other bots' rosters, not a `delegate`
+5. **Remote profiles appear in the app's profile list through a live proxy**, not a turn-by-turn delegation mirror:
+   streaming, tool calls, reasoning and approval cards behave as for a local profile.
+6. **`private: true` keeps a profile on its own machine**: not in other profiles' rosters, not a `delegate`
    target, not advertised to members.
 7. **The control panel is a web page served by the gateway**, a client of the admin API, never an editor
    of files on its own. Settings changed in the panel are applied by the gateway and survive restarts.
@@ -69,11 +69,11 @@ machine. A web control panel served by every gateway at `/panel` manages the net
 Each phase lands as tested commits and updates `docs/STATUS.md`, `docs/API.md` and
 `ARCHITECTURE.md` where they change.
 
-### F1. Private bots
+### F1. Private profiles
 
-- `private: true` on a bot in `config.yaml`; the panel flips it there.
+- `private: true` on a profile in `config.yaml`; the panel flips it there.
 - Excluded from the delegate roster prompt part (`src/app.ts:139-144`) and refused as a `delegate`
-  target (`src/tools/delegate.ts:107-110`) with a "no bot named X" answer, so its existence is not
+  target (`src/tools/delegate.ts:107-110`) with a "no profile named X" answer, so its existence is not
   revealed.
 - Never advertised to members (F4).
 - Still listed for the app on its own gateway.
@@ -83,14 +83,14 @@ Each phase lands as tested commits and updates `docs/STATUS.md`, `docs/API.md` a
 
 Prerequisite for the panel and for a roster that changes while the gateway runs.
 
-- `Bots` reads a live config snapshot instead of the startup copy; `nhermes reload` and `SIGHUP` re-read
+- `Profiles` reads a live config snapshot instead of the startup copy; `nhermes reload` and `SIGHUP` re-read
   `config.yaml` and validate it before swapping (a bad file keeps the running config and reports why).
-- Admin endpoints to create, edit and remove local bots, and change gateway settings. Writes go to
+- Admin endpoints to create, edit and remove local profiles, and change gateway settings. Writes go to
   `config.yaml` through the `yaml` Document API so comments and ordering survive, then reload.
-  The app's bot settings (`bots.update`) are written the same way; only skill toggles stay in `app.sqlite`.
-- Removing a bot keeps its sessions, memory and workspace on disk; the panel says so.
+  The app's profile settings (`profiles.update`) are written the same way; only skill toggles stay in `app.sqlite`.
+- Removing a profile keeps its sessions, memory and workspace on disk; the panel says so.
 - In-flight runs keep the agent config they started with; the next turn picks up changes. The
-  scheduler re-reads jobs whose bot changed.
+  scheduler re-reads jobs whose profile changed.
 - Tests: reload with a valid and an invalid file, comment-preserving writes, create/edit/remove.
 
 ### F3. Membership: identity, invite, join, leave
@@ -119,7 +119,7 @@ Prerequisite for the panel and for a roster that changes while the gateway runs.
   by such a machine is refused before any request is sent.
 - The app's API and the panel stay plain HTTP on the main port; put them behind a TLS proxy (Caddy) or Tailscale
   for encryption there.
-- Migration: hand-listed `peer:` bot entries were supported until the simpler permission model
+- Migration: hand-listed `peer:` profile entries were supported until the simpler permission model
   (`docs/PERMISSIONS.md`, P3); since then such an entry is skipped with a warning at load. Join its gateway
   instead, and remove the old entry and its token from config.yaml and secrets.env.
 - Tests: two and three in-process gateways joining, introduction, removal, expired and reused codes,
@@ -127,56 +127,56 @@ Prerequisite for the panel and for a roster that changes while the gateway runs.
 
 ### F4. Roster sync and delegation
 
-- `GET /federation/roster` (member-authenticated) returns the member's non-private local bots: name,
+- `GET /federation/roster` (member-authenticated) returns the member's non-private local profiles: name,
   display name, description, model, reasoning level, and whether it is online.
 - Each member polls every other member's roster at start and every few minutes, and immediately after a
-  join or leave notice. Last-known rosters are kept in `app.sqlite`, so a down member's bots stay listed
+  join or leave notice. Last-known rosters are kept in `app.sqlite`, so a down member's profiles stay listed
   as unreachable rather than vanishing.
 - Alongside the roster, `GET /federation/mcp/shared` answers the MCP servers this machine shares with the caller,
   and `POST /federation/mcp/changed` tells a member to fetch that list again (`docs/MCP-SHARED.md`). Both only read
   or refresh, so a connection on a replaced pair key may use them.
-- Remote bots enter `Bots` as runtime entries named `<bot>-<node>` (for example `macbot-mac`), with a
+- Remote profiles enter `Profiles` as runtime entries named `<profile>-<node>` (for example `macbot-mac`), with a
   display name of `<Display> (<node>)`. Local names stay bare; a remote name that collides with a local
   one is skipped and reported in the panel. Why `-` (checked in Vory `d99369b`, `reference/vory/`):
   - Hermes profile names are `[a-z0-9][a-z0-9_-]{0,63}`, and Vory's transcript parsers assume that set
     (`Packages/VoryCore/Sources/VoryCore/Chat/TranscriptItem.swift:72,84,123`).
   - Vory's `@` highlighter reads letters, digits, `_`, `.` and `-` after the `@` and stops at a second
     `@` (`Vory/Chat/Mentions.swift`, `find`), so `@macbot@mac` would never be recognised as a mention.
-  - Bot-room mentions match `@([A-Za-z0-9][A-Za-z0-9._:-]*)` (`Vory/Chat/GroupChat.swift:51`): no `@`
+  - Profile-room mentions match `@([A-Za-z0-9][A-Za-z0-9._:-]*)` (`Vory/Chat/GroupChat.swift:51`): no `@`
     or `/`.
   - `TranscriptItem.key` turns `scribe@laptop` and `peer/scribe` into `scribe`, which would merge a
-    remote bot with a local one of the same name.
-  - Bot first, so typing `@research` in the composer lists `research` and `research-mac` together (the
+    remote profile with a local one of the same name.
+  - Profile first, so typing `@research` in the composer lists `research` and `research-mac` together (the
     picker matches name or display-name prefixes, `Vory/Chat/ComposerView.swift:62-65`).
-- `delegate` reaches remote bots the way peer bots are reached today (`runOnPeer`), authenticated with
+- `delegate` reaches remote profiles the way peer profiles are reached today (`runOnPeer`), authenticated with
   the member secret. Delegating to an unreachable member fails with a clear "mac is offline" answer.
 - Remote descriptions are text from another machine inserted into prompts: they are capped in length,
   stripped of control characters and rendered as quoted data in the roster section.
-- Tests: roster merge, unreachable members, name collisions, private bots absent, description sanitising.
+- Tests: roster merge, unreachable members, name collisions, private profiles absent, description sanitising.
 
-### F5. Remote bots in the app (first built for Vory)
+### F5. Remote profiles in the app (first built for Vory)
 
 The first two bullets keep the original Hermes/Vory design; the later ones say how it works now.
 
-- `/api/profiles` and the WS profile list include remote bots, with the machine in the display name
+- `/api/profiles` and the WS profile list include remote profiles, with the machine in the display name
   (`Nasbot (beta)`). `session.create` for a remote profile creates a local **proxy session**
   (`src/federation/proxy.ts`): the catalogue row is ours (title, preview, pins, archive), under the same
   id the conversation has on the owning member (`sessions.remote_node`; no Durable conversation here).
 - One lasting member-authenticated WebSocket per member (`src/federation/link.ts`) carries the chat
   calls (`session.resume`, `prompt.submit`, steer, interrupt, title, usage, context, per-chat
-  `config.set`, commands) and brings the member's events back, unchanged apart from the bot's name.
+  `config.set`, commands) and brings the member's events back, unchanged apart from the profile's name.
   Message history is read from the member. The member's approval requests are asked through this
-  gateway's own approvals, so the client, push and the approval card work as for a local bot (today as `approval.requested` events, `docs/API.md`).
+  gateway's own approvals, so the client, push and the approval card work as for a local profile (today as `approval.requested` events, `docs/API.md`).
 - After a dropped connection the link reconnects and resumes the chats being watched. While the member
   is offline, opening or starting a chat answers "<node> is offline" (decision: an error rather than a
   read-only view; the chat list still shows the last known titles).
 - On the client API (`docs/API.md`), the same chats go through `src/federation/chats.ts` over the member's
-  `/api/v1/ws`, and delegation, `peer:` agents and member bots' group chat turns use that API too
+  `/api/v1/ws`, and delegation, `peer:` agents and member profiles' group chat turns use that API too
   (`src/remote/peer.ts`).
-- Per-chat model and reasoning switches go to the member (`sessions.update`). Changing a member's bot
-  (`bots.update`, `bots.setSkill`, `mcp.*` with that bot) goes to `/federation/manage/*` on the owning
-  machine (`docs/REMOTE-BOT-EDITS.md`) and needs that machine's "Let my other machines manage this
-  one" switch. Reading a shared bot's skills and prompt (`bots.skills`, `bots.prompt`) and that machine's
+- Per-chat model and reasoning switches go to the member (`sessions.update`). Changing a member's profile
+  (`profiles.update`, `profiles.setSkill`, `mcp.*` with that profile) goes to `/federation/manage/*` on the owning
+  machine (`docs/REMOTE-PROFILE-EDITS.md`) and needs that machine's "Let my other machines manage this
+  one" switch. Reading a shared profile's skills and prompt (`profiles.skills`, `profiles.prompt`) and that machine's
   MCP servers (`mcp.list`, `mcp.get`, `mcp.action` with `test`) goes to `/federation/read/*` and needs no
   switch.
 - Acceptance (first Vory's E2E suite and a Vory UI pass): now the client API's contract tests
@@ -210,17 +210,17 @@ Listening and access:
 
 Screens:
 
-- **Bots**: local bots (default, private, trusted badges) with an editor for display name, description,
+- **Profiles**: local profiles (default, private, trusted badges) with an editor for display name, description,
   model and thinking, tool groups, approval mode, private, trusted, default, shared memory spaces and
-  instructions; a Skills section with per-bot toggles and "Every global skill"; the bot's system prompt
-  (the built-in ground rules shown, and the rules added for every bot editable there, on this machine or a member that allows it); create and remove bots; reload config.yaml. Members' bots are listed per machine
-  under Remote bots with the same editor when that machine allows edits from other machines
-  (`docs/REMOTE-BOT-EDITS.md`), otherwise view only, with an offline mark.
+  instructions; a Skills section with per-profile toggles and "Every global skill"; the profile's system prompt
+  (the built-in ground rules shown, and the rules added for every profile editable there, on this machine or a member that allows it); create and remove profiles; reload config.yaml. Members' profiles are listed per machine
+  under Remote profiles with the same editor when that machine allows edits from other machines
+  (`docs/REMOTE-PROFILE-EDITS.md`), otherwise view only, with an offline mark.
 - **Network**: this machine and the members with reachability and last seen; invite (shows the code),
   join (preview, then confirm), remove, leave, refresh.
-- **Sessions** (minimal): list by bot and archive state with title, last active and running state;
+- **Sessions** (minimal): list by profile and archive state with title, last active and running state;
   rename, archive, stop a run, delete. Reading or continuing a chat stays in the nHermes app.
-- **Memory** (minimal, local bots and shared spaces): search, view, add, edit, pin/unpin, delete,
+- **Memory** (minimal, local profiles and shared spaces): search, view, add, edit, pin/unpin, delete,
   through the same store the `memory` tools and `nhermes memory` use.
 - **Keys**: `secrets.env` write-only, optionally copied to members that accept keys
   (`docs/SECRETS-AND-REVIEW.md`).
@@ -232,21 +232,21 @@ Screens:
   the token on request), software updates; the panel password.
 
 Not done in this phase (follow-ups): a "recent errors" view (the gateway keeps no log store) and a
-browser smoke test of the page. Since done: per-bot skill toggles in the panel, and editing a member's
-bots from another member's panel (`docs/REMOTE-BOT-EDITS.md`).
+browser smoke test of the page. Since done: per-profile skill toggles in the panel, and editing a member's
+profiles from another member's panel (`docs/REMOTE-PROFILE-EDITS.md`).
 
 Tests: `test/panel/panel.test.ts` covers the panel API with and without a password (login, cookie,
-logout, password change), refused writes (no header, foreign Origin, non-JSON, foreign Host), bots,
+logout, password change), refused writes (no header, foreign Origin, non-JSON, foreign Host), profiles,
 sessions, memory and approvals.
 
 ## Security notes
 
-- A member can drive any bot shared with the network on every other member. The mode the work ran in on
+- A member can drive any profile shared with the network on every other member. The mode the work ran in on
   the sending machine travels with it, and the receiving machine runs it in the stricter of that and its
-  own bot's mode; approvals for a delegated run are still asked in the chat that started it. Joining needs a
+  own profile's mode; approvals for a delegated run are still asked in the chat that started it. Joining needs a
   single-use code made on a member and a confirmation on the joining machine for this reason, and
   `members remove` works from any member.
-- Configuration changes (`self_*`, and `gateway_*` for a bot with the Manage nHermes group) are refused in
+- Configuration changes (`self_*`, and `gateway_*` for a profile with the Manage nHermes group) are refused in
   work a member started unless this machine has "Let my other machines manage this one" on. With it on,
   each change asks the owner, as in a local chat. The owner's own chat relayed from their client on a member
   (`sessions.create` with `relay: true`, which only this gateway's own chat link to the member sends,
@@ -260,14 +260,14 @@ sessions, memory and approvals.
   key.
 - Member secrets never reach prompts, logs or tool environments (the existing secret scrubbing and
   shell environment stripping apply).
-- With no panel password, anyone on the LAN can change bots, invite machines and remove members. That is
+- With no panel password, anyone on the LAN can change profiles, invite machines and remove members. That is
   the owner's choice for a household LAN; set a panel password or `server.host: 127.0.0.1` on any
   machine reachable from a less trusted network.
 
 ## Encrypted links
 
 Everything between two members (pair secrets, keys sent with "Send to…" or "Also set on", relayed chats,
-delegated tasks, approvals, bot edits, sign-in codes and prompts) goes over TLS 1.2 with the pair secret as a pre-shared key
+delegated tasks, approvals, profile edits, sign-in codes and prompts) goes over TLS 1.2 with the pair secret as a pre-shared key
 (`src/federation/psk.ts`, cipher `ECDHE-PSK-CHACHA20-POLY1305`). There are no certificates: both sides
 prove they hold the secret in the handshake, the secret never travels, and ECDHE gives forward secrecy.
 
@@ -285,7 +285,7 @@ prove they hold the secret in the handshake, the secret never travels, and ECDHE
   introductions, join answers and key replacements with anything else are refused.
 - **Replacing secrets.** The panel's "Regenerate key" replaces the secret of one pair over the encrypted
   link (`/federation/rotate`, which only the encrypted port serves). The old secret keeps opening the
-  encrypted port for 10 minutes, for connections in flight, then nothing (the maintenance tick drops it). During that time it only keeps links alive: introductions, removals, address moves, key changes, shared keys, bot edits and provider sign-ins over it are refused (403, "this connection uses a replaced key; reconnect"). This protects against anyone who
+  encrypted port for 10 minutes, for connections in flight, then nothing (the maintenance tick drops it). During that time it only keeps links alive: introductions, removals, address moves, key changes, shared keys, profile edits and provider sign-ins over it are refused (403, "this connection uses a replaced key; reconnect"). This protects against anyone who
   recorded traffic before; against someone actively intercepting at that moment with the old secret,
   remove the member and join it again.
 - **Open links follow membership.** A member's WebSocket is checked once, at the upgrade, so it is also
@@ -309,37 +309,37 @@ prove they hold the secret in the handshake, the secret never travels, and ECDHE
 Notifications a member raises on its own (scheduled jobs, the `notify` tool) go to a
 member that has a transport (Pushover, or Vory's push relay to devices Vory registered earlier) when the raising member has none. It posts them to
 `POST /federation/notify`; the receiver delivers through its own transports only (never forwards again, so no
-loops), answers 409 if it has none either, and the sender then tries the next member. The bot is mapped to the
-name the receiver shows for it (`<bot>-<member>`); session ids are dropped. A gateway with its own transport
+loops), answers 409 if it has none either, and the sender then tries the next member. The profile is mapped to the
+name the receiver shows for it (`<profile>-<member>`); session ids are dropped. A gateway with its own transport
 never forwards. Verified by `test/federation/notify.test.ts`.
 
 ## What `@` did in Vory (history)
 
-Since replaced: the nHermes app lists bots with `bots.list` and runs group chats as `rooms.*`
+Since replaced: the nHermes app lists profiles with `profiles.list` and runs group chats as `rooms.*`
 (`docs/API.md`, "Group chats"), so none of the Bot Mode limits below apply to it. Checked in Vory `d99369b`. In an ordinary chat, `@` in the composer opens a picker over the gateway's
 profiles (`/api/profiles`) and inserts `@name` as plain text (`Vory/Chat/ComposerView.swift:56-70`);
-nothing is routed by the app. Replies that mention a known bot are drawn in that bot's colour as a link
-to its card (`Vory/Chat/Mentions.swift`). Routing a message to the mentioned bots only happens in bot
+nothing is routed by the app. Replies that mention a known profile are drawn in that profile's colour as a link
+to its card (`Vory/Chat/Mentions.swift`). Routing a message to the mentioned profiles only happens in profile
 rooms (Bot Mode), where the gateway resolves the handles; our gateway answers `groups.capabilities` with
 -32601, so Bot Mode was hidden.
 
-So F5 made remote bots appear in the picker and in mention links, and let the owner open a chat with
-them. For `@macbot-mac do X` inside another bot's chat to reach that bot, the bot has to act on it: F4
-adds a line to the roster prompt section saying that an `@name` addressed to another bot means
-delegating the task to it. Bot rooms remain out of scope.
+So F5 made remote profiles appear in the picker and in mention links, and let the owner open a chat with
+them. For `@macbot-mac do X` inside another profile's chat to reach that profile, the profile has to act on it: F4
+adds a line to the roster prompt section saying that an `@name` addressed to another profile means
+delegating the task to it. Profile rooms remain out of scope.
 
 ## Resolved
 
-- Profile names for remote bots: `<bot>-<node>` (see F4).
+- Profile names for remote profiles: `<profile>-<node>` (see F4).
 - The panel manages sessions and memory minimally (see F6).
 - Members talk TLS-PSK on their encrypted port (see "Encrypted links"); the app's API and the panel stay plain
   HTTP behind a TLS proxy or Tailscale.
 
 ## Progress
 
-- [x] F1 private bots · `3d172d0`
+- [x] F1 private profiles · `3d172d0`
 - [x] F2 runtime configuration · `9c57770`
 - [x] F3 membership · `c639105`
 - [x] F4 roster sync and delegation · `678860c`
-- [x] F5 remote bots in the app · `5041f9b` (built for Vory, whose E2E and UI pass never ran; since moved to the client API, see the note at the top; the pass in the nHermes app is still open)
+- [x] F5 remote profiles in the app · `5041f9b` (built for Vory, whose E2E and UI pass never ran; since moved to the client API, see the note at the top; the pass in the nHermes app is still open)
 - [x] F6 web control panel · `c4eade4`

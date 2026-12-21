@@ -7,7 +7,7 @@ import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { Core } from "../../src/app.ts";
 import type { MemberRow } from "../../src/federation/members.ts";
-import { DEFAULT_TOOL_GROUPS } from "../../src/core/bots.ts";
+import { DEFAULT_TOOL_GROUPS } from "../../src/core/profiles.ts";
 import { registerSecret } from "../../src/log.ts";
 import { type GatewayServer, startServer } from "../../src/server.ts";
 import { pngBytes, tempDir, testConfig, testCore } from "../helpers.ts";
@@ -33,8 +33,8 @@ before(async () => {
 	const t = await tempDir();
 	cleanup = t.cleanup;
 	const config = testConfig(t.dir, [
-		{ name: "main", displayName: "Main", default: true, instructions: "You are the main test bot.", tools: [...DEFAULT_TOOL_GROUPS, "probe"] },
-		{ name: "ops", displayName: "Ops", instructions: "You are the ops test bot.", tools: [...DEFAULT_TOOL_GROUPS, "gateway"] },
+		{ name: "main", displayName: "Main", default: true, instructions: "You are the main test profile.", tools: [...DEFAULT_TOOL_GROUPS, "probe"] },
+		{ name: "ops", displayName: "Ops", instructions: "You are the ops test profile.", tools: [...DEFAULT_TOOL_GROUPS, "gateway"] },
 	]);
 	core = await testCore(t.dir, { models, config, features: () => [{ groups: new Map([["probe", [probe]]]), extensions: [] }] });
 	server = await startServer(core, { host: "127.0.0.1", port: 0, federationPort: null });
@@ -48,7 +48,7 @@ after(async () => {
 
 const api = () => http(server.port);
 const socket = () => ApiSocketClient.connect(server.port);
-type Session = { id: string; botId: string; title: string; running: boolean; model: { provider: string; id: string }; thinking: string; mode: string | null; messageCount: number };
+type Session = { id: string; profileId: string; title: string; running: boolean; model: { provider: string; id: string }; thinking: string; mode: string | null; messageCount: number };
 type Item = { type: string; id: string; at?: number; text?: string; name?: string; status?: string; args?: Record<string, unknown>; durationMs?: number | null; isError?: boolean; result?: { text: string; truncated: boolean; length: number; json?: unknown } | null };
 type Turn = { id: string; status: string; startedAt: number; endedAt: number | null; user: { content: { type: string; text?: string }[]; requestId?: string } | null; items: Item[] };
 const chatEvents = (c: ApiSocketClient, sid: string) => c.events.filter((e) => e.sessionId === sid);
@@ -391,15 +391,15 @@ test("chat settings: title, pin, archive, model, reasoning and Bypass, announced
 	assert.ok((await api()<{ items: Session[] }>("GET /sessions", { archived: "only" })).items.some((s) => s.id === sid));
 	await api()(`DELETE /sessions/${sid}`);
 	const gone = await c.waitEvent((e) => e.event === "session.deleted" && e.data.id === sid);
-	assert.equal(gone.data.botId, "main");
+	assert.equal(gone.data.profileId, "main");
 	await assert.rejects(api()(`GET /sessions/${sid}`), (e: { code: string; status: number }) => e.code === "session_not_found" && e.status === 404);
 	await c.close();
 });
 
-test("bots, models and commands", async () => {
-	const { items: bots } = await api()<{ items: { id: string; kind: string; node: unknown; isDefault: boolean; model: { provider: string } }[] }>("GET /bots");
-	assert.deepEqual(bots.map((b) => [b.id, b.kind, b.node, b.isDefault]), [["main", "local", null, true], ["ops", "local", null, false]]);
-	const m = await api()<{ providers: { id: string; models: { id: string; thinkingLevels: string[] }[] }[]; current: { provider: string; id: string } }>("GET /models", { botId: "main" });
+test("profiles, models and commands", async () => {
+	const { items: profiles } = await api()<{ items: { id: string; kind: string; node: unknown; isDefault: boolean; model: { provider: string } }[] }>("GET /profiles");
+	assert.deepEqual(profiles.map((b) => [b.id, b.kind, b.node, b.isDefault]), [["main", "local", null, true], ["ops", "local", null, false]]);
+	const m = await api()<{ providers: { id: string; models: { id: string; thinkingLevels: string[] }[] }[]; current: { provider: string; id: string } }>("GET /models", { profileId: "main" });
 	const fauxProv = m.providers.find((p) => p.id === "faux")!;
 	assert.deepEqual(fauxProv.models.map((x) => x.id), ["faux-1", "faux-2"]);
 	assert.ok(fauxProv.models[0]!.thinkingLevels.includes("xhigh"));
@@ -440,21 +440,21 @@ test("turns, items, events and approvals never carry a registered secret", async
 	await c.close();
 });
 
-test("a chat's own mode is kept on the chat; null goes back to the bot's; older names are refused", async () => {
+test("a chat's own mode is kept on the chat; null goes back to the profile's; older names are refused", async () => {
 	type Moded = { mode: string | null; effectiveMode: string };
 	const c = await socket();
 	const id = await newChat(c);
 	const set = async (params: Record<string, unknown>) => (await c.call<{ session: Moded }>("sessions.update", { id, ...params })).session;
-	const botMode = core.bots.require(core.sessions.require(id).bot).approvals.mode;
+	const profileMode = core.profiles.require(core.sessions.require(id).profile).approvals.mode;
 	const before = await set({});
-	assert.deepEqual([before.mode, before.effectiveMode], [null, botMode]);
+	assert.deepEqual([before.mode, before.effectiveMode], [null, profileMode]);
 	assert.equal("yolo" in before || "approvalMode" in before, false, "the older fields are gone");
 	const ask = await set({ mode: "ask" });
 	assert.deepEqual([ask.mode, ask.effectiveMode], ["ask", "ask"]);
 	assert.equal(core.sessions.require(id).mode, "ask", "stored on the chat, so a restart keeps it");
 	assert.equal((await set({ mode: "yolo" })).effectiveMode, "yolo");
 	const cleared = await set({ mode: null });
-	assert.deepEqual([cleared.mode, cleared.effectiveMode], [null, botMode]);
+	assert.deepEqual([cleared.mode, cleared.effectiveMode], [null, profileMode]);
 	for (const bad of ["sometimes", "manual", "off"]) await assert.rejects(set({ mode: bad }), { code: "invalid_params" });
 });
 
@@ -468,7 +468,7 @@ test("a network member sees only the chats it started, cannot list chats, and ca
 	await assert.rejects(server.api.ops.call(op("sessions.get"), { id: owners.session.id }, cx), (e: { code: string }) => e.code === "session_not_found");
 	await assert.rejects(server.api.ops.call(op("sessions.list"), {}, cx), (e: { code: string }) => e.code === "unknown_op");
 	await assert.rejects(server.api.ops.call(op("sessions.update"), { id: own.session.id, mode: "ask" }, cx), (e: { code: string }) => e.code === "not_allowed");
-	const { items } = (await server.api.ops.call(op("bots.list"), {}, cx)) as { items: { id: string }[] };
+	const { items } = (await server.api.ops.call(op("profiles.list"), {}, cx)) as { items: { id: string }[] };
 	assert.deepEqual(items.map((b) => b.id), ["main", "ops"]);
 	await assert.rejects(server.api.ops.call(op("approvals.answer"), { id: "nope", choice: "once" }, cx), (e: { code: string }) => e.code === "approval_not_found");
 });

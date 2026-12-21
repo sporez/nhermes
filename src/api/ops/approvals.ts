@@ -1,4 +1,4 @@
-// Approvals (docs/API.md "Approvals"): the requests waiting for the owner (approvals and bots' questions), and
+// Approvals (docs/API.md "Approvals"): the requests waiting for the owner (approvals and profiles' questions), and
 // answering one from any device.
 // The rules themselves are the server's (core/approvals.ts, core/policy.ts); a client only answers what the
 // gateway asked. Every owner socket hears each request and each answer, whoever gave it.

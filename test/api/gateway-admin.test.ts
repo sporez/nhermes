@@ -15,7 +15,7 @@ import { type Gateway, gateways } from "./network.ts";
 
 type Obj = Record<string, any>;
 
-const yaml = (bots: string, extra = "") => `server:
+const yaml = (profiles: string, extra = "") => `server:
   host: 127.0.0.1
   port: 9119
 node:
@@ -29,8 +29,8 @@ spaces:
   cua: ./no-such-cua
 defaults:
   model: faux/faux-1
-${extra}bots:
-${bots}`;
+${extra}profiles:
+${profiles}`;
 
 /** A gateway that runs from a config.yaml and secrets.env on disk, as an installed one does. */
 async function onDisk() {
@@ -68,14 +68,14 @@ test("reload applies config.yaml, names what needs a restart, and a broken file 
 		writeFileSync(g.configPath, yaml("  - name: main\n    default: true\n    description: The main one\n  - name: helper\n", "timezone: Europe/Paris\n"));
 		const r = await g.api<Obj>("POST /gateway/reload");
 		assert.deepEqual(r, { added: ["helper"], removed: [], changed: ["main"], restartNeeded: ["timezone"] });
-		await app.waitEvent("bots.changed");
-		assert.deepEqual(((await g.api<Obj>("GET /bots")).items as Obj[]).map((b) => b.id), ["main", "helper"]);
+		await app.waitEvent("profiles.changed");
+		assert.deepEqual(((await g.api<Obj>("GET /profiles")).items as Obj[]).map((b) => b.id), ["main", "helper"]);
 
-		for (const bad of ["bots: [", yaml("  - name: main\n    tools: [nonsense]\n"), yaml("")]) {
+		for (const bad of ["profiles: [", yaml("  - name: main\n    tools: [nonsense]\n"), yaml("")]) {
 			writeFileSync(g.configPath, bad);
 			await assert.rejects(app.call("gateway.reload"), (e: ApiCallError) => e.code === "invalid_params" && e.message.length > 0, bad);
 		}
-		assert.equal(g.core.bots.list().length, 2, "the running configuration stays");
+		assert.equal(g.core.profiles.list().length, 2, "the running configuration stays");
 	} finally {
 		await app.close();
 		await g.close();

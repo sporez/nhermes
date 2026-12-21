@@ -1,7 +1,7 @@
 // The gateway's secrets (API keys, tokens): the variables in secrets.env, managed without ever handing
 // a value back. A change is written to the file (comments and order kept, mode 0600, replaced
 // atomically) and applied at once: the process environment, log redaction, and the list of names kept
-// out of bot shells. The few read only at startup say so.
+// out of profile shells. The few read only at startup say so.
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { Config } from "../config.ts";
@@ -27,7 +27,7 @@ export class SecretError extends Error {
 export type SecretInfo = {
 	name: string;
 	description: string;
-	/** Where it is used (bots, providers, features). */
+	/** Where it is used (profiles, providers, features). */
 	usedBy: string[];
 	set: boolean;
 	/** "file": in secrets.env (editable); "environment": set by the process environment (read-only here). */
@@ -35,12 +35,12 @@ export type SecretInfo = {
 	/** A change applies only after a restart. */
 	restartOnly: boolean;
 	updatedAt: number | null;
-	/** Whether bots can be given it: not one the gateway reads itself (src/core/bot-keys.ts). */
-	forBots: boolean;
+	/** Whether profiles can be given it: not one the gateway reads itself (src/core/profile-keys.ts). */
+	forProfiles: boolean;
 };
 
-/** What a key is used for when the gateway itself reads it; bots and MCP servers are the other uses. */
-const ownUse = (usedBy: string) => !usedBy.startsWith("bot ") && !usedBy.startsWith("mcp:");
+/** What a key is used for when the gateway itself reads it; profiles and MCP servers are the other uses. */
+const ownUse = (usedBy: string) => !usedBy.startsWith("profile ") && !usedBy.startsWith("mcp:");
 
 type Line = { raw: string; name?: string };
 
@@ -65,7 +65,7 @@ function encode(value: string): string {
 /** A key a provider catalog reads (src/models/catalogs.ts). */
 export type ProviderKey = { name: string; provider: string; providerName: string };
 
-/** A key a provider here reads (src/core/logins.ts). `awaited`: a bot uses the provider and it has no credential. */
+/** A key a provider here reads (src/core/logins.ts). `awaited`: a profile uses the provider and it has no credential. */
 export type ReadKey = ProviderKey & { awaited: boolean };
 
 export class Secrets {
@@ -127,7 +127,7 @@ export class Secrets {
 
 	/**
 	 * Names the gateway knows about, with what each is for. Of the many keys in `providers`, only those
-	 * that are set or that a bot is waiting for.
+	 * that are set or that a profile is waiting for.
 	 */
 	private catalogue(providers: ReadKey[] = []): Map<string, { description: string; usedBy: Set<string>; restartOnly: boolean }> {
 		const c = this.config;
@@ -155,8 +155,8 @@ export class Secrets {
 		}
 		const file = this.inFile();
 		for (const k of providers) if (k.awaited || this.source(k.name, file) !== "unset") add(k.name, `API key for the ${k.providerName} models`, `models: ${k.provider}`);
-		for (const b of c.bots) {
-			for (const n of b.secrets ?? []) add(n, "A key bots use in their web requests ({{secret:NAME}})", `bot ${b.name}`);
+		for (const b of c.profiles) {
+			for (const n of b.secrets ?? []) add(n, "A key profiles use in their web requests ({{secret:NAME}})", `profile ${b.name}`);
 		}
 		for (const s of c.mcp.servers) {
 			for (const n of new Set(Object.values(s.headers).flatMap(secretRefs))) add(n, `Key for the MCP server ${s.name} (sent in its request headers)`, `mcp:${s.name}`);
@@ -171,8 +171,8 @@ export class Secrets {
 		return out;
 	}
 
-	/** Whether a bot can be given this key: any name but the gateway's own keys. */
-	async forBots(name: string): Promise<boolean> {
+	/** Whether a profile can be given this key: any name but the gateway's own keys. */
+	async forProfiles(name: string): Promise<boolean> {
 		return !this.own(await this.keysRead()).has(name);
 	}
 
@@ -198,13 +198,13 @@ export class Secrets {
 			const source = this.source(name, file);
 			return {
 				name,
-				description: known?.description ?? (own.has(name) ? "Not used by anything this gateway knows of" : "Not used yet: give it to a bot to use in its web requests"),
+				description: known?.description ?? (own.has(name) ? "Not used by anything this gateway knows of" : "Not used yet: give it to a profile to use in its web requests"),
 				usedBy: [...(known?.usedBy ?? [])],
 				set: source !== "unset",
 				source,
 				restartOnly: known?.restartOnly ?? false,
 				updatedAt: this.updatedAt(name),
-				forBots: !own.has(name),
+				forProfiles: !own.has(name),
 			};
 		});
 	}

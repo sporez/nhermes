@@ -18,7 +18,7 @@ export type McpView = {
 	description: string;
 	enabled: boolean;
 	exposure: string;
-	bots: string[];
+	profiles: string[];
 	warnings: string[];
 	toolCount: number;
 	exposedCount: number;
@@ -97,7 +97,7 @@ export function mcpLine(s: McpView): string {
 	const oauth = s.auth ? `  · OAuth: ${s.auth.signedIn ? "signed in" : "not signed in"}` : "";
 	const where = s.home ? `from ${s.home.node}` : s.url;
 	const shared = s.share ? `  · shared with ${s.share === "all" ? "all machines" : s.share.join(", ")}` : "";
-	return `${s.name}  ${state}${when}  ${tools}  ${where}${shared}${oauth}${s.bots.length ? `  · bots: ${s.bots.join(", ")}` : "  · no bot has it yet"}`;
+	return `${s.name}  ${state}${when}  ${tools}  ${where}${shared}${oauth}${s.profiles.length ? `  · profiles: ${s.profiles.join(", ")}` : "  · no profile has it yet"}`;
 }
 
 type SignInView = {
@@ -230,7 +230,7 @@ export async function mcpCommand(call: AdminCall, rest: string[], values: McpOpt
 			if (!values.url) throw new ConfigError("usage: nhermes mcp add <name> --url <url> [--header Name=value] [--oauth …] …");
 			await call("POST", "/admin/mcp", { name, ...mcpFields(values) });
 			const next = values.oauth ? `Sign in with: nhermes mcp sign-in ${name}. ` : "";
-			return out(`Added ${name}. ${next}Give a bot its tools by adding mcp:${name} to the bot's tools (panel, Bots).\n`);
+			return out(`Added ${name}. ${next}Give a profile its tools by adding mcp:${name} to the profile's tools (panel, Profiles).\n`);
 		}
 		case "edit": {
 			// Only an OAuth edit needs the present settings (to keep what the options leave out).
@@ -251,7 +251,7 @@ export async function mcpCommand(call: AdminCall, rest: string[], values: McpOpt
 			return out(`${name} is ${sub === "enable" ? "on" : "off"}.\n`);
 		case "rm":
 			await call("DELETE", path);
-			return out(`Removed ${name} (and mcp:${name} from every bot that had it).\n`);
+			return out(`Removed ${name} (and mcp:${name} from every profile that had it).\n`);
 		case "test": {
 			const r = (await call("POST", `${path}/test`)) as { ok: boolean; error?: string; state: string; toolCount: number };
 			return out(r.ok ? `${name} answers: ${r.toolCount} tools.\n` : `${name} does not answer (${STATE_WORDS[r.state] ?? r.state}): ${r.error ?? ""}\n`);

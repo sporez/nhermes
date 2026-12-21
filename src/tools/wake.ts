@@ -1,9 +1,9 @@
-// wake_me / wake_cancel: a bot asks to be woken later in the same chat instead of waiting in a shell. The call
+// wake_me / wake_cancel: a profile asks to be woken later in the same chat instead of waiting in a shell. The call
 // returns at once; a durable background task owned by the chat's conversation sleeps until the time and then
-// posts a follow-up message into the chat, so the bot picks up where it left off with its whole context. The
+// posts a follow-up message into the chat, so the profile picks up where it left off with its whole context. The
 // task survives a restart, and Stop on the chat aborts it with the chat's other background work.
-// Limits keep an unattended bot from polling forever: a wake-up is between MIN_S and MAX_S away, a chat holds
-// at most MAX_PENDING, and a bot woken MAX_CHAIN times in a row without a word from the owner cannot set another.
+// Limits keep an unattended profile from polling forever: a wake-up is between MIN_S and MAX_S away, a chat holds
+// at most MAX_PENDING, and a profile woken MAX_CHAIN times in a row without a word from the owner cannot set another.
 import { Type } from "typebox";
 import { defineExtension, defineTask, defineTool, type EntryRecord, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
@@ -23,14 +23,14 @@ export type WakeDeps = {
 	now?: () => number;
 };
 
-/** The message a wake-up posts: the bracketed line the model reads, then the bot's own note. */
+/** The message a wake-up posts: the bracketed line the model reads, then the profile's own note. */
 function wakeInput(id: string, input: WakeInput) {
 	const header = `[Wake-up you set at ${localTime(input.setAt / 1000, input.timezone)}. Nobody may be watching: if the owner needs to know something now, use notify.]\n\n`;
 	const from: MessageFrom = { kind: "wake", id, note: input.note, setAt: input.setAt };
 	return { type: "input", content: header + input.note, whenBusy: "followUp", requestId: `wake:${id}`, entry: userEntry({ from, header }) } as const;
 }
 
-/** How many times in a row the chat's bot was woken since the owner last wrote. */
+/** How many times in a row the chat's profile was woken since the owner last wrote. */
 export function wokenInARow(entries: readonly EntryRecord[]): number {
 	let n = 0;
 	for (let i = entries.length - 1; i >= 0; i--) {

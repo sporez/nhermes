@@ -1,4 +1,4 @@
-// The models a picker offers (the app's, the panel's, the bots' self_models): every available model except
+// The models a picker offers (the app's, the panel's, the profiles' self_models): every available model except
 // the providers the owner hid, and always the model already in use.
 import type { Models } from "@earendil-works/pi-ai";
 

@@ -16,14 +16,14 @@ async function networkScreen() {
 	const acceptCard = h("div", { class: "card" },
 		h("label", {}, managed, " ", h("strong", {}, "Let my other machines manage this one")),
 		allows("Other machines' panels and apps can:", [
-			"create, edit and remove this machine's bots, whoever can use them: name, description, model, reasoning, tools, memory spaces, recent chats, approvals, who can use them, Default and instructions",
-			"turn its bots' skills on and off, and read the system prompts of all its bots",
+			"create, edit and remove this machine's profiles, whoever can use them: name, description, model, reasoning, tools, memory spaces, recent chats, approvals, who can use them, Default and instructions",
+			"turn its profiles' skills on and off, and read the system prompts of all its profiles",
 			"add, edit, remove and test its MCP servers",
-			"change its gateway settings: default model, reasoning and approvals, automatic chat titles, how long approvals and questions wait, time zone, hidden model providers, the permission review, and the rules added for every bot",
+			"change its gateway settings: default model, reasoning and approvals, automatic chat titles, how long approvals and questions wait, time zone, hidden model providers, the permission review, and the rules added for every profile",
 			"start and answer sign-ins to model providers here (Logins tab); the sign-in is saved on this machine and no tokens are sent to them",
 			"set keys in this machine's secrets.env (the values travel encrypted; they are never sent back)",
 			"in work they start here, ask you to change this machine's settings (each change is a card you answer)",
-		], "Only this machine can change its bots' hosts, workspaces, SOUL files and key names, and its address and port; the built-in ground rules come with nHermes. Without this switch, other machines can still chat with its shared bots, read their skills and system prompts, and list and test its MCP servers."));
+		], "Only this machine can change its profiles' hosts, workspaces, SOUL files and key names, and its address and port; the built-in ground rules come with nHermes. Without this switch, other machines can still chat with its shared profiles, read their skills and system prompts, and list and test its MCP servers."));
 	const act = (fn) => () => run(async () => { await fn(); await reload(); });
 	const out = h("div");
 
@@ -63,7 +63,7 @@ async function networkScreen() {
 		h("div", { class: "field" }, url),
 		h("div", { class: "row" }, inviteBtn,
 			net.members.length > 0 && h("button", { class: "danger", on: { click: act(async () => {
-				if (!await ask("Leave this network? Other machines' bots will disappear from this gateway.")) return;
+				if (!await ask("Leave this network? Other machines' profiles will disappear from this gateway.")) return;
 				await api("POST", "/network/leave");
 			}) } }, "Leave network")),
 		out);

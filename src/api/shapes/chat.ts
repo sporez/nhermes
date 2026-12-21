@@ -1,8 +1,8 @@
-// Wire shapes of the chat resources (docs/API.md "Bots", "Sessions", "Turns", "Approvals"): one serializer
+// Wire shapes of the chat resources (docs/API.md "Profiles", "Sessions", "Turns", "Approvals"): one serializer
 // per resource, used by lists, gets, events and snapshots alike. Times leave here as Unix milliseconds.
 import type { Core } from "../../app.ts";
 import { splitModel } from "../../config.ts";
-import type { Bot } from "../../core/bots.ts";
+import type { Profile } from "../../core/profiles.ts";
 import type { ApprovalRequest, UsageSummary } from "../../core/events.ts";
 import type { SessionRow } from "../../core/sessions.ts";
 import type { WakeUp } from "../../core/wakeups.ts";
@@ -16,35 +16,35 @@ const MAX_JSON_CHARS = 256 * 1024;
 
 const ms = (seconds: number | null | undefined): number | null => (seconds ? Math.round(seconds * 1000) : null);
 
-export function botJson(core: Core, bot: Bot, caller?: Caller) {
-	const local = !bot.remote && !bot.isPeer;
+export function profileJson(core: Core, profile: Profile, caller?: Caller) {
+	const local = !profile.remote && !profile.isPeer;
 	// For the owner only: which providers this machine is signed in to is not a network member's to know.
-	const signIn = local && caller?.kind !== "member" ? core.logins.signInNeeded(bot.model.provider) : undefined;
+	const signIn = local && caller?.kind !== "member" ? core.logins.signInNeeded(profile.model.provider) : undefined;
 	return {
-		id: bot.name,
-		name: bot.remote?.bot ?? bot.name,
-		displayName: bot.remote ? (bot.config.displayName ?? bot.displayName) : bot.displayName,
-		description: bot.description,
-		isDefault: bot.isDefault,
-		kind: bot.remote ? "member" : "local",
-		node: bot.remote ? { id: bot.remote.nodeId, name: bot.remote.node, online: bot.remote.reachable } : null,
-		model: { provider: bot.model.provider, id: bot.model.modelId },
-		thinking: bot.thinking,
-		approvals: { mode: bot.approvals.mode },
-		toolGroups: local ? bot.toolGroups : [],
-		skillCount: local ? core.skills.catalog(bot).filter((s) => s.active).length : 0,
-		audience: bot.audience,
+		id: profile.name,
+		name: profile.remote?.profile ?? profile.name,
+		displayName: profile.remote ? (profile.config.displayName ?? profile.displayName) : profile.displayName,
+		description: profile.description,
+		isDefault: profile.isDefault,
+		kind: profile.remote ? "member" : "local",
+		node: profile.remote ? { id: profile.remote.nodeId, name: profile.remote.node, online: profile.remote.reachable } : null,
+		model: { provider: profile.model.provider, id: profile.model.modelId },
+		thinking: profile.thinking,
+		approvals: { mode: profile.approvals.mode },
+		toolGroups: local ? profile.toolGroups : [],
+		skillCount: local ? core.skills.catalog(profile).filter((s) => s.active).length : 0,
+		audience: profile.audience,
 		avatar: null,
 		...(signIn ? { signIn } : {}),
 	};
 }
 
 export async function sessionJson(core: Core, row: SessionRow) {
-	const bot = core.bots.get(row.bot);
-	let model = bot ? { provider: bot.model.provider, id: bot.model.modelId } : null;
-	let thinking = bot?.thinking ?? null;
-	// A chat that chose its own model or reasoning keeps it; the others follow their bot. A chat with a member's
-	// bot says what the member last reported for it.
+	const profile = core.profiles.get(row.profile);
+	let model = profile ? { provider: profile.model.provider, id: profile.model.modelId } : null;
+	let thinking = profile?.thinking ?? null;
+	// A chat that chose its own model or reasoning keeps it; the others follow their profile. A chat with a member's
+	// profile says what the member last reported for it.
 	if (row.remote_node) {
 		if (row.remote_model) {
 			const m = splitModel(row.remote_model);
@@ -58,7 +58,7 @@ export async function sessionJson(core: Core, row: SessionRow) {
 	}
 	return {
 		id: row.id,
-		botId: row.bot,
+		profileId: row.profile,
 		kind: row.kind,
 		title: redact(row.title),
 		preview: redact(row.preview),
@@ -72,7 +72,7 @@ export async function sessionJson(core: Core, row: SessionRow) {
 		model,
 		thinking,
 		mode: row.mode,
-		effectiveMode: row.mode ?? bot?.approvals.mode ?? null,
+		effectiveMode: row.mode ?? profile?.approvals.mode ?? null,
 		approvalsWaiting: core.approvals.pendingFor(row.id).length,
 		parentId: row.parent_id,
 		projectId: row.project_id,
@@ -84,7 +84,7 @@ export async function sessionJson(core: Core, row: SessionRow) {
 	};
 }
 
-/** A wake-up the chat's bot set (wake_me): `at` and `setAt` in Unix milliseconds. */
+/** A wake-up the chat's profile set (wake_me): `at` and `setAt` in Unix milliseconds. */
 export type WakeUpJson = { id: string; at: number; note: string; setAt: number };
 
 export const wakeUpJson = (w: WakeUp): WakeUpJson => ({ id: w.id, at: w.at, note: redact(w.note), setAt: w.setAt });
@@ -117,12 +117,12 @@ export function turnJson(turn: Turn) {
 	return { ...turn, user: turn.user ? { ...turn.user, content: contentJson(turn.user.content) } : null, items: turn.items.map(itemJson) };
 }
 
-/** A request waiting for the owner: an approval (`kind: "approval"`) or a bot's question (`kind: "question"`). */
+/** A request waiting for the owner: an approval (`kind: "approval"`) or a profile's question (`kind: "question"`). */
 export function approvalJson(r: ApprovalRequest) {
 	const common = {
 		id: r.requestId,
 		sessionId: r.sessionId,
-		botId: r.bot,
+		profileId: r.profile,
 		kind: r.kind,
 		toolName: r.toolName,
 		description: redact(r.description),

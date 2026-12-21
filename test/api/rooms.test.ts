@@ -1,4 +1,4 @@
-// Group chats on the client API: create a room of two bots, send, each bot answers in turn, the log events are
+// Group chats on the client API: create a room of two profiles, send, each profile answers in turn, the log events are
 // pushed to the app as they are filed, the log reads from any point, and disbanding closes the room.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -7,12 +7,12 @@ import { startServer } from "../../src/server.ts";
 import { tempDir, testCore } from "../helpers.ts";
 import { ApiSocketClient, http } from "./client.ts";
 
-const botOf = (ctx: unknown) => (JSON.stringify(ctx).includes("ops test bot") ? "ops" : "main");
+const profileOf = (ctx: unknown) => (JSON.stringify(ctx).includes("ops test profile") ? "ops" : "main");
 
-type Room = { id: string; name: string; members: { id: string; botId: string; handle: string; displayName: string }[]; latestSeq: number; disbandedAt: number | null };
+type Room = { id: string; name: string; members: { id: string; profileId: string; handle: string; displayName: string }[]; latestSeq: number; disbandedAt: number | null };
 type Ev = { roomId: string; seq: number; id: string; kind: string; actor: { kind: string; id: string }; data: Record<string, unknown>; at: number };
 
-test("a group chat: create, send, each bot answers, events arrive live, the log reads from any point, disband", async () => {
+test("a group chat: create, send, each profile answers, events arrive live, the log reads from any point, disband", async () => {
 	const { dir, cleanup } = await tempDir();
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1", reasoning: true }] });
 	const models = createModels();
@@ -22,15 +22,15 @@ test("a group chat: create, send, each bot answers, events arrive live, the log 
 	const app = await ApiSocketClient.connect(server.port);
 	const api = http(server.port);
 	try {
-		await assert.rejects(api("POST /rooms", { name: "Solo", members: [{ botId: "main" }] }), (e: { code: string }) => e.code === "invalid_params");
-		const { room } = await api<{ room: Room }>("POST /rooms", { id: "room-abc123", name: "Main, Ops", members: [{ botId: "main" }, { botId: "ops" }] });
+		await assert.rejects(api("POST /rooms", { name: "Solo", members: [{ profileId: "main" }] }), (e: { code: string }) => e.code === "invalid_params");
+		const { room } = await api<{ room: Room }>("POST /rooms", { id: "room-abc123", name: "Main, Ops", members: [{ profileId: "main" }, { profileId: "ops" }] });
 		assert.equal(room.id, "room-abc123");
-		assert.deepEqual(room.members.map((m) => [m.id, m.botId, m.handle, m.displayName]), [["main", "main", "main", "Main"], ["ops", "ops", "ops", "Ops"]]);
+		assert.deepEqual(room.members.map((m) => [m.id, m.profileId, m.handle, m.displayName]), [["main", "main", "main", "Main"], ["ops", "ops", "ops", "Ops"]]);
 		const created = await app.waitEvent("room.updated");
 		assert.equal((created.data.room as Room).id, "room-abc123");
 		assert.deepEqual((await api<{ items: Room[] }>("GET /rooms")).items.map((r) => r.id), ["room-abc123"]);
 
-		const reply = (ctx: unknown) => fauxAssistantMessage([fauxText(botOf(ctx) === "main" ? "Main here. @ops can you check the disks?" : "Disks are at 40%.")]);
+		const reply = (ctx: unknown) => fauxAssistantMessage([fauxText(profileOf(ctx) === "main" ? "Main here. @ops can you check the disks?" : "Disks are at 40%.")]);
 		faux.setResponses([reply, reply]);
 		const { event } = await api<{ event: Ev }>("POST /rooms/room-abc123/messages", { text: "status check please", eventId: "evt-001" });
 		assert.equal(event.kind, "message.user");

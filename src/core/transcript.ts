@@ -1,5 +1,5 @@
 // Projects Durable transcript entries into rows (role, text, timestamp, row id, tool name, context,
-// reasoning): what the bots' own chat tools read (chat_search, chat_read) and what sets a chat's title and
+// reasoning): what the profiles' own chat tools read (chat_search, chat_read) and what sets a chat's title and
 // preview. Clients get turns instead (core/turns.ts).
 import { basename } from "node:path";
 import type { EntryRecord } from "../engine/engine.ts";
@@ -76,7 +76,7 @@ export function userPlain(display: string): string {
 }
 
 
-/** A tool call the bot made and how it went, for the permission review. Output is redacted. */
+/** A tool call the profile made and how it went, for the permission review. Output is redacted. */
 export type ToolCallRecord = { id: string; name: string; args: Record<string, unknown>; isError: boolean; output: string };
 
 /** The last `limit` tool calls in a conversation, oldest first; a call still waiting has no output. */

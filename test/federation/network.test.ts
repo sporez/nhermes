@@ -1,6 +1,6 @@
-// The network's bots: a member's shareable bots appear on the others as `<bot>-<node>`, delegation
+// The network's profiles: a member's shareable profiles appear on the others as `<profile>-<node>`, delegation
 // reaches them over the encrypted port (TLS-PSK keyed by the pair secret), approvals are asked in the chat that
-// started the work, which runs there no looser than the sender's mode or that machine's bot, a member's WebSocket
+// started the work, which runs there no looser than the sender's mode or that machine's profile, a member's WebSocket
 // stays within its own chats, and an offline member is reported as offline.
 import assert from "node:assert/strict";
 import { createConnection, createServer, type Socket as NetSocket } from "node:net";
@@ -9,22 +9,22 @@ import { test } from "node:test";
 import WebSocket from "ws";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { Core } from "../../src/app.ts";
-import type { BotConfig } from "../../src/config.ts";
+import type { ProfileConfig } from "../../src/config.ts";
 import { federationAdminRoutes } from "../../src/federation/routes.ts";
 import { type GatewayServer, startServer } from "../../src/server.ts";
 import { ApiClient, setPeerHeartbeat } from "../../src/remote/api-client.ts";
 import { ApiSocketClient } from "../api/client.ts";
 import { collect, pngBytes, tempDir, testConfig, testCore } from "../helpers.ts";
-import { DEFAULT_TOOL_GROUPS } from "../../src/core/bots.ts";
+import { DEFAULT_TOOL_GROUPS } from "../../src/core/profiles.ts";
 
 type Gw = { core: Core; server: GatewayServer; faux: ReturnType<typeof fauxProvider>; port: number };
 
-async function gateway(dir: string, name: string, bots: BotConfig[]): Promise<Gw> {
+async function gateway(dir: string, name: string, profiles: ProfileConfig[]): Promise<Gw> {
 	const d = join(dir, name);
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }], tokensPerSecond: 500 });
 	const models = createModels();
 	models.setProvider(faux.provider);
-	const core = await testCore(d, { models, config: testConfig(d, bots, { node: { name } }) });
+	const core = await testCore(d, { models, config: testConfig(d, profiles, { node: { name } }) });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0, extraRouters: [federationAdminRoutes(core)] });
 	return { core, server, faux, port: server.port };
 }
@@ -35,7 +35,7 @@ async function link(a: Gw, b: Gw): Promise<void> {
 	await Promise.all([a.core.roster.sync(), b.core.roster.sync()]);
 }
 
-test("a member's bots are delegated to with approvals in the caller's chat and no trust carried over", async () => {
+test("a member's profiles are delegated to with approvals in the caller's chat and no trust carried over", async () => {
 	const { dir, cleanup } = await tempDir();
 	const a = await gateway(dir, "alpha", [{ name: "main", default: true, description: "Home assistant" }]);
 	const b = await gateway(dir, "beta", [
@@ -45,11 +45,11 @@ test("a member's bots are delegated to with approvals in the caller's chat and n
 	for (const g of [a, b]) g.core.config.defaults.approvals = "smart";
 	try {
 		await link(a, b);
-		assert.deepEqual(a.core.bots.names(), ["main", "nasbot-beta"]);
-		assert.deepEqual(b.core.bots.names(), ["nasbot", "vault", "main-alpha"]);
-		const remote = a.core.bots.get("nasbot-beta")!;
+		assert.deepEqual(a.core.profiles.names(), ["main", "nasbot-beta"]);
+		assert.deepEqual(b.core.profiles.names(), ["nasbot", "vault", "main-alpha"]);
+		const remote = a.core.profiles.get("nasbot-beta")!;
 		assert.equal(remote.displayName, "Nasbot (beta)");
-		assert.deepEqual(remote.remote, { nodeId: b.core.members.self().id, node: "beta", bot: "nasbot", reachable: true });
+		assert.deepEqual(remote.remote, { nodeId: b.core.members.self().id, node: "beta", profile: "nasbot", reachable: true });
 		await assert.rejects(a.core.sessions.create("nasbot-beta"), /another machine/);
 
 		const s = await a.core.sessions.create("main");
@@ -58,9 +58,9 @@ test("a member's bots are delegated to with approvals in the caller's chat and n
 		a.faux.setResponses([
 			(context) => {
 				prompt = JSON.stringify(context.messages);
-				return fauxAssistantMessage([fauxToolCall("delegate", { bot: "nasbot-beta", task: "Install cowsay on the NAS" })], { stopReason: "toolUse" });
+				return fauxAssistantMessage([fauxToolCall("delegate", { profile: "nasbot-beta", task: "Install cowsay on the NAS" })], { stopReason: "toolUse" });
 			},
-			fauxAssistantMessage([fauxText("The NAS bot was not allowed to install it.")]),
+			fauxAssistantMessage([fauxText("The NAS profile was not allowed to install it.")]),
 		]);
 		// Smart on both machines with no Jev here: sudo asks, in the chat on alpha that started the work.
 		b.faux.setResponses([
@@ -71,11 +71,11 @@ test("a member's bots are delegated to with approvals in the caller's chat and n
 		const asked = await ev.until((e) => e.type === "approval.requested", 15000);
 		if (asked.type !== "approval.requested") return;
 		assert.equal(asked.request.sessionId, s.id, "asked in the chat on alpha");
-		assert.equal(asked.request.bot, "nasbot-beta");
+		assert.equal(asked.request.profile, "nasbot-beta");
 		a.core.approvals.answer(asked.request.requestId, "deny");
 		const done = await ev.until((e) => e.type === "run.finished", 20000);
 		if (done.type !== "run.finished") return;
-		assert.equal(done.text, "The NAS bot was not allowed to install it.");
+		assert.equal(done.text, "The NAS profile was not allowed to install it.");
 		const tool = ev.events.find((e) => e.type === "tool.finished" && e.name === "delegate");
 		assert.ok(tool?.type === "tool.finished" && /nasbot-beta answered \(on beta/.test(tool.resultText), JSON.stringify(tool));
 
@@ -95,7 +95,7 @@ test("a member's bots are delegated to with approvals in the caller's chat and n
 	}
 });
 
-test("the mode travels with work sent to another machine: it runs in the stricter of the sender's and its own bot's", async () => {
+test("the mode travels with work sent to another machine: it runs in the stricter of the sender's and its own profile's", async () => {
 	const { dir, cleanup } = await tempDir();
 	const a = await gateway(dir, "alpha", [{ name: "main", default: true }]);
 	const b = await gateway(dir, "beta", [
@@ -104,13 +104,13 @@ test("the mode travels with work sent to another machine: it runs in the stricte
 	]);
 	try {
 		await link(a, b);
-		const handOff = async (chatMode: "ask" | "yolo", bot: string) => {
+		const handOff = async (chatMode: "ask" | "yolo", profile: string) => {
 			const s = await a.core.sessions.create("main");
 			a.core.sessions.setMode(s.id, chatMode);
 			const ev = collect(a.core.hub, s.id);
 			let seen = "";
 			a.faux.setResponses([
-				fauxAssistantMessage([fauxToolCall("delegate", { bot: `${bot}-beta`, task: "Leave a note" })], { stopReason: "toolUse" }),
+				fauxAssistantMessage([fauxToolCall("delegate", { profile: `${profile}-beta`, task: "Leave a note" })], { stopReason: "toolUse" }),
 				fauxAssistantMessage([fauxText("Handed over.")]),
 			]);
 			b.faux.setResponses([
@@ -123,14 +123,14 @@ test("the mode travels with work sent to another machine: it runs in the stricte
 			await a.core.sessions.submit(s.id, "leave a note");
 			return { s, ev, seen: () => seen };
 		};
-		const sentModes = () => b.core.sessions.list(undefined, { limit: 10, offset: 0, archived: "include", order: "recent" }).rows.map((r) => [r.bot, r.mode]);
+		const sentModes = () => b.core.sessions.list(undefined, { limit: 10, offset: 0, archived: "include", order: "recent" }).rows.map((r) => [r.profile, r.mode]);
 
-		// An Ask chat handing work to a YOLO bot on another machine still asks, in the chat that started it.
-		for (const [chatMode, bot] of [["ask", "loose"], ["yolo", "strict"]] as const) {
-			const { s, ev } = await handOff(chatMode, bot);
+		// An Ask chat handing work to a YOLO profile on another machine still asks, in the chat that started it.
+		for (const [chatMode, profile] of [["ask", "loose"], ["yolo", "strict"]] as const) {
+			const { s, ev } = await handOff(chatMode, profile);
 			const asked = await ev.until((e) => e.type === "approval.requested", 15000);
 			assert.ok(asked.type === "approval.requested");
-			assert.equal(asked.request.sessionId, s.id, `${chatMode} → ${bot}: asked in the chat on alpha`);
+			assert.equal(asked.request.sessionId, s.id, `${chatMode} → ${profile}: asked in the chat on alpha`);
 			a.core.approvals.answer(asked.request.requestId, "deny");
 			await ev.until((e) => e.type === "run.finished", 20000);
 		}
@@ -150,7 +150,7 @@ test("the mode travels with work sent to another machine: it runs in the stricte
 	}
 });
 
-test("a member's WebSocket reaches only shareable bots and its own chats; offline members are reported", async () => {
+test("a member's WebSocket reaches only shareable profiles and its own chats; offline members are reported", async () => {
 	const { dir, cleanup } = await tempDir();
 	const a = await gateway(dir, "alpha", [{ name: "main", default: true }]);
 	const b = await gateway(dir, "beta", [
@@ -172,12 +172,12 @@ test("a member's WebSocket reaches only shareable bots and its own chats; offlin
 		assert.equal(await closeCodeOf(memberHeaders), 4401);
 		const t = a.core.members.target(m.node_id)!;
 		ws = await ApiClient.open(t, "beta");
-		const bots = await ws.call<{ items: { id: string }[] }>("bots.list", {});
-		assert.deepEqual(bots.items.map((p) => p.id), ["nasbot"]);
-		await assert.rejects(ws.call("sessions.create", { botId: "vault" }), (e: { code: string }) => e.code === "bot_not_found");
+		const profiles = await ws.call<{ items: { id: string }[] }>("profiles.list", {});
+		assert.deepEqual(profiles.items.map((p) => p.id), ["nasbot"]);
+		await assert.rejects(ws.call("sessions.create", { profileId: "vault" }), (e: { code: string }) => e.code === "profile_not_found");
 		await assert.rejects(ws.call("sessions.get", { id: ownerChat.id }), (e: { code: string }) => e.code === "session_not_found");
 		await assert.rejects(ws.call("sessions.list", {}), (e: { code: string }) => e.code === "unknown_op");
-		const { session: mine } = await ws.call<{ session: { id: string } }>("sessions.create", { botId: "nasbot" });
+		const { session: mine } = await ws.call<{ session: { id: string } }>("sessions.create", { profileId: "nasbot" });
 		await assert.rejects(ws.call("sessions.update", { id: mine.id, mode: "yolo" }), (e: { code: string }) => e.code === "not_allowed");
 		// Uploads only into its own chats.
 		const png = pngBytes(2, 2).toString("base64");
@@ -192,14 +192,14 @@ test("a member's WebSocket reaches only shareable bots and its own chats; offlin
 		await assert.rejects(ApiClient.open({ ...t, tls: { ...t.tls, pskCallback: () => ({ identity: `m:${a.core.members.self().id}:000000000000`, psk: Buffer.alloc(32) }) } }, "beta"));
 		assert.equal(await closeCodeOf({ ...memberHeaders, "x-nhermes-member-secret": "nope-nope-nope-nope" }), 4401);
 
-		// beta goes offline: its bots stay listed, marked offline, and delegating says so at once.
+		// beta goes offline: its profiles stay listed, marked offline, and delegating says so at once.
 		await b.server.close();
 		await a.core.roster.sync();
-		assert.equal(a.core.bots.get("nasbot-beta")!.remote!.reachable, false);
+		assert.equal(a.core.profiles.get("nasbot-beta")!.remote!.reachable, false);
 		const s = await a.core.sessions.create("main");
 		const ev = collect(a.core.hub, s.id);
 		a.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("delegate", { bot: "nasbot-beta", task: "check the pool" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("delegate", { profile: "nasbot-beta", task: "check the pool" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("beta is offline.")]),
 		]);
 		await a.core.sessions.submit(s.id, "ask the nas");
@@ -224,7 +224,7 @@ test("removing a member closes its open connections", async () => {
 		await link(a, b);
 		const t = a.core.members.target(b.core.members.self().id)!;
 		ws = await ApiClient.open(t, "beta");
-		const { session: mine } = await ws.call<{ session: { id: string } }>("sessions.create", { botId: "nasbot" });
+		const { session: mine } = await ws.call<{ session: { id: string } }>("sessions.create", { profileId: "nasbot" });
 		assert.ok(mine.id);
 
 		// beta removes alpha: the connection alpha already had open is closed, and nothing more is accepted on it.
@@ -245,7 +245,7 @@ test("removing a member closes its open connections", async () => {
 	}
 });
 
-test("wait: false to a member's bot returns at once; the answer arrives later as a new message", async () => {
+test("wait: false to a member's profile returns at once; the answer arrives later as a new message", async () => {
 	const { dir, cleanup } = await tempDir();
 	const a = await gateway(dir, "alpha", [{ name: "main", default: true }]);
 	const b = await gateway(dir, "beta", [{ name: "nasbot", default: true }]);
@@ -254,28 +254,28 @@ test("wait: false to a member's bot returns at once; the answer arrives later as
 		const s = await a.core.sessions.create("main");
 		const ev = collect(a.core.hub, s.id);
 		a.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("delegate", { bot: "nasbot-beta", task: "Scrub the pool and report", wait: false })], { stopReason: "toolUse" }),
-			fauxAssistantMessage([fauxText("I asked the NAS bot; I'll tell you when it reports.")]),
-			fauxAssistantMessage([fauxText("The NAS bot says the scrub is clean.")]),
+			fauxAssistantMessage([fauxToolCall("delegate", { profile: "nasbot-beta", task: "Scrub the pool and report", wait: false })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxText("I asked the NAS profile; I'll tell you when it reports.")]),
+			fauxAssistantMessage([fauxText("The NAS profile says the scrub is clean.")]),
 		]);
 		// beta takes its time: the caller's turn must not wait for it.
 		let release!: () => void;
 		const gate = new Promise<void>((r) => (release = r));
 		b.faux.setResponses([async () => (await gate, fauxAssistantMessage([fauxText("Scrub finished: 0 errors.")]))]);
-		await a.core.sessions.submit(s.id, "have the NAS bot scrub the pool");
+		await a.core.sessions.submit(s.id, "have the NAS profile scrub the pool");
 		const first = await ev.until((e) => e.type === "run.finished", 15000);
 		if (first.type !== "run.finished") return;
-		assert.equal(first.text, "I asked the NAS bot; I'll tell you when it reports.");
+		assert.equal(first.text, "I asked the NAS profile; I'll tell you when it reports.");
 		const tool = ev.events.find((e) => e.type === "tool.finished" && e.name === "delegate");
 		assert.ok(tool?.type === "tool.finished" && !tool.isError && /answer will arrive as a new message/.test(tool.resultText), JSON.stringify(tool));
 
 		release();
-		const second = await ev.until((e) => e.type === "run.started" && e.prompt.startsWith('[Result from bot "nasbot-beta"'), 20000);
+		const second = await ev.until((e) => e.type === "run.started" && e.prompt.startsWith('[Result from profile "nasbot-beta"'), 20000);
 		if (second.type !== "run.started") return;
 		assert.match(second.prompt, /Scrub finished: 0 errors\./);
 		await ev.until((e) => e.type === "run.finished" && e !== first, 15000);
 		const report = (await a.core.sessions.turns(s.id)).turns.find((t) => t.user?.from);
-		assert.deepEqual(report?.user?.from, { kind: "delegate", bot: "nasbot-beta", task: "Scrub the pool and report", call: tool?.type === "tool.finished" ? tool.callId : "" });
+		assert.deepEqual(report?.user?.from, { kind: "delegate", profile: "nasbot-beta", task: "Scrub the pool and report", call: tool?.type === "tool.finished" ? tool.callId : "" });
 		assert.deepEqual(report?.user?.content, [{ type: "text", text: "Scrub finished: 0 errors." }]);
 		const onB = b.core.sessions.list("nasbot", { limit: 10, offset: 0, archived: "include", order: "recent" });
 		assert.equal(onB.total, 1);
@@ -298,8 +298,8 @@ test("Stop in the calling chat stops a background task on the member too", async
 		const s = await a.core.sessions.create("main");
 		const ev = collect(a.core.hub, s.id);
 		a.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("delegate", { bot: "nasbot-beta", task: "Scrub the pool and report", wait: false })], { stopReason: "toolUse" }),
-			fauxAssistantMessage([fauxText("I asked the NAS bot.")]),
+			fauxAssistantMessage([fauxToolCall("delegate", { profile: "nasbot-beta", task: "Scrub the pool and report", wait: false })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxText("I asked the NAS profile.")]),
 		]);
 		// beta works until it is stopped.
 		let started!: () => void;
@@ -310,7 +310,7 @@ test("Stop in the calling chat stops a background task on the member too", async
 				return new Promise<never>((_, reject) => options?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
 			},
 		]);
-		await a.core.sessions.submit(s.id, "have the NAS bot scrub the pool");
+		await a.core.sessions.submit(s.id, "have the NAS profile scrub the pool");
 		await ev.until((e) => e.type === "run.finished", 15000);
 		await working;
 		const onB = b.core.sessions.list("nasbot", { limit: 10, offset: 0, archived: "include", order: "recent" }).rows[0]!;
@@ -331,7 +331,7 @@ test("Stop in the calling chat stops a background task on the member too", async
 	}
 });
 
-test("a background task to a member's bot survives a restart of the calling gateway", async () => {
+test("a background task to a member's profile survives a restart of the calling gateway", async () => {
 	const { dir, cleanup } = await tempDir();
 	const a = await gateway(dir, "alpha", [{ name: "main", default: true }]);
 	const b = await gateway(dir, "beta", [{ name: "nasbot", default: true }]);
@@ -341,7 +341,7 @@ test("a background task to a member's bot survives a restart of the calling gate
 		const s = await a.core.sessions.create("main");
 		const ev = collect(a.core.hub, s.id);
 		a.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("delegate", { bot: "nasbot-beta", task: "Long job", wait: false })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("delegate", { profile: "nasbot-beta", task: "Long job", wait: false })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Started.")]),
 		]);
 		let release!: () => void;
@@ -363,7 +363,7 @@ test("a background task to a member's bot survives a restart of the calling gate
 		const ev2 = collect(a2.hub, s.id);
 		await a2.sessions.live(s.id);
 		release();
-		const reported = await ev2.until((e) => e.type === "run.started" && e.prompt.startsWith('[Result from bot "nasbot-beta"'), 30000);
+		const reported = await ev2.until((e) => e.type === "run.started" && e.prompt.startsWith('[Result from profile "nasbot-beta"'), 30000);
 		if (reported.type !== "run.started") return;
 		assert.match(reported.prompt, /Long job done\./);
 		const onB = b.core.sessions.list("nasbot", { limit: 10, offset: 0, archived: "include", order: "recent" });
@@ -399,7 +399,7 @@ test("a member that freezes mid-task is noticed, and a task it lost is reported 
 		const s = await a.core.sessions.create("main");
 		const ev = collect(a.core.hub, s.id);
 		a.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("delegate", { bot: "nasbot-beta", task: "Long job", wait: false })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("delegate", { profile: "nasbot-beta", task: "Long job", wait: false })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Started.")]),
 			fauxAssistantMessage([fauxText("The NAS lost the job.")]),
 		]);
@@ -458,7 +458,7 @@ test("the member hosting an owner chat names it once and a late topic reaches th
 		};
 		b.faux.setResponses([fauxAssistantMessage([fauxText("18 degrees.")])]);
 		app = await ApiSocketClient.connect(a.port);
-		const { session: { id } } = await app.call<{ session: { id: string } }>("sessions.create", { botId: "helper-beta" });
+		const { session: { id } } = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "helper-beta" });
 		await app.call("sessions.subscribe", { id });
 		await app.call("sessions.submit", { id, text: "How warm is it in the greenhouse?" });
 		await app.waitEvent("turn.finished");

@@ -39,12 +39,12 @@ const OUTPUT_BYTES = MAX_RESULT_KB * 1024 + 4096;
 /** More direct tools than this from one server is worth a warning in the panel. */
 export const MANY_TOOLS = 100;
 
-/** `server` is the name bots know it by (`<server>-<home>` for a shared one); `tool` is the server's own name for the tool. */
+/** `server` is the name profiles know it by (`<server>-<home>` for a shared one); `tool` is the server's own name for the tool. */
 export type McpToolInfo = { server: string; tool: string; readOnly: boolean; deferred: boolean; home?: string };
 
 /** Where a group of tools gets its calls made: a configured server of this gateway, or one a member shares. */
 type ToolSource = {
-	/** The group's server name, as bots know it. */
+	/** The group's server name, as profiles know it. */
 	name: string;
 	deferred: boolean;
 	/** Where it runs, for a shared server. */
@@ -137,7 +137,7 @@ export class McpTools {
 		return this.info.get(name);
 	}
 
-	/** The tool_search tool, offered to a bot when any of its MCP tools is deferred. */
+	/** The tool_search tool, offered to a profile when any of its MCP tools is deferred. */
 	get searchTool(): ToolRegistration {
 		return this.toolSearch;
 	}
@@ -223,14 +223,14 @@ export class McpTools {
 	}
 
 	/**
-	 * The bot's MCP servers, for its prompt: names and the owner's descriptions only, never live status, so
+	 * The profile's MCP servers, for its prompt: names and the owner's descriptions only, never live status, so
 	 * the prompt changes only when the configuration does (and once, when a server's tools first become known).
 	 */
 	promptPart(): PromptPart {
-		return (bot) => {
+		return (profile) => {
 			const lines: string[] = [];
 			for (const c of this.d.configs()) {
-				if (!bot.toolGroups.includes(`mcp:${c.name}`)) continue;
+				if (!profile.toolGroups.includes(`mcp:${c.name}`)) continue;
 				const about = c.description ? JSON.stringify(c.description) : "no description";
 				let note = "";
 				if (!c.enabled) note = " It is turned off by the owner, so its tools are not available.";
@@ -239,7 +239,7 @@ export class McpTools {
 				lines.push(`- ${c.name}: ${about}.${note}`);
 			}
 			for (const e of this.d.shared?.roster.list() ?? []) {
-				if (!bot.toolGroups.includes(`mcp:${e.localName}`)) continue;
+				if (!profile.toolGroups.includes(`mcp:${e.localName}`)) continue;
 				const about = e.view.description ? JSON.stringify(e.view.description) : "no description";
 				let note = ` Runs on ${e.home}; if ${e.home} is offline its tools fail without doing anything.`;
 				if (!e.view.toolsKnown) note += ` No tools known yet: ${e.home} has not reported any. If a task needs it, say so.`;

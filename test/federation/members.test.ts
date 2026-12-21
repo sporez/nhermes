@@ -14,7 +14,7 @@ type Gw = { core: Core; server: GatewayServer; url: string; admin: (method: stri
 
 async function gateway(dir: string, name: string, now?: () => number): Promise<Gw> {
 	const d = join(dir, name);
-	const core = await testCore(d, { models: fauxModels().models, config: testConfig(d, [{ name: `${name}bot`, default: true }], { node: { name } }), members: now ? { now } : undefined });
+	const core = await testCore(d, { models: fauxModels().models, config: testConfig(d, [{ name: `${name}profile`, default: true }], { node: { name } }), members: now ? { now } : undefined });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0, extraRouters: [federationAdminRoutes(core)] });
 	const url = `http://127.0.0.1:${server.port}`;
 	const admin = (method: string, path: string, body?: unknown) =>

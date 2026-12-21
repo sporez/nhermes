@@ -1,5 +1,5 @@
 // Private socket calls between a project's gateway and the member running one of its owner chats.
-// Check both ends against their own catalogue. No caller supplies a project id or a bot name.
+// Check both ends against their own catalogue. No caller supplies a project id or a profile name.
 import { memberSource } from "../../federation/members.ts";
 import { ApiError } from "../errors.ts";
 import { localSession } from "../lookup.ts";

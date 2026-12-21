@@ -1,8 +1,8 @@
 // Cards: a tool's structured result that the owner is shown in the app instead of a wall of text (docs/API.md
-// "Cards"). A tool that keeps structured data gives the model a handle for the call; the bot decides what the
+// "Cards"). A tool that keeps structured data gives the model a handle for the call; the profile decides what the
 // owner sees with the `show` tool (src/tools/cards.ts), which looks the handle up in the chat's transcript, so
 // it works after a restart. This file owns the handle, the "cardable" line, narrowing a result to chosen ids,
-// and the text stand-in for places that cannot draw a card. A bot's question (`ask`) is a card too, of kind
+// and the text stand-in for places that cannot draw a card. A profile's question (`ask`) is a card too, of kind
 // "question" (src/core/questions.ts), and so is a live view of one of its spaces (`space_view`, kind "space").
 import { createHash } from "node:crypto";
 import type { EntryRecord } from "../engine/engine.ts";
@@ -16,7 +16,7 @@ export type CardSource = { item: string; name: string; args: Record<string, unkn
 
 /**
  * What a successful `show` call keeps in its result's details; the turn item is projected from it. `filtered`: the
- * bot kept only some items (`only`), so counts in `data` describe the whole result, not the card.
+ * profile kept only some items (`only`), so counts in `data` describe the whole result, not the card.
  */
 export type ResultCard = { kind: "result"; caption: string; source: CardSource; data: unknown; filtered?: true };
 
@@ -24,7 +24,7 @@ export type ResultCard = { kind: "result"; caption: string; source: CardSource; 
 export type QuestionCard = { kind: "question"; caption: string; data: { questions: Question[]; answers: Answers | null } };
 
 /**
- * What a successful `show {card}` keeps: a card the bot built (src/core/card-kinds.ts), no source. A picture card
+ * What a successful `show {card}` keeps: a card the profile built (src/core/card-kinds.ts), no source. A picture card
  * (`image`) names the chat's attachment that holds the picture, and has a source when it came from a tool result.
  */
 export type BuiltCard = { kind: BuiltKind; caption: string; data: Record<string, unknown>; source?: CardSource };
@@ -90,7 +90,7 @@ const LISTING_TOOLS: ReadonlySet<string> = new Set([
 	"schedule_list",
 ]);
 
-/** What a card shows, where its name alone would let the bot think it shows more. Said in the handle line. */
+/** What a card shows, where its name alone would let the profile think it shows more. Said in the handle line. */
 const CARD_SHOWS: ReadonlyMap<string, string> = new Map([["Page", "its title, summary and picture, not what the page says"]]);
 
 /** The card names a result can have, besides the dedicated ones: the app's fallback by shape. */
@@ -129,7 +129,7 @@ export function genericCardFor(data: unknown): "List" | "Facts" | null {
 
 /**
  * Which card a tool's structured result becomes: the tool's dedicated card (an MCP tool matches by its own name
- * under `mcp__<server>__`), else the generic card of its shape, else null (no handle: the bot writes it in its reply).
+ * under `mcp__<server>__`), else the generic card of its shape, else null (no handle: the profile writes it in its reply).
  */
 export function cardFor(toolName: string, data: unknown): string | null {
 	if (data === undefined || data === null) return null;
@@ -290,8 +290,8 @@ export function findCardSource(entries: readonly EntryRecord[], handle: string):
 /**
  * The handle of the result in this run that a built list or links card repeats, or undefined. A result counts when
  * it offered a handle (`cardFor` gives it a card), came after the owner's last message, and at least 2 of the
- * card's item titles, and at least half of them, are item titles or names of that result. The bot is told to show
- * the result itself, which the app draws better and the bot need not retype.
+ * card's item titles, and at least half of them, are item titles or names of that result. The profile is told to show
+ * the result itself, which the app draws better and the profile need not retype.
  */
 export function repeatedResult(entries: readonly EntryRecord[], data: Obj): string | undefined {
 	const titles = builtTitles(data);

@@ -28,7 +28,7 @@ type RequestBase = {
 	/** The tool call waiting, and the session it runs in (differs from sessionId for delegated work). */
 	toolCallId?: string;
 	callSessionId?: string;
-	bot: string;
+	profile: string;
 	toolName: string;
 	description: string;
 	createdAt: number;
@@ -47,7 +47,7 @@ export type CommandApproval = RequestBase & {
 	allowLabel?: string;
 };
 
-/** A bot's `ask` waiting for the owner's answer (src/core/questions.ts). */
+/** A profile's `ask` waiting for the owner's answer (src/core/questions.ts). */
 export type QuestionRequest = RequestBase & { kind: "question"; caption: string; questions: Question[]; choices: ("answer" | "dismiss")[] };
 
 /** What waits on the approvals broker: an approval or a question. */
@@ -78,16 +78,16 @@ export type SessionEvent =
 	/** `call`: the `delegate` call whose background task this notice is about (a task Stop ended). `compaction`: the
 	 * chat's context began being compressed, or that is over (`message`: why nothing came of it, or ""). */
 	| { type: "notice"; message: string; call?: string; compaction?: "started" | "ended" }
-	/** The chat's bot's open spaces, all of them, after one opened or closed or a view of one did. */
+	/** The chat's profile's open spaces, all of them, after one opened or closed or a view of one did. */
 	| { type: "spaces"; spaces: SpaceInfo[] };
 
 /** `sessionId`: the one session that changed, when there is one (a client then fetches just that row). */
 export type GlobalEvent =
-	| { type: "sessions.changed"; bot: string; sessionId?: string }
+	| { type: "sessions.changed"; profile: string; sessionId?: string }
 	| { type: "projects.changed" }
 	| { type: "cron.changed" }
-	/** Bots' settings changed, or a member's list of bots did. */
-	| { type: "bots.changed" }
+	/** Profiles' settings changed, or a member's list of profiles did. */
+	| { type: "profiles.changed" }
 	/** A provider's sign-in on this machine changed (src/core/logins.ts). */
 	| { type: "logins.changed"; provider: string }
 	/** An MCP server's state or sign-in on this machine changed (src/mcp/sign-in.ts, connection state changes). */

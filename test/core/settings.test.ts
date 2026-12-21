@@ -10,7 +10,7 @@ import { createCore } from "../../src/app.ts";
 import { loadConfig } from "../../src/config.ts";
 import { startServer } from "../../src/server.ts";
 import { collect, fauxModels, TOKEN, tempDir } from "../helpers.ts";
-import { DEFAULT_TOOL_GROUPS } from "../../src/core/bots.ts";
+import { DEFAULT_TOOL_GROUPS } from "../../src/core/profiles.ts";
 
 const CONFIG = `# Household gateway
 server:
@@ -18,7 +18,7 @@ server:
   port: 0
 defaults:
   model: faux/faux-1 # the cheap one
-bots:
+profiles:
   - name: main
     default: true
     instructions: You are main.
@@ -38,43 +38,43 @@ async function setup() {
 	return { ...t, path, core, faux };
 }
 
-test("reload picks up a hand-edited bot; a broken file keeps the running configuration", async () => {
+test("reload picks up a hand-edited profile; a broken file keeps the running configuration", async () => {
 	const { path, core, cleanup } = await setup();
 	try {
 		writeFileSync(path, `${CONFIG}  - name: research\n    description: Reads papers\n`);
 		const r = core.settings.reload();
 		assert.deepEqual(r, { added: ["research"], removed: [], changed: [], restartNeeded: [] });
-		assert.equal(core.bots.get("research")?.description, "Reads papers");
+		assert.equal(core.profiles.get("research")?.description, "Reads papers");
 		await core.sessions.create("research");
 
 		writeFileSync(path, `${CONFIG}  - name: Bad Name\n`);
 		assert.throws(() => core.settings.reload(), /name must match/);
-		assert.deepEqual(core.bots.names(), ["main", "ops", "research"]);
+		assert.deepEqual(core.profiles.names(), ["main", "ops", "research"]);
 
 		writeFileSync(path, CONFIG.replace("port: 0", "port: 9999"));
 		assert.deepEqual(core.settings.reload().restartNeeded, ["server"]);
-		assert.deepEqual(core.bots.names(), ["main", "ops"]);
+		assert.deepEqual(core.profiles.names(), ["main", "ops"]);
 	} finally {
 		await core.close();
 		await cleanup();
 	}
 });
 
-test("bot edits keep comments, clear shadowing overrides and reach existing sessions", async () => {
+test("profile edits keep comments, clear shadowing overrides and reach existing sessions", async () => {
 	const { path, core, faux, cleanup } = await setup();
 	try {
 		const s = await core.sessions.create("ops");
-		core.bots.setOverrides("ops", { model: "faux/faux-2" });
-		assert.equal(core.bots.get("ops")!.model.modelId, "faux-2");
+		core.profiles.setOverrides("ops", { model: "faux/faux-2" });
+		assert.equal(core.profiles.get("ops")!.model.modelId, "faux-2");
 
-		core.settings.editBot("ops", { model: "faux/faux-1", tools: ["files", "shell", "web"], audience: "me", description: null });
+		core.settings.editProfile("ops", { model: "faux/faux-1", tools: ["files", "shell", "web"], audience: "me", description: null });
 		const text = readFileSync(path, "utf8");
 		assert.match(text, /# Household gateway/);
 		assert.match(text, /# the cheap one/);
 		assert.match(text, /# infrastructure/);
 		assert.match(text, /tools:.*web/s);
 		assert.doesNotMatch(text, /Infrastructure/);
-		const ops = core.bots.get("ops")!;
+		const ops = core.profiles.get("ops")!;
 		assert.equal(ops.model.modelId, "faux-1", "the override no longer shadows the edit");
 		assert.equal(ops.audience, "me");
 
@@ -85,12 +85,12 @@ test("bot edits keep comments, clear shadowing overrides and reach existing sess
 		const agent = await core.engine.agentModel(s.conversation_id);
 		assert.ok(agent.tools.includes("web_fetch"), `the existing session got the new tools: ${agent.tools.join(", ")}`);
 
-		assert.throws(() => core.settings.editBot("ops", { tools: ["files", "teleport"] }), /unknown tool group teleport/);
+		assert.throws(() => core.settings.editProfile("ops", { tools: ["files", "teleport"] }), /unknown tool group teleport/);
 		assert.match(readFileSync(path, "utf8"), /tools:.*web/s, "a refused edit leaves the file alone");
 
-		core.settings.editBot("ops", { default: true });
-		assert.equal(core.bots.defaultBot().name, "ops");
-		assert.equal(loadConfig(path).bots.filter((b) => b.default).length, 1);
+		core.settings.editProfile("ops", { default: true });
+		assert.equal(core.profiles.defaultProfile().name, "ops");
+		assert.equal(loadConfig(path).profiles.filter((b) => b.default).length, 1);
 	} finally {
 		await core.close();
 		await cleanup();
@@ -101,15 +101,15 @@ test("overrides an older version kept in app.sqlite move into config.yaml at sta
 	const { dir, path, core, cleanup } = await setup();
 	let next: Awaited<ReturnType<typeof createCore>> | undefined;
 	try {
-		core.bots.setOverrides("ops", { model: "faux/faux-2", thinking: "low", disabledSkills: ["x"] });
+		core.profiles.setOverrides("ops", { model: "faux/faux-2", thinking: "low", disabledSkills: ["x"] });
 		await core.close();
 		next = await createCore(loadConfig(path), { models: fauxModels().models });
-		const ops = loadConfig(path).bots.find((b) => b.name === "ops")!;
+		const ops = loadConfig(path).profiles.find((b) => b.name === "ops")!;
 		assert.equal(ops.model, "faux/faux-2");
 		assert.equal(ops.thinking, "low");
 		assert.match(readFileSync(path, "utf8"), /# infrastructure/, "comments kept");
-		assert.deepEqual(next.bots.overrides("ops"), { disabledSkills: ["x"] }, "skill toggles stay where they were");
-		assert.equal(next.bots.require("ops").model.modelId, "faux-2");
+		assert.deepEqual(next.profiles.overrides("ops"), { disabledSkills: ["x"] }, "skill toggles stay where they were");
+		assert.equal(next.profiles.require("ops").model.modelId, "faux-2");
 		assert.ok(readFileSync(join(dir, "config.yaml.prev"), "utf8").includes("name: ops"), "the file before the move is kept");
 	} finally {
 		await next?.close();
@@ -117,23 +117,23 @@ test("overrides an older version kept in app.sqlite move into config.yaml at sta
 	}
 });
 
-test("add and remove bots; instructions kept in a SOUL file stay there", async () => {
+test("add and remove profiles; instructions kept in a SOUL file stay there", async () => {
 	const { dir, path, core, cleanup } = await setup();
 	try {
-		core.settings.addBot({ name: "research", description: "Reads papers", tools: ["web", "memory"] });
-		assert.equal(core.bots.get("research")?.description, "Reads papers");
-		assert.throws(() => core.settings.addBot({ name: "research" }), /already exists/);
-		assert.throws(() => core.settings.removeBot("main"), /default bot cannot be removed/);
+		core.settings.addProfile({ name: "research", description: "Reads papers", tools: ["web", "memory"] });
+		assert.equal(core.profiles.get("research")?.description, "Reads papers");
+		assert.throws(() => core.settings.addProfile({ name: "research" }), /already exists/);
+		assert.throws(() => core.settings.removeProfile("main"), /default profile cannot be removed/);
 
-		mkdirSync(join(dir, "bots", "research"), { recursive: true });
-		writeFileSync(join(dir, "bots", "research", "SOUL.md"), "Old soul.\n");
-		core.settings.editBot("research", { instructions: "New soul." });
-		assert.equal(readFileSync(join(dir, "bots", "research", "SOUL.md"), "utf8"), "New soul.\n");
+		mkdirSync(join(dir, "__KEEP_DIR_PROFILES__", "research"), { recursive: true });
+		writeFileSync(join(dir, "__KEEP_DIR_PROFILES__", "research", "SOUL.md"), "Old soul.\n");
+		core.settings.editProfile("research", { instructions: "New soul." });
+		assert.equal(readFileSync(join(dir, "__KEEP_DIR_PROFILES__", "research", "SOUL.md"), "utf8"), "New soul.\n");
 		assert.doesNotMatch(readFileSync(path, "utf8"), /New soul/);
-		assert.equal(core.bots.get("research")!.instructions, "New soul.");
+		assert.equal(core.profiles.get("research")!.instructions, "New soul.");
 
-		core.settings.removeBot("research");
-		assert.equal(core.bots.get("research"), undefined);
+		core.settings.removeProfile("research");
+		assert.equal(core.profiles.get("research"), undefined);
 		assert.doesNotMatch(readFileSync(path, "utf8"), /research/);
 	} finally {
 		await core.close();
@@ -141,24 +141,24 @@ test("add and remove bots; instructions kept in a SOUL file stay there", async (
 	}
 });
 
-test("admin API: config view, bot edits, unknown settings refused", async () => {
+test("admin API: config view, profile edits, unknown settings refused", async () => {
 	const { core, cleanup } = await setup();
 	const server = await startServer(core, { host: "127.0.0.1", port: 0, extraRouters: [adminRoutes(core)] });
 	const call = (method: string, path: string, body?: unknown) =>
 		fetch(`http://127.0.0.1:${server.port}${path}`, { method, headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 	try {
-		const view = (await (await call("GET", "/admin/config")).json()) as { bots: { name: string; effective: { instructionsFrom: string } }[]; toolGroups: string[] };
-		assert.deepEqual(view.bots.map((b) => b.name), ["main", "ops"]);
-		assert.equal(view.bots[0]!.effective.instructionsFrom, "config");
+		const view = (await (await call("GET", "/admin/config")).json()) as { profiles: { name: string; effective: { instructionsFrom: string } }[]; toolGroups: string[] };
+		assert.deepEqual(view.profiles.map((b) => b.name), ["main", "ops"]);
+		assert.equal(view.profiles[0]!.effective.instructionsFrom, "config");
 		assert.ok(view.toolGroups.includes("delegate"));
 
-		const ok = await call("PATCH", "/admin/bots/ops", { thinking: "high" });
+		const ok = await call("PATCH", "/admin/profiles/ops", { thinking: "high" });
 		assert.equal(ok.status, 200);
-		assert.equal(core.bots.get("ops")!.thinking, "high");
-		assert.equal((await call("PATCH", "/admin/bots/ops", { name: "x" })).status, 400);
-		assert.equal((await call("PATCH", "/admin/bots/ops", { thinking: "galaxy" })).status, 400);
-		assert.equal((await call("POST", "/admin/bots", { name: "notes", description: "Notes" })).status, 200);
-		assert.equal((await call("DELETE", "/admin/bots/notes")).status, 200);
+		assert.equal(core.profiles.get("ops")!.thinking, "high");
+		assert.equal((await call("PATCH", "/admin/profiles/ops", { name: "x" })).status, 400);
+		assert.equal((await call("PATCH", "/admin/profiles/ops", { thinking: "galaxy" })).status, 400);
+		assert.equal((await call("POST", "/admin/profiles", { name: "notes", description: "Notes" })).status, 200);
+		assert.equal((await call("DELETE", "/admin/profiles/notes")).status, 200);
 		assert.equal((await call("POST", "/admin/reload")).status, 200);
 	} finally {
 		await server.close();
@@ -181,9 +181,9 @@ test("a config.yaml from before OpenChamber was removed still loads and accepts 
 		assert.doesNotMatch(text, /openchamber/);
 		assert.match(text, /# infrastructure/, "comments kept");
 		assert.equal(readFileSync(`${path}.prev`, "utf8"), old, "the file before the change is kept");
-		assert.deepEqual(core.bots.require("ops").toolGroups, ["files", "shell"]);
-		core.settings.editBot("main", { description: "Everyday" });
-		assert.equal(core.bots.require("main").description, "Everyday");
+		assert.deepEqual(core.profiles.require("ops").toolGroups, ["files", "shell"]);
+		core.settings.editProfile("main", { description: "Everyday" });
+		assert.equal(core.profiles.require("main").description, "Everyday");
 		assert.deepEqual(core.settings.dropRetired(), [], "nothing left to remove");
 	} finally {
 		await core.close();
@@ -263,13 +263,13 @@ test("a config.yaml from before the simpler permission model loads with the old 
 	try {
 		const text = readFileSync(path, "utf8");
 		assert.doesNotMatch(text, /trusted|private|make deploy|npm test|forbidden|manual|: off/);
-		assert.equal(core.bots.require("ops").audience, "me", "a private bot is for the owner only");
-		assert.equal(core.bots.require("main").audience, "network");
+		assert.equal(core.profiles.require("ops").audience, "me", "a private profile is for the owner only");
+		assert.equal(core.profiles.require("main").audience, "network");
 		assert.match(text, /# infrastructure/, "comments kept");
-		// A trusted bot keeps its gateway-wide tools as the Manage nHermes group; one that listed no groups keeps the defaults.
-		assert.deepEqual(core.bots.require("main").toolGroups, [...DEFAULT_TOOL_GROUPS, "gateway"]);
-		assert.deepEqual(core.bots.require("ops").toolGroups, ["files", "shell", "gateway"]);
-		assert.deepEqual([core.bots.require("main").approvals.mode, core.bots.require("ops").approvals.mode, core.config.defaults.approvals], ["ask", "yolo", "yolo"]);
+		// A trusted profile keeps its gateway-wide tools as the Manage nHermes group; one that listed no groups keeps the defaults.
+		assert.deepEqual(core.profiles.require("main").toolGroups, [...DEFAULT_TOOL_GROUPS, "gateway"]);
+		assert.deepEqual(core.profiles.require("ops").toolGroups, ["files", "shell", "gateway"]);
+		assert.deepEqual([core.profiles.require("main").approvals.mode, core.profiles.require("ops").approvals.mode, core.config.defaults.approvals], ["ask", "yolo", "yolo"]);
 		assert.deepEqual(core.settings.dropRetired(), [], "nothing left to remove");
 	} finally {
 		await core.close();
@@ -277,7 +277,29 @@ test("a config.yaml from before the simpler permission model loads with the old 
 	}
 });
 
-test("a bot listed by hand as a peer is skipped with a warning, and the rest of the file loads", async () => {
+test("a config.yaml from before profiles were renamed loads, and its bots: key and audience are rewritten", async () => {
+	const t = await tempDir();
+	process.env.NHERMES_TOKEN = TOKEN;
+	const path = join(t.dir, "config.yaml");
+	writeFileSync(path, CONFIG.replace("profiles:", "bots:").replace("    tools: [files, shell]", "    tools: [files, shell]\n    audience: bots"));
+	const { models } = fauxModels();
+	const core = await createCore(loadConfig(path), { models });
+	try {
+		const text = readFileSync(path, "utf8");
+		assert.match(text, /^profiles:$/m);
+		assert.doesNotMatch(text, /bots/);
+		assert.match(text, /# infrastructure/, "comments kept");
+		assert.equal(core.profiles.require("ops").audience, "profiles");
+		assert.deepEqual(core.profiles.names().sort(), ["main", "ops"]);
+		assert.deepEqual(core.settings.dropRetired(), [], "nothing left to rename");
+		assert.equal(loadConfig(path).profiles.length, 2);
+	} finally {
+		await core.close();
+		await t.cleanup();
+	}
+});
+
+test("a profile listed by hand as a peer is skipped with a warning, and the rest of the file loads", async () => {
 	const t = await tempDir();
 	process.env.NHERMES_TOKEN = TOKEN;
 	const path = join(t.dir, "config.yaml");
@@ -287,7 +309,7 @@ test("a bot listed by hand as a peer is skipped with a warning, and the rest of 
 	const { models } = fauxModels();
 	const core = await createCore(loadConfig(path), { models });
 	try {
-		assert.deepEqual(core.bots.list().map((b) => b.name).sort(), ["main", "ops"]);
+		assert.deepEqual(core.profiles.list().map((b) => b.name).sort(), ["main", "ops"]);
 	} finally {
 		await core.close();
 		await t.cleanup();

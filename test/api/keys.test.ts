@@ -121,7 +121,7 @@ test("a key set on one member only is saved there and nowhere else, or says why 
 
 test("a key the service's environment sets says so and cannot be changed here", async () => {
 	process.env.FROM_SERVICE_KEY_T = "set-by-the-service-987654";
-	const n = await gateways(["alpha"], { bots: [{ name: "main", default: true, secrets: ["FROM_SERVICE_KEY_T", "NEVER_SET_KEY_T"] }] });
+	const n = await gateways(["alpha"], { profiles: [{ name: "main", default: true, secrets: ["FROM_SERVICE_KEY_T", "NEVER_SET_KEY_T"] }] });
 	const g = n.list[0]!;
 	try {
 		const items = (await g.api<Obj>("GET /keys")).items as Obj[];

@@ -12,7 +12,7 @@ import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { type WebSocket, WebSocketServer } from "ws";
 import type { Core } from "./app.ts";
-import { UnknownBot } from "./core/bots.ts";
+import { UnknownProfile } from "./core/profiles.ts";
 import { UnknownSession } from "./core/sessions.ts";
 import type { MemberRow } from "./federation/members.ts";
 import { loginRoutes } from "./federation/logins.ts";
@@ -120,7 +120,7 @@ export async function startServer(core: Core, opts: { host: string; port: number
 		} catch (error) {
 			if (error instanceof HttpError) return sendJson(res, error.status, { detail: error.message });
 			if (error instanceof UnknownSession) return sendJson(res, 404, { detail: "Session not found" });
-			if (error instanceof UnknownBot) return sendJson(res, 404, { detail: error.message });
+			if (error instanceof UnknownProfile) return sendJson(res, 404, { detail: error.message });
 			log.error("request failed", { method, path: url.pathname, error: error instanceof Error ? error.message : String(error) });
 			sendJson(res, 500, { detail: "Internal server error" });
 		}

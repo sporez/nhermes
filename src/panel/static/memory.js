@@ -4,8 +4,8 @@ import { ago, api, ask, field, h, registerTab, run, select, state, toast, ui } f
 const show = registerTab("memory", memoryScreen);
 
 async function memoryScreen() {
-	const owners = [...state.bots.map((b) => b.name), ...state.spaces.map((s) => `shared:${s}`)];
-	if (!owners.length) return show(h("h1", {}, "Memory"), h("div", { class: "notice" }, "No bots to show memory for."));
+	const owners = [...state.profiles.map((b) => b.name), ...state.spaces.map((s) => `shared:${s}`)];
+	if (!owners.length) return show(h("h1", {}, "Memory"), h("div", { class: "notice" }, "No profiles to show memory for."));
 	if (!owners.includes(ui.owner)) ui.owner = owners[0];
 	const labels = Object.fromEntries(state.spaces.map((s) => [`shared:${s}`, `Shared: ${s}`]));
 	const ownerSel = select(owners, ui.owner, labels);
@@ -54,7 +54,7 @@ async function memoryScreen() {
 	});
 
 	show(h("h1", {}, "Memory"),
-		h("p", { class: "muted" }, "Pinned memories are in every chat's prompt; the rest are found with recall. A new chat also sees the bot's latest chats (Recent chats in Bots), and chat_search and chat_read reach older ones."),
+		h("p", { class: "muted" }, "Pinned memories are in every chat's prompt; the rest are found with recall. A new chat also sees the profile's latest chats (Recent chats in Profiles), and chat_search and chat_read reach older ones."),
 		h("div", { class: "grid2" }, field("Whose memory", ownerSel), field("Search (Enter)", search)),
 		h("details", { class: "card" }, h("summary", {}, "Add a memory"), h("div", { class: "field" }), field("Title", title), field("Text", text),
 			h("div", { class: "row between" }, h("label", {}, pinned, " Pin"), h("button", { class: "primary", on: { click: add } }, "Add"))),

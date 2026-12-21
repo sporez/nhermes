@@ -1,18 +1,18 @@
-// What bots remember (docs/API.md "Memory"): the owner lists, searches, adds, changes and removes one
-// owner's items, a local bot's or a shared space's, as the panel does. The owner only. A member's bot keeps
+// What profiles remember (docs/API.md "Memory"): the owner lists, searches, adds, changes and removes one
+// owner's items, a local profile's or a shared space's, as the panel does. The owner only. A member's profile keeps
 // its memory on its own machine.
 import { type MemoryItem, ownerScope, sharedOwner } from "../../memory/memory.ts";
 import { ApiError } from "../errors.ts";
-import { botOf } from "../lookup.ts";
+import { profileOf } from "../lookup.ts";
 import type { Op, OpContext } from "../ops.ts";
 import type { Params } from "../params.ts";
 import { memoryJson } from "../shapes/memory.ts";
 
-/** The shared spaces this gateway's bots list, plus any that still hold items, each with the bots using it. */
-function spaces(cx: OpContext): { name: string; bots: string[] }[] {
-	const local = cx.core.bots.list().filter((b) => !b.isPeer && !b.remote);
+/** The shared spaces this gateway's profiles list, plus any that still hold items, each with the profiles using it. */
+function spaces(cx: OpContext): { name: string; profiles: string[] }[] {
+	const local = cx.core.profiles.list().filter((b) => !b.isPeer && !b.remote);
 	const names = [...new Set([...local.flatMap((b) => b.sharedMemory), ...cx.core.memory.spacesInUse()])].sort();
-	return names.map((name) => ({ name, bots: local.filter((b) => b.sharedMemory.includes(name)).map((b) => b.name) }));
+	return names.map((name) => ({ name, profiles: local.filter((b) => b.sharedMemory.includes(name)).map((b) => b.name) }));
 }
 
 /** The owner a call names, checked to exist here, with what it may touch. */
@@ -21,8 +21,8 @@ function ownerOf(p: Params, cx: OpContext) {
 	if (owner.startsWith("shared:")) {
 		if (!spaces(cx).some((s) => sharedOwner(s.name) === owner)) throw new ApiError("not_found", `There is no shared memory space ${owner.slice(7)} on this gateway.`);
 	} else {
-		const bot = botOf(cx, owner);
-		if (bot.remote) throw new ApiError("not_available", `${bot.displayName}'s memory is on ${bot.remote.node}. Connect to that machine to see it.`);
+		const profile = profileOf(cx, owner);
+		if (profile.remote) throw new ApiError("not_available", `${profile.displayName}'s memory is on ${profile.remote.node}. Connect to that machine to see it.`);
 	}
 	return { owner, ...ownerScope(owner) };
 }

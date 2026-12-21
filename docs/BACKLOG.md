@@ -10,7 +10,7 @@ are updated with it. Items before 12 describe the Hermes/Vory era as it was then
   approval wait survives a restart without the tool running), inbox follow-up/steer, abort, compaction,
   per-conversation agent config (model, thinking, extensions, tools, instructions, cwd), task-owned child
   conversations (delegation), `watchEvents` for live streaming, SQLite storage on `node:sqlite`.
-- It does not provide: bots/identities, session catalogue and titles, approvals UI/protocol, memory,
+- It does not provide: profiles/identities, session catalogue and titles, approvals UI/protocol, memory,
   scheduling, notifications, a network API. These are ours.
 - Pi's `ModelRuntime` (coding-agent package) reads the same `auth.json`/`models.json` as the Pi CLI,
   including OAuth subscriptions (openai-codex, xai) and custom OpenAI-compatible providers (Neuralwatt,
@@ -30,28 +30,28 @@ are updated with it. Items before 12 describe the Hermes/Vory era as it was then
 
 Status per phase: see `docs/STATUS.md`.
 
-- [x] **1. Vory connection**: config, app DB, engine boundary, bots, sessions, events, Hermes REST + WS,
+- [x] **1. Vory connection**: config, app DB, engine boundary, profiles, sessions, events, Hermes REST + WS,
   approvals, CLI `serve`/`token`, Vory E2E suite green against a real model, restart recovery.
-- [x] **2. Agents and remote execution**: second bot with its own model/skills/memory, SSH host (pi-env),
+- [x] **2. Agents and remote execution**: second profile with its own model/skills/memory, SSH host (pi-env),
   `delegate` tool (local), peer agent mode + registration.
-- [x] **3. Skills and memory**: SKILL.md loading per bot and per job, `skill` tool, memory tools + FTS5,
+- [x] **3. Skills and memory**: SKILL.md loading per profile and per job, `skill` tool, memory tools + FTS5,
   shared spaces, pinned memory in the prompt.
 - [x] **4. Scheduling and notifications**: scheduler, job sessions, run history, missed/overlap rules,
   Pushover, Hermes cron endpoints, `schedule_*` tools.
 - [x] **5. Computer use**: Playwright browser tools + E2E; Linux desktop tools over SSH + E2E.
 - [x] **6. Reliability and polish**: backup/restore, systemd/Podman, upgrade/migrations, Vory UI pass,
   security review, docs.
-- [x] **7. Federation and control panel**: private bots, runtime config, membership (invite/join),
-  roster sync, remote bots as Vory profiles, web control panel at `/panel`. Plan: `docs/FEDERATION.md`
+- [x] **7. Federation and control panel**: private profiles, runtime config, membership (invite/join),
+  roster sync, remote profiles in Vory, web control panel at `/panel`. Plan: `docs/FEDERATION.md`
   (open: Vory E2E and UI pass with a remote profile, a panel "recent errors" view, a browser smoke test).
 - [x] **8. Secrets in the panel and Jev permission review**: write-only key management (panel, CLI),
   optional copy to members, Jev review in the approval guard with a wider ask list. Plan:
   `docs/SECRETS-AND-REVIEW.md`.
-- [x] **9. Vory settings, notifications and remote bot edits**: Vory push relay notifications, Vory's
-  settings and maintenance screens, per-bot skill toggles in the panel, editing members' bots from any
-  panel and from Vory. Plan: `docs/REMOTE-BOT-EDITS.md`.
-- [x] **10. Group chats**: Vory's Bot Mode rooms (`groups.*`) with this gateway's bots and members'
-  bots, Hermes' turn planning, member room sessions, approvals and notifications, restart recovery.
+- [x] **9. Vory settings, notifications and remote profile edits**: Vory push relay notifications, Vory's
+  settings and maintenance screens, per-profile skill toggles in the panel, editing members' profiles from any
+  panel and from Vory. Plan: `docs/REMOTE-PROFILE-EDITS.md`.
+- [x] **10. Group chats**: Vory's Bot Mode rooms (`groups.*`) with this gateway's profiles and members'
+  profiles, Hermes' turn planning, member room sessions, approvals and notifications, restart recovery.
   `src/core/rooms.ts`.
 - [x] **11. MCP servers**: Streamable HTTP MCP servers as tool groups `mcp:<server>`, availability per
   server with offline servers kept harmless, approvals for tools that are not read-only, the panel's MCP
@@ -61,14 +61,18 @@ Status per phase: see `docs/STATUS.md`.
   with whole tool and MCP results, attachments with ids, approvals on every device, typed settings), the
   app's engine moved onto it, the Hermes layer and Vory removed, native push. Plan: `docs/CLIENT-API.md`
   (done 2026-10-23, live on the owner's gateways).
-- [x] **13. A simpler permission model**: three modes (Ask, Smart, YOLO) per bot, chat and scheduled task;
+- [x] **13. A simpler permission model**: three modes (Ask, Smart, YOLO) per profile, chat and scheduled task;
   reading never asks; an always-ask list matched on the command; command-keyed "Allow all … in this chat"
-  answers; delegation never loosening, across machines too; "Who can use this bot"; one network switch;
+  answers; delegation never loosening, across machines too; "Who can use this profile"; one network switch;
   configured peers removed; Jev measured on real history first. Plan: `docs/PERMISSIONS.md`, in plain words
   `docs/SECURITY.md` (done 2026-12-16; not yet on a deployed gateway).
+- [ ] **14. Persistent bots**: what was called a bot is a profile; a bot is now a persistent background
+  assistant made from a profile that reads permitted chats on a heartbeat and keeps a registry of opportunities,
+  read-only, with its own section in the app. Plan: `docs/PERSISTENT-BOTS.md` (R1, the gateway rename, done
+  2026-12-21).
 
-- [x] **Projects in the native app.** Organize a bot's existing chats across bots and machines,
-  share instructions, files and notes, and let bots find and cite related conversations. See
+- [x] **Projects in the native app.** Organize a profile's existing chats across profiles and machines,
+  share instructions, files and notes, and let profiles find and cite related conversations. See
   `docs/API.md` and `docs/SECURITY.md`.
 
 ## Future
@@ -88,7 +92,7 @@ Status per phase: see `docs/STATUS.md`.
     structured result the app draws as a Links card; today the `web-search` skill does it through a shell.
   - `sessions.rewind` (optionally into a new chat) for editing, regenerating and branching from a turn.
   - `sessions.search`: an FTS5 index of turn text, answering chats with the matching turn and a snippet.
-  - `memory.list` / `update` / `delete` / `pin`, so the app can show and edit what bots remember.
+  - `memory.list` / `update` / `delete` / `pin`, so the app can show and edit what profiles remember.
 
 - **Pi updates in the nHermes app** (`docs/API.md` "Pi updates"): the gateway and panel side is done
   (2026-12-17). The app still needs the red dot on the sidebar entry that leads to Settings and on the Settings
@@ -97,13 +101,13 @@ Status per phase: see `docs/STATUS.md`.
 
 - **Quick chats** (`docs/API.md` "Quick chats"): the gateway side is done (2026-12-18): chats that are not kept
   (`ephemeral`), chats with memory off (`context: false`), Keep, the `source` list filter and the 24-hour sweep,
-  also for chats with a member's bot. The app's panel, windows and shortcut are its own.
+  also for chats with a member's profile. The app's panel, windows and shortcut are its own.
 
 ## Deferred
 
-- **Uploaded binary files for bots on an SSH host.** Files sent from Vory are saved on the gateway
-  (`src/core/attachments.ts`). Pictures, PDF pages and text files reach any bot inside the prompt, but a
-  zip or spreadsheet sent to a bot with `host: ssh:` stays where that bot's tools cannot reach it; the model
+- **Uploaded binary files for profiles on an SSH host.** Files sent from Vory are saved on the gateway
+  (`src/core/attachments.ts`). Pictures, PDF pages and text files reach any profile inside the prompt, but a
+  zip or spreadsheet sent to a profile with `host: ssh:` stays where that profile's tools cannot reach it; the model
   is told so. Next step if needed: copy the upload to the host's working directory through its
   `ExecutionEnv` when it is attached.
 
@@ -113,7 +117,7 @@ Status per phase: see `docs/STATUS.md`.
   decided, what is still open), kept with the chat; Recent chats shows the summary when there is one.
   Needs a summarizer model setting and an idle trigger (a chat has no explicit end).
 
-- **Per-bot "Bot Chat" (forever-chat).** Hermes keeps one session titled "Bot Chat" per profile and reports
-  it as `canonical_session` in `profiles.list`; jobs and bot-to-bot messages can land there. Vory (d99369b)
+- **Per-profile "Bot Chat" (forever-chat).** Hermes keeps one session titled "Bot Chat" per profile and reports
+  it as `canonical_session` in `profiles.list`; jobs and profile-to-profile messages can land there. Vory (d99369b)
   uses it only to open a "Messaged X" notice read-only, so it is deferred until a client relies on it. Today
   a pinned chat works as a forever thread: Pi Durable compacts automatically.

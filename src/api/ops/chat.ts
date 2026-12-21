@@ -74,7 +74,7 @@ async function submit(p: Params, cx: OpContext) {
 	const { text, ids } = message(p);
 	if (!text.trim() && ids.length === 0) throw new ApiError("invalid_params", "A message needs words or an attachment.");
 	cx.socket?.subscribe(row.id);
-	// While the bot waits on a question here, words typed in the chat are its answer, not a message queued behind it.
+	// While the profile waits on a question here, words typed in the chat are its answer, not a message queued behind it.
 	const answered = ids.length === 0 ? cx.core.approvals.answerWithReply(row.id, text) : undefined;
 	if (answered) return { status: "answered", approvalId: answered };
 	const requestId = p.optStr("requestId");
@@ -228,7 +228,7 @@ export const chatOps: Op[] = [
 		members: true,
 		handle: (p, cx) => {
 			const row = localSession(cx, p.str("id"));
-			return { items: commandCatalog(cx.core, cx.core.bots.require(row.bot)) };
+			return { items: commandCatalog(cx.core, cx.core.profiles.require(row.profile)) };
 		},
 	},
 	{
@@ -239,7 +239,7 @@ export const chatOps: Op[] = [
 		handle: async (p, cx) => {
 			const row = localSession(cx, p.str("id"));
 			try {
-				return await runCommand(cx.core, cx.core.bots.require(row.bot), row.id, p.str("name").replace(/^\//, ""), p.optStr("args")?.trim() ?? "");
+				return await runCommand(cx.core, cx.core.profiles.require(row.profile), row.id, p.str("name").replace(/^\//, ""), p.optStr("args")?.trim() ?? "");
 			} catch (error) {
 				if (error instanceof CommandError) throw new ApiError("invalid_params", error.message);
 				throw error;

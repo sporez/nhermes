@@ -19,7 +19,7 @@ export class ApiCallError extends Error {
 	}
 }
 
-/** HTTP: `call("GET /sessions", {botId})` sends query parameters for GET and DELETE, a JSON body otherwise. */
+/** HTTP: `call("GET /sessions", {profileId})` sends query parameters for GET and DELETE, a JSON body otherwise. */
 export function http(port: number, token: string | null = TOKEN) {
 	return async <T = Record<string, unknown>>(route: string, params: Record<string, unknown> = {}): Promise<T> => {
 		const [method = "GET", path = "/"] = route.split(" ");

@@ -1,4 +1,4 @@
-// Wire shapes of the bot settings resources (docs/API.md "Bot settings"): a bot's editor data, tool groups and
+// Wire shapes of the profile settings resources (docs/API.md "Profile settings"): a profile's editor data, tool groups and
 // MCP servers, from this gateway or from a member's /federation/manage answers (the same data, in the same
 // shape). Times leave as Unix milliseconds. No key value is in any of them: MCP headers show their
 // `{{secret:NAME}}` references, never the keys.
@@ -8,25 +8,25 @@ import type { mcpDetail, mcpServerView, sharedServerView } from "../../mcp/manag
 import type { editorView } from "../../panel/views.ts";
 
 type Editor = Awaited<ReturnType<typeof editorView>>;
-export type EditorEntry = Editor["bots"][number];
+export type EditorEntry = Editor["profiles"][number];
 
 const ms = (seconds: number | null | undefined): number | null => (seconds ? Math.round(seconds * 1000) : null);
 
-/** What an editor needs for one bot: its settings, what they come to, and the choices it picks from. */
-export function settingsJson(botId: string, entry: EditorEntry, choices: Pick<Editor, "models" | "toolGroups" | "spaces"> & Partial<Pick<Editor, "keys">>, editableKeys: string[]) {
+/** What an editor needs for one profile: its settings, what they come to, and the choices it picks from. */
+export function settingsJson(profileId: string, entry: EditorEntry, choices: Pick<Editor, "models" | "toolGroups" | "spaces"> & Partial<Pick<Editor, "keys">>, editableKeys: string[]) {
 	const { instructionsFrom, ...effective } = entry.effective;
 	const { peer: _peer, ...rest } = effective;
 	return {
-		botId,
+		profileId,
 		config: entry.config,
 		effective: { ...rest, instructionsFrom },
 		editableKeys,
-		// A member's choices have no keys: its bots get keys in its own settings.
+		// A member's choices have no keys: its profiles get keys in its own settings.
 		choices: { models: choices.models, toolGroups: choices.toolGroups, spaces: choices.spaces, ...(choices.keys ? { keys: choices.keys } : {}) },
 	};
 }
 
-/** What a new bot's editor picks from on one machine, and what the bot gets for what it leaves out. */
+/** What a new profile's editor picks from on one machine, and what the profile gets for what it leaves out. */
 export function choicesJson(node: string, machines: { name: string; self: boolean; online: boolean }[], view: Pick<Editor, "models" | "toolGroups" | "spaces" | "defaults">, editableKeys: string[]) {
 	return { node, machines, models: view.models, toolGroups: view.toolGroups, spaces: view.spaces, defaults: view.defaults, editableKeys };
 }
@@ -44,15 +44,15 @@ type ServerView = ReturnType<typeof mcpServerView>;
 type ServerDetail = ReturnType<typeof mcpDetail>;
 type SharedView = ReturnType<typeof sharedServerView>;
 
-/** An MCP server as the client API shows it. `bots` is the names of the machine's bots that have it. */
-export function mcpJson(v: ServerView | ServerDetail | SharedView, botName?: string) {
-	const { bots, status, ...rest } = v;
+/** An MCP server as the client API shows it. `profiles` is the names of the machine's profiles that have it. */
+export function mcpJson(v: ServerView | ServerDetail | SharedView, profileName?: string) {
+	const { profiles, status, ...rest } = v;
 	const base = {
 		...rest,
 		...("auth" in rest && rest.auth ? { auth: { ...rest.auth, ...(rest.auth.expiresAt !== undefined ? { expiresAt: ms(rest.auth.expiresAt) } : {}) } } : {}),
-		botIds: bots,
+		profileIds: profiles,
 		status: { ...status, since: ms(status.since), lastConnectedAt: ms(status.lastConnectedAt), offlineSince: ms(status.offlineSince), nextAttemptAt: ms(status.nextAttemptAt), discoveredAt: ms(status.discoveredAt) },
-		...(botName === undefined ? {} : { enabledForBot: bots.includes(botName) }),
+		...(profileName === undefined ? {} : { enabledForProfile: profiles.includes(profileName) }),
 	};
 	if (!("changes" in base)) return base;
 	return { ...base, changes: (base.changes as { at: number }[]).map((c) => ({ ...c, at: Math.round(c.at * 1000) })) };

@@ -1,11 +1,11 @@
 // Web and HTTP tools. Credentials never pass through the model: a request names `{{secret:NAME}}` and
-// the gateway substitutes the value of environment variable NAME if the bot's config lists it under
-// `secrets:` (src/core/bot-keys.ts; the owner is asked first to give a bot a key from Keys it lacks).
+// the gateway substitutes the value of environment variable NAME if the profile's config lists it under
+// `secrets:` (src/core/profile-keys.ts; the owner is asked first to give a profile a key from Keys it lacks).
 // Known secret values are scrubbed from what the tool returns.
 import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
-import { SECRET_REF } from "../core/bot-keys.ts";
+import { SECRET_REF } from "../core/profile-keys.ts";
 import { cardableResult } from "../core/cards.ts";
 import { pageMeta } from "../core/page-meta.ts";
 import { redact, registerSecret } from "../log.ts";
@@ -111,15 +111,15 @@ export async function fetchChecked(req: Outgoing): Promise<{ res: Response; note
 
 export function webFeature(late: LateServices): Feature {
 	const allowedSecrets = (conversationId: number): Set<string> => {
-		const bot = late.sessions().botOf(conversationId);
-		const names = bot?.config.secrets ?? [];
+		const profile = late.sessions().profileOf(conversationId);
+		const names = profile?.config.secrets ?? [];
 		for (const n of names) registerSecret(process.env[n]);
 		return new Set(names);
 	};
 	const hasSecret = (value: string): boolean => new RegExp(SECRET_REF.source).test(value);
 	const substitute = (value: string, allowed: Set<string>): string =>
 		value.replace(SECRET_REF, (_m, name: string) => {
-			if (!allowed.has(name)) throw new Error(`secret ${name} is not available to this bot: the owner can give it to this bot in Keys or in the bot's settings`);
+			if (!allowed.has(name)) throw new Error(`secret ${name} is not available to this profile: the owner can give it to this profile in Keys or in the profile's settings`);
 			const v = process.env[name];
 			if (!v) throw new Error(`secret ${name} is not set on the gateway: the owner can add it in Keys`);
 			return v;

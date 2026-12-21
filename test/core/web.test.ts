@@ -47,7 +47,7 @@ test("web_fetch reads pages as text; http_request fills secrets in and never ret
 		assert.match(results[1]!.resultText, /Bearer \[redacted\]/, "the echoed credential is scrubbed");
 		assert.ok(!results.some((r) => r.resultText.includes(secret)));
 		assert.equal(results[2]!.isError, true);
-		assert.match(results[2]!.resultText, /not available to this bot/);
+		assert.match(results[2]!.resultText, /not available to this profile/);
 		// Nor is it anywhere in the transcript.
 		const rows = await core.sessions.rows(s.id);
 		assert.ok(!JSON.stringify(rows).includes(secret));
@@ -127,7 +127,7 @@ async function runTools(calls: { name: string; args: Record<string, string | Rec
 	}
 }
 
-test("a bot's web tools cannot reach this gateway's own panel, directly or by redirect", async () => {
+test("a profile's web tools cannot reach this gateway's own panel, directly or by redirect", async () => {
 	const own = await listening((_h, res) => {
 		res.writeHead(200);
 		res.end("panel");
@@ -153,7 +153,7 @@ test("a bot's web tools cannot reach this gateway's own panel, directly or by re
 			(core) => core.members.setListenPort(own.port),
 		);
 		assert.equal(r[0]!.isError, true);
-		assert.match(r[0]!.text, /control panel can't be used from a bot's tools/);
+		assert.match(r[0]!.text, /control panel can't be used from a profile's tools/);
 		assert.match(r[1]!.text, /control panel can't be used/);
 		assert.match(r[2]!.text, /^200/, "another port is not the panel");
 		assert.match(r[3]!.text, /^200/, "/api on the own port still works");

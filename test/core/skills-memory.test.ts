@@ -1,4 +1,4 @@
-// SKILL.md skills per bot and per job, and memory: persistence, search, and sharing boundaries.
+// SKILL.md skills per profile and per job, and memory: persistence, search, and sharing boundaries.
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,20 +16,20 @@ function writeSkill(dir: string, name: string, description: string, body: string
 	for (const [f, c] of Object.entries(extra ?? {})) writeFileSync(join(dir, name, f), c);
 }
 
-test("skills: per-bot and opted-in global skills are active; the skill tool loads the body; toggles persist", async () => {
+test("skills: per-profile and opted-in global skills are active; the skill tool loads the body; toggles persist", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	writeSkill(join(dir, "skills"), "backup-check", "Check last night's backups and report failures", "1. Run `zfs list -t snapshot`.\n2. Report anything older than 24h.", { "notes.md": "extra notes" });
 	writeSkill(join(dir, "skills"), "release-notes", "Draft release notes", "Write release notes.");
-	writeSkill(join(dir, "bots", "ops", "skills"), "proxmox-health", "Check Proxmox node health", "Run pvesh get /nodes.");
+	writeSkill(join(dir, "__KEEP_DIR_PROFILES__", "ops", "skills"), "proxmox-health", "Check Proxmox node health", "Run pvesh get /nodes.");
 	const config = testConfig(dir, [
 		{ name: "main", default: true, instructions: "main", skills: ["backup-check"] },
 		{ name: "ops", instructions: "ops" },
 	]);
 	const core = await testCore(dir, { models, config });
 	try {
-		const main = core.bots.require("main");
-		const ops = core.bots.require("ops");
+		const main = core.profiles.require("main");
+		const ops = core.profiles.require("ops");
 		const mainActive = core.skills.active(main).map((s) => s.name).sort();
 		assert.deepEqual(mainActive, ["backup-check"]);
 		assert.deepEqual(core.skills.active(ops).map((s) => s.name), ["proxmox-health"], "ops does not get global skills it did not opt into");
@@ -56,22 +56,22 @@ test("skills: per-bot and opted-in global skills are active; the skill tool load
 		assert.doesNotMatch(prompt, /zfs list/);
 		assert.doesNotMatch(prompt, /release-notes/);
 
-		// A job session can attach a skill its bot does not have.
+		// A job session can attach a skill its profile does not have.
 		const job = await core.sessions.create("ops", { kind: "job", skills: ["release-notes"] });
 		assert.deepEqual(core.skills.active(ops, ["release-notes"]).map((x) => x.name).sort(), ["proxmox-health", "release-notes"]);
 		const jobPrompt = (await Promise.all(core.deps.promptParts.map((p) => p(ops, job.id)))).join("\n");
 		assert.match(jobPrompt, /release-notes/);
 
-		// The client API's skills list per bot and toggle; the change persists as a bot override.
+		// The client API's skills list per profile and toggle; the change persists as a profile override.
 		const server = await startServer(core, { host: "127.0.0.1", port: 0, federationPort: null });
 		try {
 			const api = http(server.port);
-			const list = (await api<{ items: { name: string; active: boolean }[] }>("GET /bots/ops/skills")).items;
+			const list = (await api<{ items: { name: string; active: boolean }[] }>("GET /profiles/ops/skills")).items;
 			assert.deepEqual(list.map((x) => [x.name, x.active]).sort(), [["backup-check", false], ["proxmox-health", true], ["release-notes", false]]);
-			await api("PUT /bots/ops/skills/backup-check", { enabled: true });
-			await api("PUT /bots/ops/skills/proxmox-health", { enabled: false });
-			assert.deepEqual(core.skills.active(core.bots.require("ops")).map((x) => x.name), ["backup-check"]);
-			assert.deepEqual(core.bots.overrides("ops"), { disabledSkills: ["proxmox-health"], enabledSkills: ["backup-check"] });
+			await api("PUT /profiles/ops/skills/backup-check", { enabled: true });
+			await api("PUT /profiles/ops/skills/proxmox-health", { enabled: false });
+			assert.deepEqual(core.skills.active(core.profiles.require("ops")).map((x) => x.name), ["backup-check"]);
+			assert.deepEqual(core.profiles.overrides("ops"), { disabledSkills: ["proxmox-health"], enabledSkills: ["backup-check"] });
 		} finally {
 			await server.close();
 		}
@@ -99,7 +99,7 @@ test("skills: a skill's config file, keys, binaries and files outside it are nei
 	const config = testConfig(dir, [{ name: "main", default: true, instructions: "main", skills: ["home-cli"] }]);
 	const core = await testCore(dir, { config });
 	try {
-		const skill = core.skills.find(core.bots.require("main"), "home-cli")!;
+		const skill = core.skills.find(core.profiles.require("main"), "home-cli")!;
 		assert.deepEqual(core.skills.files(skill).sort(), ["config.example.toml", "reference.md"]);
 		assert.equal(core.skills.readFile(skill, "reference.md"), "flags and examples");
 		assert.match(core.skills.readFile(skill, "config.example.toml"), /<your token>/);
@@ -122,11 +122,11 @@ test("skills: a skill's config file, keys, binaries and files outside it are nei
 	}
 });
 
-test("memory: remember and recall through tools, survive a restart, and stay per bot unless shared", async () => {
+test("memory: remember and recall through tools, survive a restart, and stay per profile unless shared", async () => {
 	const { dir, cleanup } = await tempDir();
 	const config = testConfig(dir, [
 		{ name: "main", default: true, instructions: "main", sharedMemory: ["household"] },
-		{ name: "ha", instructions: "home assistant bot", sharedMemory: ["household"] },
+		{ name: "ha", instructions: "home assistant profile", sharedMemory: ["household"] },
 		{ name: "ops", instructions: "ops" },
 	]);
 	const a = fauxModels();
@@ -145,10 +145,10 @@ test("memory: remember and recall through tools, survive a restart, and stay per
 
 		const b = fauxModels();
 		core = await testCore(dir, { models: b.models, config });
-		const main = core.bots.require("main");
-		const ha = core.bots.require("ha");
-		const ops = core.bots.require("ops");
-		// A new session of main finds it (new conversation, same bot memory).
+		const main = core.profiles.require("main");
+		const ha = core.profiles.require("ha");
+		const ops = core.profiles.require("ops");
+		// A new session of main finds it (new conversation, same profile memory).
 		const s2 = await core.sessions.create("main");
 		const c2 = collect(core.hub, s2.id);
 		b.faux.setResponses([fauxAssistantMessage([fauxToolCall("recall", { query: "nas pool" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("It is tank.")])]);
@@ -182,7 +182,7 @@ test("memory: remember and recall through tools, survive a restart, and stay per
 	}
 });
 
-test("recent chats: a new chat is told about the bot's latest chats with the owner, fixed when it starts; chat_search and chat_read reach them", async () => {
+test("recent chats: a new chat is told about the profile's latest chats with the owner, fixed when it starts; chat_search and chat_read reach them", async () => {
 	const { dir, cleanup } = await tempDir();
 	const config = testConfig(dir, [
 		{ name: "main", default: true, instructions: "main", recentChats: 2 },
@@ -190,9 +190,9 @@ test("recent chats: a new chat is told about the bot's latest chats with the own
 	]);
 	const { models, faux } = fauxModels();
 	const core = await testCore(dir, { models, config });
-	const promptOf = async (bot: string, id: string) => (await Promise.all(core.deps.promptParts.map((p) => p(core.bots.require(bot), id)))).join("\n");
-	const chat = async (bot: string, prompt: string, answer: string, opts: { kind?: "job" } = {}) => {
-		const s = await core.sessions.create(bot, opts);
+	const promptOf = async (profile: string, id: string) => (await Promise.all(core.deps.promptParts.map((p) => p(core.profiles.require(profile), id)))).join("\n");
+	const chat = async (profile: string, prompt: string, answer: string, opts: { kind?: "job" } = {}) => {
+		const s = await core.sessions.create(profile, opts);
 		const c = collect(core.hub, s.id);
 		faux.setResponses([fauxAssistantMessage([fauxText(answer)])]);
 		await core.sessions.submit(s.id, prompt);
@@ -231,7 +231,7 @@ test("recent chats: a new chat is told about the bot's latest chats with the own
 		// recentChats: 0 turns it off.
 		assert.doesNotMatch(await promptOf("ops", opsChat.id), /Recent chats/);
 
-		// The tools: search finds a word inside a transcript, read shows the chat, other bots' chats stay out.
+		// The tools: search finds a word inside a transcript, read shows the chat, other profiles' chats stay out.
 		const c = collect(core.hub, next.id);
 		faux.setResponses([
 			fauxAssistantMessage([fauxToolCall("chat_search", { query: "uprights 16" })], { stopReason: "toolUse" }),

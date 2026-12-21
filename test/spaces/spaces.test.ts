@@ -11,13 +11,13 @@ import { createCore } from "../../src/app.ts";
 import { ConfigError, loadConfig, type SpacesConfig } from "../../src/config.ts";
 import { setLogLevel, setLogSink } from "../../src/log.ts";
 import type { CuaRun } from "../../src/spaces/cua.ts";
-import { botSlug, gatewayTag, Spaces } from "../../src/spaces/spaces.ts";
+import { profileSlug, gatewayTag, Spaces } from "../../src/spaces/spaces.ts";
 import { fauxModels, TOKEN, tempDir, testConfig } from "../helpers.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const DATA = "gateway-a";
 const TAG = gatewayTag(DATA);
-const CONFIG: SpacesConfig = { cua: "cua", image: "linux", perBot: 2, total: 3, idleMinutes: 30 };
+const CONFIG: SpacesConfig = { cua: "cua", image: "linux", perProfile: 2, total: 3, idleMinutes: 30 };
 
 /** A cua with a list of sandboxes in memory; `gate` holds creates until released. */
 function memoryCua(initial: string[] = []) {
@@ -56,29 +56,29 @@ function memoryCua(initial: string[] = []) {
 	};
 }
 
-test("a space is named for its bot, and open, list and close follow it", async () => {
+test("a space is named for its profile, and open, list and close follow it", async () => {
 	const cua = memoryCua();
 	const spaces = new Spaces({ dataDir: DATA, config: CONFIG, run: cua.run });
-	const a = await spaces.open("Main Bot_1");
+	const a = await spaces.open("Main Profile_1");
 	assert.match(a.id, /^s-[0-9a-f]{4}$/);
-	assert.equal(a.name, `nhermes-${TAG}-main-bot-1-${a.id}`);
+	assert.equal(a.name, `nhermes-${TAG}-main-profile-1-${a.id}`);
 	assert.ok(cua.boxes.has(a.name));
 	assert.deepEqual(cua.calls[0]?.slice(0, 3), ["sb", "create", "linux"]);
-	assert.deepEqual(spaces.list("Main Bot_1").map((s) => s.id), [a.id]);
+	assert.deepEqual(spaces.list("Main Profile_1").map((s) => s.id), [a.id]);
 	assert.deepEqual(spaces.list("other"), []);
-	await spaces.close("Main Bot_1", a.id);
+	await spaces.close("Main Profile_1", a.id);
 	assert.equal(cua.boxes.size, 0);
 	assert.deepEqual(spaces.list(), []);
-	assert.equal(botSlug("###"), "bot");
+	assert.equal(profileSlug("###"), "profile");
 });
 
-test("limits per bot and in all hold, including opens that are still being created", async () => {
+test("limits per profile and in all hold, including opens that are still being created", async () => {
 	const cua = memoryCua();
-	const spaces = new Spaces({ dataDir: DATA, config: { ...CONFIG, perBot: 2, total: 3 }, run: cua.run });
+	const spaces = new Spaces({ dataDir: DATA, config: { ...CONFIG, perProfile: 2, total: 3 }, run: cua.run });
 	const release = cua.hold();
 	const first = [spaces.open("a"), spaces.open("a")];
 	// The third open is refused at once, while the first two are still being created.
-	await assert.rejects(spaces.open("a"), /already have 2 spaces open.*2 per bot.*space_close/s);
+	await assert.rejects(spaces.open("a"), /already have 2 spaces open.*2 per profile.*space_close/s);
 	release();
 	await Promise.all(first);
 	assert.equal(cua.boxes.size, 2);
@@ -98,13 +98,13 @@ test("limits per bot and in all hold, including opens that are still being creat
 test("a failed create leaves nothing behind and does not use up a slot", async () => {
 	const cua = memoryCua();
 	const failing: CuaRun = async (args, o) => (args[1] === "create" ? { code: 1, stdout: "", stderr: "no runtime\nmore detail" } : cua.run(args, o));
-	const spaces = new Spaces({ dataDir: DATA, config: { ...CONFIG, perBot: 1 }, run: failing });
+	const spaces = new Spaces({ dataDir: DATA, config: { ...CONFIG, perProfile: 1 }, run: failing });
 	await assert.rejects(spaces.open("a"), /Could not open a space: no runtime$/);
 	assert.ok(cua.calls.some((c) => c[1] === "rm"), "a half-made sandbox is removed");
 	await assert.rejects(spaces.open("a"), /Could not open a space/, "refused for the failure, not for the limit");
 });
 
-test("a bot reaches only its own spaces", async () => {
+test("a profile reaches only its own spaces", async () => {
 	const spaces = new Spaces({ dataDir: DATA, config: CONFIG, run: memoryCua().run });
 	const mine = await spaces.open("a");
 	const other = await spaces.open("b");
@@ -215,15 +215,15 @@ test("config: spaces defaults, and the mistakes it refuses", async () => {
 	const { dir, cleanup } = await tempDir();
 	process.env.NHERMES_TOKEN = TOKEN;
 	const path = join(dir, "config.yaml");
-	const base = "server:\n  port: 0\ndefaults:\n  model: faux/faux-1\nbots:\n  - name: main\n    default: true\n";
+	const base = "server:\n  port: 0\ndefaults:\n  model: faux/faux-1\nprofiles:\n  - name: main\n    default: true\n";
 	try {
 		writeFileSync(path, base);
-		assert.deepEqual(loadConfig(path).spaces, { cua: "cua", image: "linux", perBot: 2, total: 3, idleMinutes: 30 });
-		writeFileSync(path, `${base}spaces:\n  cua: /opt/cua/bin/cua\n  image: desktop\n  perBot: 1\n  total: 5\n  idleMinutes: 5\n`);
-		assert.deepEqual(loadConfig(path).spaces, { cua: "/opt/cua/bin/cua", image: "desktop", perBot: 1, total: 5, idleMinutes: 5 });
+		assert.deepEqual(loadConfig(path).spaces, { cua: "cua", image: "linux", perProfile: 2, total: 3, idleMinutes: 30 });
+		writeFileSync(path, `${base}spaces:\n  cua: /opt/cua/bin/cua\n  image: desktop\n  perProfile: 1\n  total: 5\n  idleMinutes: 5\n`);
+		assert.deepEqual(loadConfig(path).spaces, { cua: "/opt/cua/bin/cua", image: "desktop", perProfile: 1, total: 5, idleMinutes: 5 });
 		for (const [bad, msg] of [
-			["perBot: 0", /spaces\.perBot/],
-			["perBot: 1.5", /spaces\.perBot must be a whole number/],
+			["perProfile: 0", /spaces\.perProfile/],
+			["perProfile: 1.5", /spaces\.perProfile must be a whole number/],
 			["total: many", /spaces\.total/],
 			["idleMinutes: -3", /spaces\.idleMinutes/],
 			["cua: 7", /spaces\.cua/],

@@ -1,5 +1,5 @@
 // Secrets: managed in secrets.env without ever returning a value; changes keep the file's comments and
-// mode, apply at once (environment, log redaction, bot shells) and say when a restart is needed.
+// mode, apply at once (environment, log redaction, profile shells) and say when a restart is needed.
 import assert from "node:assert/strict";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +17,7 @@ test("set, replace and remove keys; nothing ever hands a value back", async () =
 	const secretsPath = join(dir, "secrets.env");
 	writeFileSync(secretsPath, `# Gateway token, enter it in the app\nNHERMES_TOKEN=${TOKEN}\n# PUSHOVER_USER_KEY=\n`, { mode: 0o600 });
 	writeFileSync(join(dir, "models.json"), JSON.stringify({ providers: { neuralwatt: { baseUrl: "https://x", apiKey: "$NEURALWATT_API_KEY" } } }));
-	writeFileSync(join(dir, "config.yaml"), `server: { host: 127.0.0.1, port: 0 }\npi: { modelsPath: ./models.json }\ndefaults: { model: faux/faux-1 }\nbots:\n  - name: main\n    secrets: [WEATHER_KEY]\n`);
+	writeFileSync(join(dir, "config.yaml"), `server: { host: 127.0.0.1, port: 0 }\npi: { modelsPath: ./models.json }\ndefaults: { model: faux/faux-1 }\nprofiles:\n  - name: main\n    secrets: [WEATHER_KEY]\n`);
 	process.env.FROM_SERVICE_KEY = "set-by-systemd-0123456789";
 	const core = await createCore(loadConfig(join(dir, "config.yaml")), { models: fauxModels().models });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0, extraRouters: [adminRoutes(core)] });
@@ -29,7 +29,7 @@ test("set, replace and remove keys; nothing ever hands a value back", async () =
 		assert.equal(before.get("NHERMES_TOKEN")?.source, "file");
 		assert.equal(before.get("OPENROUTER_API_KEY")?.set, false);
 		assert.deepEqual(before.get("NEURALWATT_API_KEY")?.usedBy, ["models: neuralwatt"]);
-		assert.deepEqual(before.get("WEATHER_KEY")?.usedBy, ["bot main"]);
+		assert.deepEqual(before.get("WEATHER_KEY")?.usedBy, ["profile main"]);
 
 		// Set through the admin API: in the file (comments kept, 0600), in effect now, redacted, out of shells.
 		const key = "sk-or-v1-abcdefghijklmnop0123456789";
@@ -89,7 +89,7 @@ test("keys supplied by the service environment are redacted from the start", asy
 	const { dir, cleanup } = await tempDir();
 	delete process.env.NHERMES_TOKEN;
 	writeFileSync(join(dir, "secrets.env"), `NHERMES_TOKEN=${TOKEN}\n`, { mode: 0o600 });
-	writeFileSync(join(dir, "config.yaml"), `server: { host: 127.0.0.1, port: 0 }\ndefaults: { model: faux/faux-1 }\nbots:\n  - name: main\n    secrets: [ENV_ONLY_KEY]\n`);
+	writeFileSync(join(dir, "config.yaml"), `server: { host: 127.0.0.1, port: 0 }\ndefaults: { model: faux/faux-1 }\nprofiles:\n  - name: main\n    secrets: [ENV_ONLY_KEY]\n`);
 	process.env.ENV_ONLY_KEY = "environment-only-key-5566778899";
 	const core = await createCore(loadConfig(join(dir, "config.yaml")), { models: fauxModels().models });
 	try {

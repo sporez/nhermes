@@ -5,7 +5,7 @@ Guidance for coding agents working on nHermes.
 ## Project Intent
 
 nHermes is a small, self-hosted personal agent platform. Pi Durable runs the agents; this project adds
-what Pi Durable leaves to its host (bots, sessions, approvals, memory, schedules, notifications, remote
+what Pi Durable leaves to its host (profiles, sessions, approvals, memory, schedules, notifications, remote
 hosts, federation, the web panel) and its own client API (`docs/API.md`), which the nHermes app for Mac,
 iPhone and iPad speaks.
 
@@ -14,13 +14,13 @@ Keep it small. `ARCHITECTURE.md` ends with "Why not more"; read it before adding
 ## References
 
 - Design and trade-offs: `ARCHITECTURE.md`. Read the relevant section before cross-layer work.
-- Bot permissions in plain terms (the model being built): `docs/SECURITY.md`.
+- Profile permissions in plain terms (the model being built): `docs/SECURITY.md`.
 - Install, service, connecting the app, backup, upgrade: `docs/OPERATIONS.md`.
 - The client API (the contract clients build on): `docs/API.md`; how it came to replace the Hermes layer:
   `docs/CLIENT-API.md`.
 - What is verified, and how: `docs/STATUS.md`. Phases and what is next: `docs/BACKLOG.md`.
-- Feature plans: `docs/FEDERATION.md`, `docs/REMOTE-BOT-EDITS.md`, `docs/SECRETS-AND-REVIEW.md`, `docs/SPACES.md`,
-  `docs/PERMISSIONS.md`.
+- Feature plans: `docs/FEDERATION.md`, `docs/REMOTE-PROFILE-EDITS.md`, `docs/SECRETS-AND-REVIEW.md`, `docs/SPACES.md`,
+  `docs/PERMISSIONS.md`, `docs/PERSISTENT-BOTS.md`.
 - Upstream pins and the contracts we consume: `UPSTREAM.md`. Read-only upstream clones live in
   `reference/` (gitignored; recreate them with `scripts/fetch-upstream.sh`). Read them instead of guessing
   how Pi Durable behaves. Never edit them.
@@ -70,8 +70,8 @@ Keep it small. `ARCHITECTURE.md` ends with "Why not more"; read it before adding
 - **Upstream before custom.** Providers, OAuth and `models.json` come from Pi's `ModelRuntime`; SKILL.md
   discovery from Pi's skills loader; SSH from `pi-env`; file and shell tools from `pi-durable/tools`;
   browser control from Playwright. Check `reference/` before writing something Pi already has.
-- A bot is separate from its sessions. Resetting, compacting, archiving or deleting a session never
-  touches the bot, its memory or its jobs.
+- A profile is separate from its sessions. Resetting, compacting, archiving or deleting a session never
+  touches the profile, its memory or its jobs.
 - `app.sqlite` is ours. Schema changes are forward migrations under `schema_version` in
   `src/store/db.ts`; a running gateway upgrades in place, so never break existing rows.
 - Before adding a type, helper, formatter or state machine, search with `rg` for an existing one. Put the
@@ -84,17 +84,17 @@ changes to these areas as security-relevant:
 
 - Approvals are enforced on the server (`src/core/approvals.ts`, `policy.ts`, `review.ts`), never only
   in a client. A client can only answer a request the server raised.
-- The model is in `docs/SECURITY.md`: three modes (Ask, Smart, YOLO), set per bot and overridable per chat
+- The model is in `docs/SECURITY.md`: three modes (Ask, Smart, YOLO), set per profile and overridable per chat
   and per scheduled task by the owner only. Reading never asks. The always-ask list (disks, reboots, SSH
   access, firewalls, changes to nHermes, the owner's Mac app data outside MacBridge) asks the owner in every mode, never Jev; the gateway's own config,
   secrets and databases are refused in every mode.
-- Delegation never loosens. Work runs in the strictest mode of the chat it started in and every bot it
+- Delegation never loosens. Work runs in the strictest mode of the chat it started in and every profile it
   passed through, and that mode travels to other machines. A denied action must not succeed by routing it
-  through another bot, a member gateway, a job or a room.
+  through another profile, a member gateway, a job or a room.
 - Every command in a shell line must be allowed on its own. A chat's "Allow all `<command>` commands in
   this chat" answer is keyed on the command's first word, covers only that chat, is kept nowhere else, and
   is never offered for the always-ask list.
-- Bot shells get a scrubbed environment. Known secret values are redacted from tool output, transcripts
+- Profile shells get a scrubbed environment. Known secret values are redacted from tool output, transcripts
   and events. Keep it that way when adding a tool, event or log line.
 - Secrets are write-only in the panel and CLI. Never log, return or echo a token, key or PSK.
 - Federation traffic between members uses the TLS-PSK port. Do not add an unauthenticated member route.
@@ -179,7 +179,7 @@ The nHermes app for Mac, iPhone and iPad is the main client. It lives in its own
 and the app ship together: a feature a user can see or use here is not finished until the app has it too.
 
 - When a change adds or changes something a user can do or see through the client API (an operation, event,
-  field, error code or setting, or a new bot capability the app should show), make the matching app change in
+  field, error code or setting, or a new profile capability the app should show), make the matching app change in
   the same task. Follow the app repository's own agent guide. Land the gateway side first, then build the app
   against a gateway from that source.
 - Changes with no client-visible effect (refactors, engine fixes, tests, admin that lives only in the panel or

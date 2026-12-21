@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { createModels, type FauxProviderHandle, fauxProvider, type Models } from "@earendil-works/pi-ai";
 import { type CoreOptions, createCore } from "../src/app.ts";
-import type { BotConfig, Config, McpServerConfig } from "../src/config.ts";
+import type { ProfileConfig, Config, McpServerConfig } from "../src/config.ts";
 import type { SessionEvent } from "../src/core/events.ts";
 import { setLogLevel } from "../src/log.ts";
-import { DEFAULT_TOOL_GROUPS } from "../src/core/bots.ts";
+import { DEFAULT_TOOL_GROUPS } from "../src/core/profiles.ts";
 
 setLogLevel((process.env.NHERMES_LOG_LEVEL as "debug" | undefined) ?? "error");
 
@@ -20,7 +20,7 @@ export async function tempDir(): Promise<{ dir: string; cleanup: () => Promise<v
 	return { dir, cleanup: () => rm(dir, { recursive: true, force: true, maxRetries: 5 }) };
 }
 
-export function testConfig(dir: string, bots?: BotConfig[], extra: Partial<Config> = {}): Config {
+export function testConfig(dir: string, profiles?: ProfileConfig[], extra: Partial<Config> = {}): Config {
 	return {
 		configPath: join(dir, "config.yaml"),
 		configDir: dir,
@@ -33,7 +33,7 @@ export function testConfig(dir: string, bots?: BotConfig[], extra: Partial<Confi
 		chatTitles: { enabled: false, model: null },
 		review: { enabled: true, keyEnv: "TEST_JEV_KEY", allowThreshold: 0.8, timeoutMs: 3000 },
 		pi: { authPath: join(dir, "auth.json"), modelsPath: join(dir, "models.json") },
-		// YOLO by default so tool calls run; tests about approvals set a bot's mode themselves.
+		// YOLO by default so tool calls run; tests about approvals set a profile's mode themselves.
 		defaults: { model: "faux/faux-1", thinking: "medium", approvals: "yolo", approvalTimeoutS: 30, questionTimeoutS: 30 },
 		skillsDir: join(dir, "skills"),
 		timezone: "America/New_York",
@@ -41,10 +41,10 @@ export function testConfig(dir: string, bots?: BotConfig[], extra: Partial<Confi
 		panel: { enabled: true },
 		mcp: { servers: [] },
 		// A command that does not exist, so no test ever touches a real cua on the machine.
-		spaces: { cua: join(dir, "no-such-cua"), image: "linux", perBot: 2, total: 3, idleMinutes: 30 },
-		bots: bots ?? [
-			{ name: "main", displayName: "Main", default: true, instructions: "You are the main test bot." },
-			{ name: "ops", displayName: "Ops", instructions: "You are the ops test bot.", tools: [...DEFAULT_TOOL_GROUPS, "gateway"] },
+		spaces: { cua: join(dir, "no-such-cua"), image: "linux", perProfile: 2, total: 3, idleMinutes: 30 },
+		profiles: profiles ?? [
+			{ name: "main", displayName: "Main", default: true, instructions: "You are the main test profile." },
+			{ name: "ops", displayName: "Ops", instructions: "You are the ops test profile.", tools: [...DEFAULT_TOOL_GROUPS, "gateway"] },
 		],
 		...extra,
 	};

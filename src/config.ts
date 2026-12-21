@@ -28,7 +28,7 @@ export type SshHostConfig = {
 	cwd?: string;
 };
 
-export type BotConfig = {
+export type ProfileConfig = {
 	name: string;
 	displayName?: string;
 	description?: string;
@@ -40,24 +40,24 @@ export type BotConfig = {
 	thinking?: ThinkingLevel;
 	/** Tool groups (see src/tools/index.ts). */
 	tools?: string[];
-	/** Global skill names this bot may use; "*" for all. Per-bot skills in bots/<name>/skills are always on. */
+	/** Global skill names this profile may use; "*" for all. Per-profile skills in __KEEP_DIR_PROFILES__/<name>/skills are always on. */
 	skills?: string[];
-	/** Shared memory spaces this bot may read and write. */
+	/** Shared memory spaces this profile may read and write. */
 	sharedMemory?: string[];
 	/** How many of its latest chats a new chat is told about (default 5; 0 turns it off). Needs the memory tools. */
 	recentChats?: number;
 	approvals?: { mode?: ApprovalMode };
-	/** Kept to itself: other bots do not see it or delegate to it, and it is not shared with members. */
-	/** Who can use this bot: only the owner ("me"), this machine's bots too ("bots"), or the network's too ("network", the default). */
+	/** Kept to itself: other profiles do not see it or delegate to it, and it is not shared with members. */
+	/** Who can use this profile: only the owner ("me"), this machine's profiles too ("profiles"), or the network's too ("network", the default). */
 	audience?: Audience;
 	workspace?: string;
 	host?: { ssh: SshHostConfig };
-	/** Mode B: this bot is an independent nHermes gateway elsewhere (its `profile` there). */
-	/** Environment variables this bot's http_request may reference as {{secret:NAME}}. */
+	/** Mode B: this profile is an independent nHermes gateway elsewhere (its `profile` there). */
+	/** Environment variables this profile's http_request may reference as {{secret:NAME}}. */
 	secrets?: string[];
 	/** Browser: headless (default true), or attach to a browser elsewhere over CDP. */
 	browser?: { headless?: boolean; cdpUrl?: string };
-	/** Desktop automation target: an X11 desktop reached through the bot's host (see docs/COMPUTER_USE.md). */
+	/** Desktop automation target: an X11 desktop reached through the profile's host (see docs/COMPUTER_USE.md). */
 	desktop?: { display?: string };
 };
 
@@ -76,11 +76,11 @@ export type McpAuthConfig = {
 	authServerMetadataUrl?: string;
 };
 
-/** An MCP server (`mcp.servers.<name>`), reached over Streamable HTTP. Bots get it as tool group `mcp:<name>`. */
+/** An MCP server (`mcp.servers.<name>`), reached over Streamable HTTP. Profiles get it as tool group `mcp:<name>`. */
 export type McpServerConfig = {
 	name: string;
 	url: string;
-	/** What it offers, written by the owner: shown to bots and in the panel. */
+	/** What it offers, written by the owner: shown to profiles and in the panel. */
 	description?: string;
 	enabled: boolean;
 	/** Values may contain {{secret:NAME}} for a variable in secrets.env. */
@@ -135,7 +135,7 @@ export type Config = {
 	defaults: { model: string; thinking: ThinkingLevel; approvals: ApprovalMode; approvalTimeoutS: number; questionTimeoutS: number };
 	skillsDir: string;
 	timezone: string;
-	bots: BotConfig[];
+	profiles: ProfileConfig[];
 	pushover?: { user: string; token: string };
 	/** Push notifications straight to Apple (`push.apns`, src/notify/apns.ts); the key itself is in `keyEnv`. */
 	apns?: { keyId: string; teamId: string; keyEnv: string };
@@ -144,7 +144,7 @@ export type Config = {
 	/** This gateway as a network member: its name (default: the host name) and the URL members use. */
 	node: { name?: string; url?: string };
 	/**
-	 * The owner's own rules, added after the built-in ground rules every bot's prompt carries
+	 * The owner's own rules, added after the built-in ground rules every profile's prompt carries
 	 * (src/agent/extensions.ts). The built-in rules come with the software and are never replaced.
 	 */
 	addedRules?: string;
@@ -152,11 +152,11 @@ export type Config = {
 	panel: { enabled: boolean };
 	/** MCP servers this gateway connects to (docs/MCP.md). */
 	mcp: { servers: McpServerConfig[] };
-	/** Disposable desktops bots open on this host through the cua command (docs/SPACES.md). */
+	/** Disposable desktops profiles open on this host through the cua command (docs/SPACES.md). */
 	spaces: SpacesConfig;
 };
 
-export type SpacesConfig = { cua: string; image: string; perBot: number; total: number; idleMinutes: number };
+export type SpacesConfig = { cua: string; image: string; perProfile: number; total: number; idleMinutes: number };
 
 export const NODE_NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;
 
@@ -197,7 +197,7 @@ function parseReview(raw: unknown): ReviewConfig {
 	return { enabled: jev.enabled !== false, keyEnv: str(jev.keyEnv, "review.jev.keyEnv") ?? "OPENROUTER_API_KEY", allowThreshold: threshold, timeoutMs: timeout };
 }
 
-const BOT_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/;
+const PROFILE_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
 export class ConfigError extends Error {
 	override name = "ConfigError";
@@ -208,10 +208,10 @@ function expandPath(p: string, base: string): string {
 	return isAbsolute(home) ? home : resolve(base, home);
 }
 
-/** Names of variables loaded from secrets files: never passed to the shells bots run. */
+/** Names of variables loaded from secrets files: never passed to the shells profiles run. */
 export const secretEnvNames = new Set<string>();
 
-/** Variables a bot's shell must not inherit: those from secrets files and anything named like a credential. */
+/** Variables a profile's shell must not inherit: those from secrets files and anything named like a credential. */
 export function scrubbedShellEnv(): Record<string, undefined> {
 	const out: Record<string, undefined> = {};
 	for (const name of Object.keys(process.env)) {
@@ -261,13 +261,15 @@ function strList(v: unknown, where: string): string[] | undefined {
 	return v as string[];
 }
 
-export type Audience = "me" | "bots" | "network";
-export const AUDIENCES: readonly Audience[] = ["me", "bots", "network"];
+export type Audience = "me" | "profiles" | "network";
+export const AUDIENCES: readonly Audience[] = ["me", "profiles", "network"];
 
-/** A bot's audience, from `audience` or the older `private: true` ("me"); Settings.dropRetired rewrites the latter. */
+/** A profile's audience, from `audience` or the older `private: true` ("me"); Settings.dropRetired rewrites the latter. */
 function audienceOf(r: Record<string, unknown>, where: string): Audience | undefined {
 	const a = str(r.audience, `${where}.audience`);
-	if (a !== undefined && !(AUDIENCES as readonly string[]).includes(a)) throw new ConfigError(`${where}.audience must be me, bots or network`);
+	// "bots" is the name "profiles" had before the rename (Settings.dropRetired rewrites it).
+	if (a !== undefined && a !== "bots" && !(AUDIENCES as readonly string[]).includes(a)) throw new ConfigError(`${where}.audience must be me, profiles or network`);
+	if (a === "bots") return "profiles";
 	return (a as Audience | undefined) ?? (r.private === true ? "me" : undefined);
 }
 
@@ -278,11 +280,11 @@ function defaultMode(v: string | undefined): ApprovalMode {
 	return mode;
 }
 
-function parseBot(raw: unknown, i: number): BotConfig {
-	const r = asRecord(raw, `bots[${i}]`);
-	const name = str(r.name, `bots[${i}].name`);
-	if (!name || !BOT_NAME.test(name)) throw new ConfigError(`bots[${i}].name must match ${BOT_NAME}`);
-	const where = `bot "${name}"`;
+function parseProfile(raw: unknown, i: number): ProfileConfig {
+	const r = asRecord(raw, `profiles[${i}]`);
+	const name = str(r.name, `profiles[${i}].name`);
+	if (!name || !PROFILE_NAME.test(name)) throw new ConfigError(`profiles[${i}].name must match ${PROFILE_NAME}`);
+	const where = `profile "${name}"`;
 	const thinking = str(r.thinking, `${where}.thinking`);
 	if (thinking && !THINKING_LEVELS.includes(thinking as ThinkingLevel)) throw new ConfigError(`${where}.thinking is invalid`);
 	const model = str(r.model, `${where}.model`);
@@ -291,12 +293,12 @@ function parseBot(raw: unknown, i: number): BotConfig {
 	const modeText = str(ap.mode, `${where}.approvals.mode`);
 	const mode = modeText === undefined ? undefined : parseApprovalMode(modeText);
 	if (modeText !== undefined && !mode) throw new ConfigError(`${where}.approvals.mode must be ask, smart or yolo`);
-	// Per-bot rule lists went with the simpler permission model (docs/SECURITY.md); Settings.dropRetired removes them.
-	if (ap.ask !== undefined || ap.deny !== undefined || ap.allow !== undefined) logger("config").warn(`bot ${name} has approvals.ask, deny or allow lists, which are no longer used`, { bot: name });
+	// Per-profile rule lists went with the simpler permission model (docs/SECURITY.md); Settings.dropRetired removes them.
+	if (ap.ask !== undefined || ap.deny !== undefined || ap.allow !== undefined) logger("config").warn(`profile ${name} has approvals.ask, deny or allow lists, which are no longer used`, { profile: name });
 	const recent = r.recentChats;
 	if (recent !== undefined && (typeof recent !== "number" || !Number.isInteger(recent) || recent < 0 || recent > 20)) throw new ConfigError(`${where}.recentChats must be a whole number from 0 to 20`);
 	const hostRaw = asRecord(r.host, `${where}.host`);
-	let host: BotConfig["host"];
+	let host: ProfileConfig["host"];
 	if (hostRaw.ssh !== undefined) {
 		const s = asRecord(hostRaw.ssh, `${where}.host.ssh`);
 		const h = str(s.host, `${where}.host.ssh.host`);
@@ -352,7 +354,7 @@ function parseSpaces(raw: unknown): SpacesConfig {
 	return {
 		cua: str(o.cua, "spaces.cua") ?? "cua",
 		image: str(o.image, "spaces.image") ?? "linux",
-		perBot: count(o.perBot, "spaces.perBot", 2, 20),
+		perProfile: count(o.perProfile, "spaces.perProfile", 2, 20),
 		total: count(o.total, "spaces.total", 3, 50),
 		idleMinutes: seconds(o.idleMinutes, "spaces.idleMinutes", 30, 1, 1440),
 	};
@@ -491,22 +493,23 @@ export function loadConfig(configPath: string): Config {
 	if (token.length < 16) throw new ConfigError(`${tokenEnv} must be set (in ${secretsFile} or the environment) to at least 16 characters`);
 	registerSecret(token);
 
-	// Bots listed by hand as `peer:` (another gateway reached with its token) gave way to network members.
-	const listed = Array.isArray(doc.bots) ? doc.bots : [];
+	// Profiles listed by hand as `peer:` (another gateway reached with its token) gave way to network members.
+	// A config.yaml from before the rename lists them under `bots:`; Settings.dropRetired renames the key.
+	const listed = Array.isArray(doc.profiles) ? doc.profiles : Array.isArray(doc.bots) ? doc.bots : [];
 	for (const raw of listed) {
 		const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-		if (r.peer !== undefined) logger("config").warn(`bot ${String(r.name)} is a hand-listed peer, which this version no longer supports; it is skipped. Join that machine to the network instead (nhermes invite / join).`, { bot: String(r.name) });
+		if (r.peer !== undefined) logger("config").warn(`profile ${String(r.name)} is a hand-listed peer, which this version no longer supports; it is skipped. Join that machine to the network instead (nhermes invite / join).`, { profile: String(r.name) });
 	}
-	const bots = listed.filter((raw) => !(raw && typeof raw === "object" && (raw as Record<string, unknown>).peer !== undefined)).map(parseBot);
-	for (const b of bots) for (const name of b.secrets ?? []) registerSecret(process.env[name]);
-	if (bots.length === 0) throw new ConfigError("config needs at least one bot under `bots:`");
+	const profiles = listed.filter((raw) => !(raw && typeof raw === "object" && (raw as Record<string, unknown>).peer !== undefined)).map(parseProfile);
+	for (const b of profiles) for (const name of b.secrets ?? []) registerSecret(process.env[name]);
+	if (profiles.length === 0) throw new ConfigError("config needs at least one profile under `profiles:`");
 	const names = new Set<string>();
-	for (const b of bots) {
-		if (names.has(b.name)) throw new ConfigError(`duplicate bot name "${b.name}"`);
+	for (const b of profiles) {
+		if (names.has(b.name)) throw new ConfigError(`duplicate profile name "${b.name}"`);
 		names.add(b.name);
 	}
-	if (!bots.some((b) => b.default)) bots[0]!.default = true;
-	if (bots.filter((b) => b.default).length > 1) throw new ConfigError("only one bot may be `default: true`");
+	if (!profiles.some((b) => b.default)) profiles[0]!.default = true;
+	if (profiles.filter((b) => b.default).length > 1) throw new ConfigError("only one profile may be `default: true`");
 
 	const mcp = parseMcp(doc.mcp);
 	for (const s of mcp.servers) {
@@ -515,8 +518,8 @@ export function loadConfig(configPath: string): Config {
 		if (cleartextRemote(s.url)) logger("config").warn(`MCP server ${s.name} is reached over plain http:// on another machine; its headers travel unencrypted unless the network encrypts them (use https:// or a private network)`, { server: s.name });
 	}
 	const mcpGroups = new Set(mcp.servers.map((s) => `mcp:${s.name}`));
-	for (const b of bots) {
-		for (const g of b.tools ?? []) if (g.startsWith("mcp:") && !mcpGroups.has(g)) logger("config").warn(`bot ${b.name} lists ${g}, which is not an MCP server of this machine; it works only while another machine shares a server by that name`, { bot: b.name });
+	for (const b of profiles) {
+		for (const g of b.tools ?? []) if (g.startsWith("mcp:") && !mcpGroups.has(g)) logger("config").warn(`profile ${b.name} lists ${g}, which is not an MCP server of this machine; it works only while another machine shares a server by that name`, { profile: b.name });
 	}
 
 	const defaultModel = str(defaults.model, "defaults.model");
@@ -561,12 +564,12 @@ export function loadConfig(configPath: string): Config {
 			thinking,
 			approvals: defaultMode(str(defaults.approvals, "defaults.approvals")),
 			approvalTimeoutS: typeof defaults.approvalTimeoutS === "number" ? defaults.approvalTimeoutS : 600,
-			// A bot's question waits longer than an approval: a day, unless set.
+			// A profile's question waits longer than an approval: a day, unless set.
 			questionTimeoutS: typeof defaults.questionTimeoutS === "number" && defaults.questionTimeoutS > 0 ? defaults.questionTimeoutS : 86_400,
 		},
 		skillsDir: expandPath(str(doc.skillsDir, "skillsDir") ?? "skills", configDir),
 		timezone: str(doc.timezone, "timezone") ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-		bots,
+		profiles,
 		pushover: pushUser && pushToken ? { user: pushUser, token: pushToken } : undefined,
 		apns: parseApns(doc.push),
 		browserExecutable: str(doc.browserExecutable, "browserExecutable"),

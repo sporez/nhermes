@@ -1,24 +1,24 @@
-// Bots: persistent agent identities from config.yaml, with runtime overrides (model, instructions,
-// description, skill toggles, always-allow rules) stored in app.sqlite. Sessions come and go; a bot does not.
+// Profiles: persistent agent identities from config.yaml, with runtime overrides (model, instructions,
+// description, skill toggles, always-allow rules) stored in app.sqlite. Sessions come and go; a profile does not.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import { type ApprovalMode, type Audience, type BotConfig, type Config, splitModel, type ThinkingLevel } from "../config.ts";
-import type { RemoteBot } from "../federation/roster.ts";
+import { type ApprovalMode, type Audience, type ProfileConfig, type Config, splitModel, type ThinkingLevel } from "../config.ts";
+import type { RemoteProfile } from "../federation/roster.ts";
 import type { AppDb } from "../store/db.ts";
 
-export type BotOverrides = {
+export type ProfileOverrides = {
 	model?: string;
 	thinking?: ThinkingLevel;
 	description?: string;
 	instructions?: string;
-	/** Skill names switched off (per bot). */
+	/** Skill names switched off (per profile). */
 	disabledSkills?: string[];
 	/** Global skill names switched on beyond config. */
 	enabledSkills?: string[];
 	private?: boolean;
 };
 
-export type Bot = {
+export type Profile = {
 	name: string;
 	displayName: string;
 	description: string;
@@ -33,18 +33,18 @@ export type Bot = {
 	/** Latest chats a new chat is told about (0: none). */
 	recentChats: number;
 	approvals: { mode: ApprovalMode };
-	/** Hidden from other bots' rosters and refused as a delegation target; never shared with members. */
-	/** Who can use it besides the owner (docs/SECURITY.md "Who can use this bot"). */
+	/** Hidden from other profiles' rosters and refused as a delegation target; never shared with members. */
+	/** Who can use it besides the owner (docs/SECURITY.md "Who can use this profile"). */
 	audience: Audience;
-	/** Mode B: an independent agent on another machine, reached by delegation (configured peers and network members' bots). */
+	/** Mode B: an independent agent on another machine, reached by delegation (configured peers and network members' profiles). */
 	isPeer: boolean;
-	/** A network member's bot, discovered from its roster (named `<bot>-<node>` here). */
-	remote?: { nodeId: string; node: string; bot: string; reachable: boolean };
+	/** A network member's profile, discovered from its roster (named `<profile>-<node>` here). */
+	remote?: { nodeId: string; node: string; profile: string; reachable: boolean };
 	/** Local working directory . */
 	workspace: string;
-	/** Per-bot skills directory. */
+	/** Per-profile skills directory. */
 	skillsDir: string;
-	config: BotConfig;
+	config: ProfileConfig;
 };
 
 export const DEFAULT_TOOL_GROUPS = ["files", "shell", "web", "memory", "skills", "self", "schedule", "delegate", "notify"];
@@ -53,10 +53,10 @@ const DEFAULT_INSTRUCTIONS =
 	"You are a capable personal assistant running on the owner's own server. Be direct and concise. " +
 	"Use your tools to check facts instead of guessing, and say plainly when something failed.";
 
-/** A member's bot as a local Bot: reached only by delegation, so it has no tools, workspace or skills here. */
-function remoteBot(r: RemoteBot, config: Config): Bot {
-	const name = `${r.bot}-${r.node}`;
-	let model: Bot["model"];
+/** A member's profile as a local Profile: reached only by delegation, so it has no tools, workspace or skills here. */
+function remoteProfile(r: RemoteProfile, config: Config): Profile {
+	const name = `${r.profile}-${r.node}`;
+	let model: Profile["model"];
 	try {
 		model = splitModel(r.model);
 	} catch {
@@ -78,25 +78,25 @@ function remoteBot(r: RemoteBot, config: Config): Bot {
 		approvals: { mode: config.defaults.approvals },
 		audience: "network",
 		isPeer: true,
-		remote: { nodeId: r.nodeId, node: r.node, bot: r.bot, reachable: r.reachable },
+		remote: { nodeId: r.nodeId, node: r.node, profile: r.profile, reachable: r.reachable },
 		workspace: "",
 		skillsDir: "",
 		config: { name, displayName: r.displayName, description: r.description },
 	};
 }
 
-export class Bots {
+export class Profiles {
 	private readonly config: Config;
 	private readonly db: AppDb;
-	private remoteSource: () => RemoteBot[] = () => [];
+	private remoteSource: () => RemoteProfile[] = () => [];
 
 	constructor(config: Config, db: AppDb) {
 		this.config = config;
 		this.db = db;
 	}
 
-	/** Supplies the network members' bots (set once membership exists). */
-	setRemote(source: () => RemoteBot[]): void {
+	/** Supplies the network members' profiles (set once membership exists). */
+	setRemote(source: () => RemoteProfile[]): void {
 		this.remoteSource = source;
 	}
 
@@ -104,64 +104,64 @@ export class Bots {
 		return this.list().map((b) => b.name);
 	}
 
-	/** Local bots from config, then the members' bots (a remote name that clashes with a local one is left out). */
-	list(): Bot[] {
-		const local = this.config.bots.map((b) => this.resolve(b));
+	/** Local profiles from config, then the members' profiles (a remote name that clashes with a local one is left out). */
+	list(): Profile[] {
+		const local = this.config.profiles.map((b) => this.resolve(b));
 		const taken = new Set(local.map((b) => b.name));
 		return [...local, ...this.remotes().filter((b) => !taken.has(b.name))];
 	}
 
-	get(name: string): Bot | undefined {
-		const b = this.config.bots.find((x) => x.name === name);
+	get(name: string): Profile | undefined {
+		const b = this.config.profiles.find((x) => x.name === name);
 		if (b) return this.resolve(b);
 		return this.remotes().find((r) => r.name === name);
 	}
 
-	private remotes(): Bot[] {
-		return this.remoteSource().map((r) => remoteBot(r, this.config));
+	private remotes(): Profile[] {
+		return this.remoteSource().map((r) => remoteProfile(r, this.config));
 	}
 
-	require(name: string): Bot {
-		const bot = this.get(name);
-		if (!bot) throw new UnknownBot(name);
-		return bot;
+	require(name: string): Profile {
+		const profile = this.get(name);
+		if (!profile) throw new UnknownProfile(name);
+		return profile;
 	}
 
-	defaultBot(): Bot {
-		return this.resolve(this.config.bots.find((b) => b.default) ?? this.config.bots[0]!);
+	defaultProfile(): Profile {
+		return this.resolve(this.config.profiles.find((b) => b.default) ?? this.config.profiles[0]!);
 	}
 
-	overrides(name: string): BotOverrides {
-		const row = this.db.get<{ json: string }>("SELECT json FROM bot_overrides WHERE bot = ?", name);
-		return row ? (JSON.parse(row.json) as BotOverrides) : {};
+	overrides(name: string): ProfileOverrides {
+		const row = this.db.get<{ json: string }>("SELECT json FROM profile_overrides WHERE profile = ?", name);
+		return row ? (JSON.parse(row.json) as ProfileOverrides) : {};
 	}
 
-	setOverrides(name: string, patch: BotOverrides): Bot {
+	setOverrides(name: string, patch: ProfileOverrides): Profile {
 		this.require(name);
 		const next = { ...this.overrides(name), ...patch };
-		for (const k of Object.keys(next) as (keyof BotOverrides)[]) if (next[k] === undefined) delete next[k];
+		for (const k of Object.keys(next) as (keyof ProfileOverrides)[]) if (next[k] === undefined) delete next[k];
 		this.db.run(
-			"INSERT INTO bot_overrides (bot, json) VALUES (?, ?) ON CONFLICT(bot) DO UPDATE SET json = excluded.json",
+			"INSERT INTO profile_overrides (profile, json) VALUES (?, ?) ON CONFLICT(profile) DO UPDATE SET json = excluded.json",
 			name,
 			JSON.stringify(next),
 		);
 		return this.require(name);
 	}
 
-	/** Forgets a bot's runtime overrides (when it is removed, so a new bot of that name starts clean). */
+	/** Forgets a profile's runtime overrides (when it is removed, so a new profile of that name starts clean). */
 	clearOverrides(name: string): void {
-		this.db.run("DELETE FROM bot_overrides WHERE bot = ?", name);
+		this.db.run("DELETE FROM profile_overrides WHERE profile = ?", name);
 	}
 
-	/** Where a bot's instructions file is (whether or not it exists). */
-	soulPath(b: BotConfig): string {
-		if (!b.soulFile) return join(this.config.configDir, "bots", b.name, "SOUL.md");
+	/** Where a profile's instructions file is (whether or not it exists). */
+	soulPath(b: ProfileConfig): string {
+		if (!b.soulFile) return join(this.config.configDir, "__KEEP_DIR_PROFILES__", b.name, "SOUL.md");
 		return isAbsolute(b.soulFile) ? b.soulFile : resolve(this.config.configDir, b.soulFile);
 	}
 
-	private resolve(b: BotConfig): Bot {
+	private resolve(b: ProfileConfig): Profile {
 		const o = this.overrides(b.name);
-		const botDir = join(this.config.configDir, "bots", b.name);
+		const profileDir = join(this.config.configDir, "__KEEP_DIR_PROFILES__", b.name);
 		const soulPath = this.soulPath(b);
 		const fileSoul = existsSync(soulPath) ? readFileSync(soulPath, "utf8").trim() : "";
 		const instructions = o.instructions ?? (b.instructions?.trim() || fileSoul || DEFAULT_INSTRUCTIONS);
@@ -190,17 +190,17 @@ export class Bots {
 			audience: b.audience ?? "network",
 			isPeer: false,
 			workspace,
-			skillsDir: join(botDir, "skills"),
+			skillsDir: join(profileDir, "skills"),
 			config: b,
 		};
 	}
 }
 
-export class UnknownBot extends Error {
-	override name = "UnknownBot";
-	readonly bot: string;
-	constructor(bot: string) {
-		super(`unknown bot "${bot}"`);
-		this.bot = bot;
+export class UnknownProfile extends Error {
+	override name = "UnknownProfile";
+	readonly profile: string;
+	constructor(profile: string) {
+		super(`unknown profile "${profile}"`);
+		this.profile = profile;
 	}
 }

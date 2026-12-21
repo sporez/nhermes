@@ -1,6 +1,6 @@
 // The client API's gateway upkeep: settings, keys (never a value back, never the token), scheduled tasks,
-// logs, usage, the bots' workspace files (read-only, nothing outside), a chat's file for a chat with a
-// member's bot, and software with its actions (updates replaced, as in the Hermes maintenance test).
+// logs, usage, the profiles' workspace files (read-only, nothing outside), a chat's file for a chat with a
+// member's profile, and software with its actions (updates replaced, as in the Hermes maintenance test).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai";
 import type { Core } from "../../src/app.ts";
-import type { BotConfig } from "../../src/config.ts";
+import type { ProfileConfig } from "../../src/config.ts";
 import { logger, setLogLevel } from "../../src/log.ts";
 import { ApiClient } from "../../src/remote/api-client.ts";
 import { type GatewayServer, startServer } from "../../src/server.ts";
@@ -43,7 +43,7 @@ async function setup(opts: { managed?: boolean } = {}) {
 	models.setProvider(faux.provider);
 	let restarts = 0;
 	const config = testConfig(t.dir, [{ name: "main", displayName: "Main", default: true }, { name: "ops", displayName: "Ops" }]);
-	writeFileSync(config.configPath, `server:\n  host: 127.0.0.1\n  port: 0\ndefaults:\n  model: faux/faux-1\nbots:\n  - name: main\n    default: true\n  - name: ops\n`);
+	writeFileSync(config.configPath, `server:\n  host: 127.0.0.1\n  port: 0\ndefaults:\n  model: faux/faux-1\nprofiles:\n  - name: main\n    default: true\n  - name: ops\n`);
 	const core = await testCore(t.dir, { models, config, updates: { codeDir: code, installPackages: () => {}, restart: () => void restarts++, managed: opts.managed ?? true } });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0, federationPort: null });
 	const call = http(server.port);
@@ -85,7 +85,7 @@ test("gateway settings: read, change, restart-only ones reported, bad values ref
 		assert.ok(r.restartNeeded.includes("timezone"), "the time zone applies after a restart");
 		assert.deepEqual((await g.call<Obj>("GET /gateway/settings")).defaults.thinking, "high");
 		assert.equal((await g.call<Obj>("PATCH /gateway/settings", { addedRules: null })).settings.addedRules, null);
-		// How long a bot's question waits applies at once.
+		// How long a profile's question waits applies at once.
 		const q = await g.call<Obj>("PATCH /gateway/settings", { defaults: { questionTimeoutS: 3600 } });
 		assert.equal(q.settings.defaults.questionTimeoutS, 3600);
 		assert.ok(!q.restartNeeded.some((k: string) => k.includes("question")));
@@ -157,8 +157,8 @@ test("keys: listed without values, set and removed, the gateway token refused", 
 		const list = await g.call<{ items: Obj[]; nextCursor: null }>("GET /keys");
 		assert.equal(list.nextCursor, null);
 		const mine = list.items.find((k) => k.name === "TEST_API_KEY_X")!;
-		assert.deepEqual(Object.keys(mine).sort(), ["botIds", "description", "forBots", "hint", "name", "set", "source", "usedBy"]);
-		assert.deepEqual([mine.botIds, mine.forBots], [[], true]);
+		assert.deepEqual(Object.keys(mine).sort(), ["description", "forProfiles", "hint", "name", "profileIds", "set", "source", "usedBy"]);
+		assert.deepEqual([mine.profileIds, mine.forProfiles], [[], true]);
 		assert.ok(!JSON.stringify([set, list]).includes(secret), "no value ever comes back");
 		assert.ok(list.items.some((k) => k.name === "NHERMES_TOKEN" && k.set), "the token is listed, as set");
 		assert.ok(!JSON.stringify(list).includes(TOKEN));
@@ -184,8 +184,8 @@ test("jobs: create, edit, run at once, pause, resume, runs and delete", async ()
 	const g = await setup();
 	const ws = await ApiSocketClient.connect(g.server.port);
 	try {
-		const { job } = await g.call<{ job: Obj }>("POST /jobs", { name: "Morning brief", prompt: "Summarize alerts", schedule: "0 7 * * 1-5", botId: "ops" });
-		assert.equal(job.botId, "ops");
+		const { job } = await g.call<{ job: Obj }>("POST /jobs", { name: "Morning brief", prompt: "Summarize alerts", schedule: "0 7 * * 1-5", profileId: "ops" });
+		assert.equal(job.profileId, "ops");
 		assert.equal(job.state, "active");
 		assert.equal(job.scheduleDetail.kind, "cron");
 		assert.equal(job.scheduleDetail.timezone, "America/New_York");
@@ -196,11 +196,11 @@ test("jobs: create, edit, run at once, pause, resume, runs and delete", async ()
 
 		await assert.rejects(g.call("POST /jobs", { name: "x", prompt: "y", schedule: "whenever" }), (e: { code: string }) => e.code === "invalid_params");
 		await assert.rejects(g.call("POST /jobs", { prompt: "y", schedule: "every 5m" }), (e: { code: string }) => e.code === "invalid_params");
-		await assert.rejects(g.call("POST /jobs", { name: "x", prompt: "y", schedule: "every 5m", botId: "nobody" }), (e: { code: string }) => e.code === "invalid_params");
+		await assert.rejects(g.call("POST /jobs", { name: "x", prompt: "y", schedule: "every 5m", profileId: "nobody" }), (e: { code: string }) => e.code === "invalid_params");
 
-		const dflt = (await g.call<{ job: Obj }>("POST /jobs", { name: "Default bot", prompt: "ping", schedule: "every 1h" })).job;
-		assert.equal(dflt.botId, "main");
-		assert.deepEqual((await g.call<{ items: Obj[] }>("GET /jobs", { botId: "ops" })).items.map((j) => j.id), [job.id]);
+		const dflt = (await g.call<{ job: Obj }>("POST /jobs", { name: "Default profile", prompt: "ping", schedule: "every 1h" })).job;
+		assert.equal(dflt.profileId, "main");
+		assert.deepEqual((await g.call<{ items: Obj[] }>("GET /jobs", { profileId: "ops" })).items.map((j) => j.id), [job.id]);
 		assert.equal((await g.call<{ items: Obj[] }>("GET /jobs")).items.length, 2);
 
 		const edited = (await g.call<{ job: Obj }>("PATCH /jobs/" + job.id, { schedule: "30 6 * * *", context: "continue", skills: ["a"], model: null })).job;
@@ -239,13 +239,13 @@ test("jobs: create, edit, run at once, pause, resume, runs and delete", async ()
 	}
 });
 
-test("usage: totals after a chat, by day and model; one bot; a bot with no chats", async () => {
+test("usage: totals after a chat, by day and model; one profile; a profile with no chats", async () => {
 	const g = await setup();
 	const app = await ApiSocketClient.connect(g.server.port);
 	try {
 		const empty = await g.call<Obj>("GET /gateway/usage");
 		assert.deepEqual([empty.days, empty.daily, empty.totals.calls], [30, [], 0]);
-		const { session } = (await app.call("sessions.create", { botId: "main" })) as { session: { id: string } };
+		const { session } = (await app.call("sessions.create", { profileId: "main" })) as { session: { id: string } };
 		await app.call("sessions.subscribe", { id: session.id });
 		g.faux.setResponses([fauxAssistantMessage([fauxText("Hello there.")])]);
 		await app.call("sessions.submit", { id: session.id, text: "hi" });
@@ -260,9 +260,9 @@ test("usage: totals after a chat, by day and model; one bot; a bot with no chats
 		assert.match(all.daily[0].day, /^\d{4}-\d\d-\d\d$/);
 		assert.deepEqual(all.byModel.map((m: Obj) => m.model), ["faux/faux-1"]);
 		assert.equal(typeof all.totals.cost, "number");
-		assert.equal((await g.call<Obj>("GET /gateway/usage", { botId: "main" })).totals.calls, all.totals.calls);
-		assert.equal((await g.call<Obj>("GET /gateway/usage", { botId: "ops" })).totals.calls, 0);
-		await assert.rejects(g.call("GET /gateway/usage", { botId: "nobody" }), (e: { code: string }) => e.code === "bot_not_found");
+		assert.equal((await g.call<Obj>("GET /gateway/usage", { profileId: "main" })).totals.calls, all.totals.calls);
+		assert.equal((await g.call<Obj>("GET /gateway/usage", { profileId: "ops" })).totals.calls, 0);
+		await assert.rejects(g.call("GET /gateway/usage", { profileId: "nobody" }), (e: { code: string }) => e.code === "profile_not_found");
 		await assert.rejects(g.call("GET /gateway/usage", { days: 0 }), (e: { code: string }) => e.code === "invalid_params");
 	} finally {
 		await app.close();
@@ -270,11 +270,11 @@ test("usage: totals after a chat, by day and model; one bot; a bot with no chats
 	}
 });
 
-test("files: the bots' workspaces, read-only, nothing outside them, nothing through a link", async () => {
+test("files: the profiles' workspaces, read-only, nothing outside them, nothing through a link", async () => {
 	const g = await setup();
 	const app = await ApiSocketClient.connect(g.server.port);
 	try {
-		const ws = g.core.bots.require("main").workspace;
+		const ws = g.core.profiles.require("main").workspace;
 		mkdirSync(join(ws, "sub"), { recursive: true });
 		writeFileSync(join(ws, "notes.txt"), "hello files");
 		writeFileSync(join(ws, "pic.png"), pngBytes(4, 4));
@@ -284,7 +284,7 @@ test("files: the bots' workspaces, read-only, nothing outside them, nothing thro
 
 		const roots = await g.call<{ items: Obj[]; path: string }>("GET /files");
 		assert.equal(roots.path, "/");
-		assert.deepEqual(roots.items.map((e) => e.botId).sort(), ["main", "ops"]);
+		assert.deepEqual(roots.items.map((e) => e.profileId).sort(), ["main", "ops"]);
 		assert.equal((await g.call<Obj>("GET /files", { path: "/" })).items.length, 2);
 		const dir = await g.call<{ items: Obj[]; parent: string }>("GET /files", { path: ws });
 		assert.equal(dir.parent, "/");
@@ -313,17 +313,17 @@ test("files: the bots' workspaces, read-only, nothing outside them, nothing thro
 		await assert.rejects(g.call("GET /files/content", { path: join(ws, "sub") }), (e: { code: string }) => e.code === "invalid_params");
 		await assert.rejects(g.call("PUT /files/content", { path: join(ws, "x") }), (e: { code: string }) => e.code === "method_not_allowed");
 
-		// A chat's file: relative to the chat's bot's workspace, or absolute inside it; another bot's workspace is out.
-		const { session } = (await app.call("sessions.create", { botId: "main" })) as { session: { id: string } };
+		// A chat's file: relative to the chat's profile's workspace, or absolute inside it; another profile's workspace is out.
+		const { session } = (await app.call("sessions.create", { profileId: "main" })) as { session: { id: string } };
 		const url = (path: string) => `http://127.0.0.1:${g.server.port}/api/v1/sessions/${session.id}/files/content?path=${encodeURIComponent(path)}`;
 		const rel = await fetch(url("pic.png"), { headers: { authorization: `Bearer ${TOKEN}` } });
 		assert.equal(rel.status, 200);
 		assert.equal(rel.headers.get("content-type"), "image/png");
 		assert.deepEqual(Buffer.from(await rel.arrayBuffer()), readFileSync(join(ws, "pic.png")));
 		assert.equal((await fetch(url(join(ws, "notes.txt")), { headers: { authorization: `Bearer ${TOKEN}` } })).status, 200);
-		const other = g.core.bots.require("ops").workspace;
+		const other = g.core.profiles.require("ops").workspace;
 		writeFileSync(join(other, "ops.txt"), "ops only");
-		assert.equal((await fetch(url(join(other, "ops.txt")), { headers: { authorization: `Bearer ${TOKEN}` } })).status, 403, "another bot's workspace");
+		assert.equal((await fetch(url(join(other, "ops.txt")), { headers: { authorization: `Bearer ${TOKEN}` } })).status, 403, "another profile's workspace");
 		assert.equal((await fetch(url("escape.txt"), { headers: { authorization: `Bearer ${TOKEN}` } })).status, 403);
 		assert.equal((await fetch(url("../ops/ops.txt"), { headers: { authorization: `Bearer ${TOKEN}` } })).status, 403);
 		assert.equal((await fetch(url("gone.png"), { headers: { authorization: `Bearer ${TOKEN}` } })).status, 404);
@@ -418,21 +418,21 @@ test("software: a gateway no service manager restarts says why", async () => {
 	}
 });
 
-// ---- A chat with a member's bot ----
+// ---- A chat with a member's profile ----
 
 type Gw = { core: Core; server: GatewayServer; port: number };
 
-async function gateway(dir: string, name: string, bots: BotConfig[]): Promise<Gw> {
+async function gateway(dir: string, name: string, profiles: ProfileConfig[]): Promise<Gw> {
 	const d = join(dir, name);
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }], tokensPerSecond: 400 });
 	const models = createModels();
 	models.setProvider(faux.provider);
-	const core = await testCore(d, { models, config: testConfig(d, bots, { node: { name } }) });
+	const core = await testCore(d, { models, config: testConfig(d, profiles, { node: { name } }) });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0 });
 	return { core, server, port: server.port };
 }
 
-test("a file of a chat with a member's bot opens through the owner; a member sees only its own chats' files", async () => {
+test("a file of a chat with a member's profile opens through the owner; a member sees only its own chats' files", async () => {
 	const { dir, cleanup } = await tempDir();
 	const a = await gateway(dir, "alpha", [{ name: "main", default: true }]);
 	const b = await gateway(dir, "beta", [{ name: "nasbot", default: true }]);
@@ -443,8 +443,8 @@ test("a file of a chat with a member's bot opens through the owner; a member see
 	const target = b.core.members.target(a.core.members.self().id)!;
 	const asMember = await ApiClient.open(target, "alpha");
 	try {
-		const { session } = (await app.call("sessions.create", { botId: "nasbot-beta" })) as { session: { id: string } };
-		const ws = b.core.bots.require("nasbot").workspace;
+		const { session } = (await app.call("sessions.create", { profileId: "nasbot-beta" })) as { session: { id: string } };
+		const ws = b.core.profiles.require("nasbot").workspace;
 		mkdirSync(ws, { recursive: true });
 		const png = pngBytes(6, 6);
 		writeFileSync(join(ws, "pool.png"), png);
@@ -455,7 +455,7 @@ test("a file of a chat with a member's bot opens through the owner; a member see
 		const res = await open("pool.png");
 		assert.equal(res.status, 200);
 		assert.equal(res.headers.get("content-type"), "image/png");
-		assert.deepEqual(Buffer.from(await res.arrayBuffer()), png, "beta answers for its own bot");
+		assert.deepEqual(Buffer.from(await res.arrayBuffer()), png, "beta answers for its own profile");
 		const viaSocket = (await app.call("sessions.file", { id: session.id, path: "pool.png" })) as { mime: string; data: string };
 		assert.deepEqual([viaSocket.mime, Buffer.from(viaSocket.data, "base64").equals(png)], ["image/png", true]);
 		assert.equal((await open("link.txt")).status, 403, "beta refuses a link out of its workspace");

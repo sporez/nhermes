@@ -22,7 +22,7 @@ async function setup(extra = "") {
 	process.env.TEST_MANAGE_KEY = SECRET;
 	const fake = await FakeMcpServer.start([{ name: "list_events", description: "Lists events", annotations: { readOnlyHint: true } }, { name: "add_event" }, { name: "secret_dump" }], { token: SECRET });
 	const path = join(t.dir, "config.yaml");
-	writeFileSync(path, `server:\n  host: 127.0.0.1\n  port: 0\ndefaults:\n  model: faux/faux-1\nbots:\n  - name: main\n    default: true\n    tools: [memory]\n${extra}`);
+	writeFileSync(path, `server:\n  host: 127.0.0.1\n  port: 0\ndefaults:\n  model: faux/faux-1\nprofiles:\n  - name: main\n    default: true\n    tools: [memory]\n${extra}`);
 	const { models } = fauxModels();
 	const core = await createCore(loadConfig(path), { models, mcpTuning: { probeGapMs: 0, backoffBaseMs: 20, backoffCapMs: 80 } });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0, extraRouters: [adminRoutes(core)] });
@@ -72,7 +72,7 @@ test("panel: add, look at, edit, test and remove an MCP server; key values never
 		assert.deepEqual(v.secrets, [{ name: "TEST_MANAGE_KEY", set: true }]);
 		assert.equal(v.status.state, "online");
 		assert.deepEqual([v.toolCount, v.exposedCount, v.readOnlyCount], [3, 2, 1]);
-		assert.deepEqual(v.bots, []);
+		assert.deepEqual(v.profiles, []);
 
 		const detail = await s.panel("GET", "/mcp/cal");
 		const tools = Object.fromEntries((detail.json.toolList as { name: string; modelName: string | null; readOnly: string | false }[]).map((t) => [t.name, [t.modelName, t.readOnly]]));
@@ -96,10 +96,10 @@ test("panel: add, look at, edit, test and remove an MCP server; key values never
 		assert.equal((await s.panel("GET", "/mcp/nope")).status, 404);
 		assert.equal((await s.panel("PATCH", "/mcp/nope", { enabled: false })).status, 404);
 
-		assert.equal((await s.panel("PATCH", "/bots/main", { tools: ["memory", "mcp:cal"] })).status, 200);
-		assert.deepEqual((await s.panel("GET", "/mcp")).json.servers[0].bots, ["main"]);
+		assert.equal((await s.panel("PATCH", "/profiles/main", { tools: ["memory", "mcp:cal"] })).status, 200);
+		assert.deepEqual((await s.panel("GET", "/mcp")).json.servers[0].profiles, ["main"]);
 		assert.equal((await s.panel("DELETE", "/mcp/cal")).status, 200);
-		assert.deepEqual(s.core.bots.get("main")?.toolGroups, ["memory"]);
+		assert.deepEqual(s.core.profiles.get("main")?.toolGroups, ["memory"]);
 		assert.deepEqual((await s.panel("GET", "/mcp")).json.servers, []);
 	} finally {
 		await s.cleanup();

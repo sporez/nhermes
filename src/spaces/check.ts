@@ -49,13 +49,13 @@ export function containerRuntime(output: string): "gvisor" | "runc" | "failing" 
 	return /\bok\b/i.test(line) ? "runc" : "failing";
 }
 
-/** The findings for the Spaces section; `bots` is true when some bot has the spaces tool group. */
-export async function spacesFindings(probe: SpacesProbe, bots: boolean): Promise<SpacesFinding[]> {
+/** The findings for the Spaces section; `profiles` is true when some profile has the spaces tool group. */
+export async function spacesFindings(probe: SpacesProbe, profiles: boolean): Promise<SpacesFinding[]> {
 	const cua = await cuaVersion(probe);
-	if (!cua.installed && !bots) return [];
+	if (!cua.installed && !profiles) return [];
 	const out: SpacesFinding[] = [];
 	if (!cua.installed) {
-		out.push({ level: "warn", text: "Spaces: a bot has the spaces tools but the cua command is not installed on this host, so it cannot open one. See docs/SPACES.md, \"Host setup\"." });
+		out.push({ level: "warn", text: "Spaces: a profile has the spaces tools but the cua command is not installed on this host, so it cannot open one. See docs/SPACES.md, \"Host setup\"." });
 	} else if (cua.problem) {
 		out.push({ level: "warn", text: `Spaces: the cua command ${cua.problem}. Run \`cua --version\` on the gateway host.` });
 	} else {

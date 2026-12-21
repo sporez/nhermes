@@ -5,7 +5,7 @@
 import type { ApprovalMode } from "../config.ts";
 import { classifyCall, isConfigCall } from "./classify.ts";
 
-/** The start of what a bot is told when the owner denies a call or does not answer in time. */
+/** The start of what a profile is told when the owner denies a call or does not answer in time. */
 export const NOT_APPROVED = "the owner did not approve this";
 
 /** How the owner may answer a card: this call, all calls with the same keys for the rest of the chat, or no. */
@@ -33,7 +33,7 @@ export type PolicyContext = {
 	mode: ApprovalMode;
 	/** Keys the owner allowed for the rest of the chat. */
 	chatRules: readonly string[];
-	/** The gateway's own files (config, secrets, databases; not the bots' workspaces or skills). */
+	/** The gateway's own files (config, secrets, databases; not the profiles' workspaces or skills). */
 	gatewayFiles?: RegExp;
 	/** An MCP tool the owner marked read-only, by its tool name (src/tools/mcp.ts). */
 	mcpReadOnly?: (name: string) => boolean;
@@ -53,7 +53,7 @@ export function decide(call: { name: string; arguments: Record<string, unknown> 
 		case "read":
 			return { action: "allow", command };
 		case "blocked":
-			return { action: "deny", command, description: "Bots may not read or change the gateway's own configuration, secrets or databases." };
+			return { action: "deny", command, description: "Profiles may not read or change the gateway's own configuration, secrets or databases." };
 		case "owner": {
 			// A change to nHermes may be allowed for the rest of the chat; the deadly commands are answered call by call.
 			if (isConfigCall(call.name, call.arguments)) {
@@ -106,7 +106,7 @@ export function matchesGlob(pattern: string, name: string): boolean {
 
 /**
  * The gateway's own folders and files, as a pattern on commands and paths, with `files` it keeps elsewhere (Pi's
- * provider logins). The bots' workspaces and the skill folders are left out: bots work in the first and run the
+ * provider logins). The profiles' workspaces and the skill folders are left out: profiles work in the first and run the
  * programs in the second.
  */
 export function gatewayFilesPattern(configDir: string, dataDir: string, files: readonly string[] = []): RegExp {

@@ -1,4 +1,4 @@
-// wake_me: a bot woken later in the same chat by a durable background task, the limits that keep it from
+// wake_me: a profile woken later in the same chat by a durable background task, the limits that keep it from
 // polling forever, Stop and the client API cancelling it, and wake-up messages never counted as the owner's.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -26,7 +26,7 @@ function pendingWakeUps(core: Core, sessionId: string, n: number): Promise<void>
 	});
 }
 
-test("a wake-up posts the bot's note into the same chat at its time, marked as a wake-up", async () => {
+test("a wake-up posts the profile's note into the same chat at its time, marked as a wake-up", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	// The clock wake_me reads runs 9.9 seconds behind, so "10s" falls a tenth of a second from now.
@@ -50,7 +50,7 @@ test("a wake-up posts the bot's note into the same chat at its time, marked as a
 		assert.ok(wake?.from?.kind === "wake" && wake.from.note === "Check whether the deploy finished." && typeof wake.from.id === "string");
 		assert.deepEqual(wake?.content, [{ type: "text", text: "Check whether the deploy finished." }], "the chat shows the note without the model's line");
 		assert.deepEqual(core.wakeUps.list(s.id), [], "a wake-up that fired is no longer pending");
-		// The approval reviewer and chat_read tell the owner's words by this: a bot cannot pass its note off as theirs.
+		// The approval reviewer and chat_read tell the owner's words by this: a profile cannot pass its note off as theirs.
 		const row = (await core.sessions.rows(s.id)).find((r) => r.role === "user" && r.text.includes("Check whether the deploy"));
 		assert.ok(row && NOT_THE_OWNER.test(row.text));
 	} finally {
@@ -172,7 +172,7 @@ test("wake_me refuses times out of range, and sets nothing", async () => {
 	}
 });
 
-test("a bot woken many times in a row without the owner writing cannot set another wake-up", () => {
+test("a profile woken many times in a row without the owner writing cannot set another wake-up", () => {
 	let id = 0;
 	const user = (from?: object): EntryRecord => ({ id: ++id, kind: from ? REQUESTED_USER : "pi.message", data: from ? { from } : undefined, model: [{ role: "user", content: "x" }] }) as unknown as EntryRecord;
 	const reply = (): EntryRecord => ({ id: ++id, kind: "pi.message", model: [{ role: "assistant", content: [] }] }) as unknown as EntryRecord;
@@ -180,7 +180,7 @@ test("a bot woken many times in a row without the owner writing cannot set anoth
 	const woken = [user(), reply(), ...Array.from({ length: WAKE_LIMITS.MAX_CHAIN }, () => [user(wake), reply()]).flat()];
 	assert.equal(wokenInARow(woken), WAKE_LIMITS.MAX_CHAIN);
 	assert.equal(wokenInARow([...woken, user(), reply()]), 0, "the owner writing starts the count again");
-	assert.equal(wokenInARow([user(wake), user({ kind: "delegate", bot: "ops", task: "t" }), user(wake)]), 2, "a delegated answer between wake-ups does not reset it");
+	assert.equal(wokenInARow([user(wake), user({ kind: "delegate", profile: "ops", task: "t" }), user(wake)]), 2, "a delegated answer between wake-ups does not reset it");
 });
 
 test("durations read as wake_me takes them", () => {

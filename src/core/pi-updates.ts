@@ -3,7 +3,7 @@
 // gateway first: the release installed there, the code type-checked against it, and the test suite run. A test that
 // fails is run again with the current release, and only a test that fails with the new release alone stops the
 // update. Then the release goes into this gateway (core/pi-boot.ts says how it stays) and the gateway restarts.
-// Nothing changes here before the tests pass. Child processes get the bots' scrubbed environment: no keys.
+// Nothing changes here before the tests pass. Child processes get the profiles' scrubbed environment: no keys.
 import { spawn, execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

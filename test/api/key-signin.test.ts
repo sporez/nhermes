@@ -1,6 +1,6 @@
 // Provider keys with Pi's real model runtime: a provider counts as set up as soon as its key is set (sign-ins and
-// bots say so when keys.set or keys.delete answers, clients are told, also for a key a member sends), Keys names the
-// provider a key belongs to, and a bot on a provider that is not here (a catalog's without its key) says why.
+// profiles say so when keys.set or keys.delete answers, clients are told, also for a key a member sends), Keys names the
+// provider a key belongs to, and a profile on a provider that is not here (a catalog's without its key) says why.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import type { Models } from "@earendil-works/pi-ai";
 import { ModelRuntime, type ProviderModelConfig } from "@earendil-works/pi-coding-agent";
-import type { BotConfig } from "../../src/config.ts";
+import type { ProfileConfig } from "../../src/config.ts";
 import type { ProviderCatalog } from "../../src/models/catalogs.ts";
 import { startServer } from "../../src/server.ts";
 import { tempDir, testConfig, testCore, TOKEN } from "../helpers.ts";
@@ -31,39 +31,39 @@ const listed: ProviderCatalog = {
 };
 const LISTED_MODELS: ProviderModelConfig[] = [{ id: "l-1", name: "L", reasoning: false, input: ["text"], contextWindow: 1000, maxTokens: 100, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }];
 
-async function realGateway(dir: string, name = "alpha", { bots = [] as BotConfig[], catalog = listed } = {}) {
+async function realGateway(dir: string, name = "alpha", { profiles = [] as ProfileConfig[], catalog = listed } = {}) {
 	mkdirSync(dir, { recursive: true });
 	const modelsPath = join(dir, "models.json");
 	writeFileSync(modelsPath, JSON.stringify({ providers: { mine: { baseUrl: "https://example.com/v1", api: "openai-completions", apiKey: "$MINE_KEY_T", models: [{ id: "m-1" }] } } }));
 	const runtime = await ModelRuntime.create({ authPath: join(dir, "auth.json"), modelsPath, allowModelNetwork: false });
-	const config = testConfig(dir, [{ name: `${name}main`, default: true, model: "groq/some-model" }, { name: `${name}own`, model: "mine/m-1" }, ...bots], { node: { name } });
+	const config = testConfig(dir, [{ name: `${name}main`, default: true, model: "groq/some-model" }, { name: `${name}own`, model: "mine/m-1" }, ...profiles], { node: { name } });
 	const core = await testCore(dir, { models: runtime as unknown as Models, config, catalogs: [catalog] });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0 });
 	return { core, runtime, server, port: server.port, api: http(server.port), close: async () => (await server.close(), await core.close()) };
 }
 
 const provider = async (api: ReturnType<typeof http>, id: string) => ((await api<Obj>("GET /logins")).providers as Obj[]).find((p) => p.id === id);
-const signIn = async (api: ReturnType<typeof http>, id: string) => ((await api<Obj>(`GET /bots/${id}`)).bot as Obj).signIn as Obj | undefined;
+const signIn = async (api: ReturnType<typeof http>, id: string) => ((await api<Obj>(`GET /profiles/${id}`)).profile as Obj).signIn as Obj | undefined;
 const told = (app: ApiSocketClient, id: string, from: number) => app.waitEvent((e) => app.events.indexOf(e) >= from && e.event === "logins.changed" && e.data.provider === id);
-const botsTold = (app: ApiSocketClient, from: number) => app.waitEvent((e) => app.events.indexOf(e) >= from && e.event === "bots.changed");
+const profilesTold = (app: ApiSocketClient, from: number) => app.waitEvent((e) => app.events.indexOf(e) >= from && e.event === "profiles.changed");
 
-test("setting and removing a key changes the provider's status and the bots' signIn at once", async () => {
+test("setting and removing a key changes the provider's status and the profiles' signIn at once", async () => {
 	clearKeys();
 	process.env.NHERMES_TOKEN = TOKEN;
 	const t = await tempDir();
 	const g = await realGateway(t.dir);
 	const app = await ApiSocketClient.connect(g.port);
 	try {
-		for (const [id, key, bot] of [["groq", "GROQ_API_KEY", "alphamain"], ["mine", "MINE_KEY_T", "alphaown"]] as const) {
+		for (const [id, key, profile] of [["groq", "GROQ_API_KEY", "alphamain"], ["mine", "MINE_KEY_T", "alphaown"]] as const) {
 			assert.deepEqual((await provider(g.api, id))!.status, { kind: "none" }, id);
-			assert.deepEqual([(await signIn(g.api, bot))?.provider, (await signIn(g.api, bot))?.kind], [id, "key"]);
+			assert.deepEqual([(await signIn(g.api, profile))?.provider, (await signIn(g.api, profile))?.kind], [id, "key"]);
 
 			let from = app.events.length;
 			await g.api(`PUT /keys/${key}`, { value: "sk-test-value-0000000000" });
-			assert.equal(await signIn(g.api, bot), undefined, id);
+			assert.equal(await signIn(g.api, profile), undefined, id);
 			assert.equal((await provider(g.api, id))!.status.kind, "key", id);
 			await told(app, id, from);
-			await botsTold(app, from);
+			await profilesTold(app, from);
 
 			// Another value changes no status; clients still hear that this provider's key changed.
 			from = app.events.length;
@@ -72,10 +72,10 @@ test("setting and removing a key changes the provider's status and the bots' sig
 
 			from = app.events.length;
 			await app.call("keys.delete", { name: key });
-			assert.equal((await signIn(g.api, bot))?.reason, "not signed in", id);
+			assert.equal((await signIn(g.api, profile))?.reason, "not signed in", id);
 			assert.deepEqual((await provider(g.api, id))!.status, { kind: "none" }, id);
 			await told(app, id, from);
-			await botsTold(app, from);
+			await profilesTold(app, from);
 		}
 
 		// A key no provider reads announces none.
@@ -93,7 +93,7 @@ test("setting and removing a key changes the provider's status and the bots' sig
 	}
 });
 
-test("Keys names the provider a built-in key belongs to: once set, or while a bot waits for it", async () => {
+test("Keys names the provider a built-in key belongs to: once set, or while a profile waits for it", async () => {
 	clearKeys();
 	process.env.NHERMES_TOKEN = TOKEN;
 	const t = await tempDir();
@@ -103,13 +103,13 @@ test("Keys names the provider a built-in key belongs to: once set, or while a bo
 	const waiting = { set: false, source: "unset", description: "API key for the Groq models", usedBy: ["models: groq"] };
 	try {
 		let list = await keys();
-		// A bot's provider without a key is listed; the many providers nothing uses are not.
+		// A profile's provider without a key is listed; the many providers nothing uses are not.
 		assert.deepEqual(shown(list.get("GROQ_API_KEY")), waiting);
 		for (const name of ["CEREBRAS_API_KEY", "ANTHROPIC_API_KEY", "XAI_API_KEY"]) if (!process.env[name]) assert.equal(list.get(name), undefined, name);
 		// models.json's own reference is named once.
 		assert.deepEqual(list.get("MINE_KEY_T")?.usedBy, ["models: mine"]);
 
-		// No bot uses Cerebras: its key says whose it is once set, and leaves the list with it.
+		// No profile uses Cerebras: its key says whose it is once set, and leaves the list with it.
 		const set = await g.api<Obj>("PUT /keys/CEREBRAS_API_KEY", { value: "sk-test-value-0000000000" });
 		const cerebras = { set: true, source: "file", description: "API key for the Cerebras models", usedBy: ["models: cerebras"] };
 		assert.deepEqual(shown(set.key), cerebras);
@@ -126,9 +126,9 @@ test("Keys names the provider a built-in key belongs to: once set, or while a bo
 		assert.deepEqual([list.get("OPENROUTER_API_KEY")?.source, list.get("OPENROUTER_API_KEY")?.usedBy], ["environment", ["models: openrouter"]]);
 		await assert.rejects(g.api("DELETE /keys/OPENROUTER_API_KEY"), (e: { code: string }) => e.code === "conflict");
 
-		// Removing the key a bot waits for keeps it listed.
+		// Removing the key a profile waits for keeps it listed.
 		await g.api("PUT /keys/GROQ_API_KEY", { value: "sk-test-value-0000000000" });
-		assert.deepEqual((await g.api<Obj>("DELETE /keys/GROQ_API_KEY")).key, { name: "GROQ_API_KEY", ...waiting, hint: null, botIds: [], forBots: false });
+		assert.deepEqual((await g.api<Obj>("DELETE /keys/GROQ_API_KEY")).key, { name: "GROQ_API_KEY", ...waiting, hint: null, profileIds: [], forProfiles: false });
 	} finally {
 		clearKeys();
 		await g.close();
@@ -190,11 +190,11 @@ test("a catalog provider is announced once its list has arrived, and again when 
 	}
 });
 
-test("a bot on a catalog provider says it needs the key, before one is set and again once it is removed", async () => {
+test("a profile on a catalog provider says it needs the key, before one is set and again once it is removed", async () => {
 	clearKeys();
 	process.env.NHERMES_TOKEN = TOKEN;
 	const t = await tempDir();
-	const g = await realGateway(t.dir, "alpha", { bots: [{ name: "alphalisted", model: "listed/l-1" }, { name: "alphalost", model: "nowhere/n-1" }] });
+	const g = await realGateway(t.dir, "alpha", { profiles: [{ name: "alphalisted", model: "listed/l-1" }, { name: "alphalost", model: "nowhere/n-1" }] });
 	const app = await ApiSocketClient.connect(g.port);
 	const need = { provider: "listed", name: "Listed", reason: "not signed in", kind: "key" };
 	const missing = { id: "listed", name: "Listed", oauth: null, apiKey: true, keyEnv: "LISTED_KEY_T", status: { kind: "none" } };
@@ -216,17 +216,17 @@ test("a bot on a catalog provider says it needs the key, before one is set and a
 			await g.api("PUT /keys/LISTED_KEY_T", { value: "sk-test-value-0000000000" });
 			assert.equal(await signIn(g.api, "alphalisted"), undefined, `round ${round}`);
 			await told(app, "listed", from);
-			await botsTold(app, from);
+			await profilesTold(app, from);
 
 			from = app.events.length;
 			await app.call("keys.delete", { name: "LISTED_KEY_T" });
 			assert.deepEqual(await signIn(g.api, "alphalisted"), need, `round ${round}`);
-			const bot = ((await app.call<Obj>("bots.list")).items as Obj[]).find((b) => b.id === "alphalisted")!;
-			assert.deepEqual(bot.signIn, need);
+			const profile = ((await app.call<Obj>("profiles.list")).items as Obj[]).find((b) => b.id === "alphalisted")!;
+			assert.deepEqual(profile.signIn, need);
 			assert.deepEqual(await provider(g.api, "listed"), missing, `round ${round}`);
 			assert.deepEqual([(await key()).set, (await key()).usedBy], [false, ["models: listed"]]);
 			await told(app, "listed", from);
-			await botsTold(app, from);
+			await profilesTold(app, from);
 		}
 	} finally {
 		clearKeys();
@@ -236,25 +236,25 @@ test("a bot on a catalog provider says it needs the key, before one is set and a
 	}
 });
 
-test("a model list on its way marks no bot, and one that does not come says the provider is not available", async () => {
+test("a model list on its way marks no profile, and one that does not come says the provider is not available", async () => {
 	clearKeys();
 	process.env.NHERMES_TOKEN = TOKEN;
 	const t = await tempDir();
 	const fetches: PromiseWithResolvers<ProviderModelConfig[]>[] = [];
 	const slow: ProviderCatalog = { ...listed, fetchModels: () => (fetches.push(Promise.withResolvers()), fetches.at(-1)!.promise) };
-	const g = await realGateway(t.dir, "alpha", { bots: [{ name: "alphalisted", model: "listed/l-1" }], catalog: slow });
+	const g = await realGateway(t.dir, "alpha", { profiles: [{ name: "alphalisted", model: "listed/l-1" }], catalog: slow });
 	const app = await ApiSocketClient.connect(g.port);
 	try {
 		let from = app.events.length;
 		await g.api("PUT /keys/LISTED_KEY_T", { value: "sk-test-value-0000000000" });
 		assert.equal(await signIn(g.api, "alphalisted"), undefined);
 		assert.equal(await provider(g.api, "listed"), undefined);
-		await botsTold(app, from);
+		await profilesTold(app, from);
 
 		from = app.events.length;
 		fetches[0]!.reject(new Error("401 unauthorized"));
 		await told(app, "listed", from);
-		await botsTold(app, from);
+		await profilesTold(app, from);
 		assert.deepEqual(await signIn(g.api, "alphalisted"), { provider: "listed", name: "Listed", reason: "provider not available", kind: "key" });
 		// Its key is set, so sign-ins asks for none.
 		assert.equal(await provider(g.api, "listed"), undefined);
@@ -263,11 +263,11 @@ test("a model list on its way marks no bot, and one that does not come says the 
 		from = app.events.length;
 		await g.api("PUT /keys/LISTED_KEY_T", { value: "sk-other-value-0000000000" });
 		assert.equal(await signIn(g.api, "alphalisted"), undefined);
-		await botsTold(app, from);
+		await profilesTold(app, from);
 		from = app.events.length;
 		fetches[1]!.resolve(LISTED_MODELS);
 		await told(app, "listed", from);
-		await botsTold(app, from);
+		await profilesTold(app, from);
 		assert.equal(await signIn(g.api, "alphalisted"), undefined);
 		assert.equal((await provider(g.api, "listed"))!.status.kind, "key");
 	} finally {
@@ -291,7 +291,7 @@ test("a key replaced or removed while its list is fetched is acted on at once, a
 			return answer.promise;
 		},
 	};
-	const g = await realGateway(t.dir, "alpha", { bots: [{ name: "alphalisted", model: "listed/l-1" }], catalog: slow });
+	const g = await realGateway(t.dir, "alpha", { profiles: [{ name: "alphalisted", model: "listed/l-1" }], catalog: slow });
 	const app = await ApiSocketClient.connect(g.port);
 	const set = (value: string) => g.api("PUT /keys/LISTED_KEY_T", { value });
 	const list = (id: string): ProviderModelConfig[] => [{ ...LISTED_MODELS[0]!, id }];
@@ -366,7 +366,7 @@ test("a key another machine sets here counts at once", async () => {
 		await a.api("PUT /keys/GROQ_API_KEY", { node: "beta", value: "sk-test-value-0000000000" });
 		assert.equal(b.core.logins.signInNeeded("groq"), undefined);
 		await told(app, "groq", from);
-		await botsTold(app, from);
+		await profilesTold(app, from);
 	} finally {
 		clearKeys();
 		await app?.close();

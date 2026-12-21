@@ -3,19 +3,19 @@
 import { join } from "node:path";
 import { createModels, fauxProvider } from "@earendil-works/pi-ai";
 import type { CoreOptions } from "../../src/app.ts";
-import type { BotConfig, Config } from "../../src/config.ts";
+import type { ProfileConfig, Config } from "../../src/config.ts";
 import { startServer } from "../../src/server.ts";
 import { tempDir, testConfig, testCore } from "../helpers.ts";
 import { http } from "./client.ts";
 
-export type GatewayOptions = { bots?: BotConfig[]; config?: Partial<Config>; core?: Omit<CoreOptions, "config" | "models"> };
+export type GatewayOptions = { profiles?: ProfileConfig[]; config?: Partial<Config>; core?: Omit<CoreOptions, "config" | "models"> };
 
 export async function startGateway(dir: string, name: string, opts: GatewayOptions = {}) {
 	const d = join(dir, name);
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
 	const models = createModels();
 	models.setProvider(faux.provider);
-	const config = testConfig(d, opts.bots ?? [{ name: `${name}main`, default: true }], { node: { name }, ...opts.config });
+	const config = testConfig(d, opts.profiles ?? [{ name: `${name}main`, default: true }], { node: { name }, ...opts.config });
 	const core = await testCore(d, { ...opts.core, models, config });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0 });
 	return { name, core, config, server, faux, port: server.port, api: http(server.port) };

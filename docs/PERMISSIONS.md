@@ -7,33 +7,33 @@ Status: done (P0 to P5, 2026-12-16). Not yet on a deployed gateway.
 Replace today's permission rules, which work but are hard to remember, with a model the owner can hold
 in their head, losing little real protection:
 
-1. **Three modes: Ask, Smart, YOLO.** The bot sets the default. A chat or a scheduled job can override it,
+1. **Three modes: Ask, Smart, YOLO.** The profile sets the default. A chat or a scheduled job can override it,
    and only the owner sets an override.
 2. **What asks.** In Ask and Smart, any action that changes something asks. Reading never asks. In Smart,
    Jev answers first and only what it will not allow reaches the owner.
 3. **Always asks the owner, in every mode** (never Jev, never YOLO): the deadly commands and changes to
-   nHermes itself. Bots are blocked from the gateway's own secrets and databases in every mode.
+   nHermes itself. Profiles are blocked from the gateway's own secrets and databases in every mode.
    (Approving another agent's request, `oc_approve`, was on this list until OpenChamber was removed.)
 4. **Delegation never loosens.** Work runs under the strictest mode of everything that led to it: the chat
-   it started in and every bot it passed through, on this machine or another.
+   it started in and every profile it passed through, on this machine or another.
 5. **Cards go to the chat the owner started.** The answers are Allow once, Allow all `<command>` commands
    in this chat, and Deny. No answer before the timeout counts as Deny.
-6. **Who can use this bot:** just me, my bots, or my network (default).
+6. **Who can use this profile:** just me, my profiles, or my network (default).
 7. **One federation switch:** "Let my other machines manage this one." Configured peers are removed.
 
 ## What goes away
 
 | Today | Replaced by |
 |---|---|
-| Modes `manual` / `smart` / `off`, plus a separate per-chat YOLO switch | One mode per bot, overridable per chat and per job |
+| Modes `manual` / `smart` / `off`, plus a separate per-chat YOLO switch | One mode per profile, overridable per chat and per job |
 | `trusted` | Nothing for approvals. The gateway tools become a tool group, "Manage nHermes" |
 | Three pattern tiers, sensitive paths, the "reviewed" list | "Changes ask, reads don't", plus the deadly list |
-| `session` / `always` answers keyed on pattern keys; per-bot `ask` / `deny` / `allow` rules | Allow once / Allow all `<command>` commands in this chat / Deny. Nothing persists past the chat |
-| Job `approvals: allow \| deny` | The job's mode (the bot's unless the owner overrides it). Cards wait for the owner |
+| `session` / `always` answers keyed on pattern keys; per-profile `ask` / `deny` / `allow` rules | Allow once / Allow all `<command>` commands in this chat / Deny. Nothing persists past the chat |
+| Job `approvals: allow \| deny` | The job's mode (the profile's unless the owner overrides it). Cards wait for the owner |
 | Member work "never trusted", the relayed-owner-chat variant, the `space_open` exception | Rule 4: the sender's mode travels with the task |
-| `private` and implicit "shareable" | "Who can use this bot" |
-| `acceptBotEdits`, `acceptLogins`, `acceptSecrets` | One switch |
-| Configured `peer:` bots | Removed. Join the machine as a network member instead |
+| `private` and implicit "shareable" | "Who can use this profile" |
+| `acceptProfileEdits`, `acceptLogins`, `acceptSecrets` | One switch |
+| Configured `peer:` profiles | Removed. Join the machine as a network member instead |
 
 ## Where we start
 
@@ -61,26 +61,26 @@ in their head, losing little real protection:
   task's cards wait and notify until it comes due; Jev reviews scheduled runs against their prompt; config
   changes in a scheduled run ask instead of being refused; `trusted` became the `gateway` tool group ("Manage
   nHermes"), and older configs are converted at startup. Found and fixed on the way: `schedule_update` let a
-  bot set fields its schema does not offer.
+  profile set fields its schema does not offer.
 - [x] P3. Federation: the mode travels; one switch; no configured peers. Work sent to a member carries the
-  mode it ran in (`sessions.create` `mode`), and the member runs it in the stricter of that and its own bot's
-  mode. "Who can use this bot" replaced `private`; the one switch replaced three (on only if all three were);
-  configured `peer:` bots are skipped with a warning. The `space_open` exception is gone. One deviation: the
+  mode it ran in (`sessions.create` `mode`), and the member runs it in the stricter of that and its own profile's
+  mode. "Who can use this profile" replaced `private`; the one switch replaced three (on only if all three were);
+  configured `peer:` profiles are skipped with a warning. The `space_open` exception is gone. One deviation: the
   owner's own chat relayed through a member (`member:<node>:owner`) keeps its mark, because Jev may review
   that chat's changes (the owner's words are in it) and must not review delegated work's.
 - [x] P4. Client API, panel and app. The client API already carried the new fields from P1 to P3; the older ones
   (`yolo`, `approvalMode`, `private`, a task's `approvals`, the three network switches) are still sent for apps
   that have not updated. The panel gained a scheduled task's mode. The app shows a chat's mode in its header menu,
-  the three card answers with `chatLabel`, the bot editor's mode and "Who can use this bot" (no Trusted switch or
+  the three card answers with `chatLabel`, the profile editor's mode and "Who can use this profile" (no Trusted switch or
   Always Allowed screen), a task's mode, and the one Network switch, with refreshed contract fixtures. Found on the
   way: `scripts/api-fixtures.ts` and `scripts/panel-dev.ts` still called the removed per-switch setters.
 - [x] P5. Cleanup and docs pass. The client API no longer sends or accepts the older fields and values
-  (`yolo`, `approvalMode`, `private`, a task's `approvals`, `acceptKeys`/`acceptBotEdits`/`acceptLogins`,
+  (`yolo`, `approvalMode`, `private`, a task's `approvals`, `acceptKeys`/`acceptProfileEdits`/`acceptLogins`,
   the `session`/`always` answers, the `manual`/`off` mode names), and a member gateway no longer maps
   `chat` to an older member's `session`; the owner is the only user, so nothing waits for older apps.
   config.yaml files with the older keys are still rewritten at startup. `AGENTS.md`, `ARCHITECTURE.md`,
   `docs/API.md` ("Evolution"), `docs/OPERATIONS.md`, `docs/SPACES.md`, `docs/MCP.md` and notes at the top of
-  `docs/FEDERATION.md`, `docs/SECRETS-AND-REVIEW.md`, `docs/REMOTE-BOT-EDITS.md` and `docs/LOGINS.md` say
+  `docs/FEDERATION.md`, `docs/SECRETS-AND-REVIEW.md`, `docs/REMOTE-PROFILE-EDITS.md` and `docs/LOGINS.md` say
   what is true now.
 
 ### P0. Jev replay (decision gate)
@@ -93,11 +93,11 @@ rate on real history before any behavior changes.
   asks, blocked), then sends the change calls to Jev with the new context. It reports totals, Jev's allow
   rate, and every call that would have produced a card, with its odds.
 - **New context for Jev:**
-  - the bot's description and workspace
+  - the profile's description and workspace
   - the last few tool calls in the turn, so "edit the file it just read" makes sense
   - the owner's messages, as today
   - for a job, its prompt, as the owner's words
-- **Instructions** lean further toward allow: deny only when a concrete harm can be named. The bot's role
+- **Instructions** lean further toward allow: deny only when a concrete harm can be named. The profile's role
   in its description replaces `trusted`.
 - **Tune** the instructions, context and `allowThreshold` (0.8 today), then replay again until the card
   rate is acceptable to the owner.
@@ -112,7 +112,7 @@ rate on real history before any behavior changes.
 - **Cards:** about 126 with today's rules. With the new model, 28: 11 from Jev (under 1% of change calls)
   and 17 always-ask (config changes, VM reboots, `authorized_keys` edits).
 - **Today's instructions on every change call** would have raised 198 cards (14%). The new context
-  (recent calls, the bot's description) and the new instructions are what bring that down.
+  (recent calls, the profile's description) and the new instructions are what bring that down.
 - **Every one of the 11 Jev cards** reads like one the owner would want: reading a token file, copying a
   key file out of a space, editing backup jobs, probing another gateway's federation port. Four had
   allow odds between 70% and 80%. The threshold stays at 0.8.
@@ -134,7 +134,7 @@ rate on real history before any behavior changes.
 - Ask mode will be noisy for command-line tools the read list does not know (`hab` alone made about 600
   change calls, many of them reads). "Allow all `hab` commands in this chat" answers that once per chat.
   Adding a tool's read verbs is the other option.
-- The replay gives group chats no owner words, and counts each delegated task's calls once under the bot
+- The replay gives group chats no owner words, and counts each delegated task's calls once under the profile
   that ran them.
 
 ### P1. New policy core
@@ -164,7 +164,7 @@ rate on real history before any behavior changes.
     chat"). In a chained line, every command must be covered, and the card names them all.
   - **Deny.**
   - Always-asks calls offer only Allow once and Deny. Config calls also keep "this chat".
-- **Remove** `trusted` from approvals, `bot.approvals.ask/deny/allow`, and `always` answers.
+- **Remove** `trusted` from approvals, `profile.approvals.ask/deny/allow`, and `always` answers.
 - **Migration** (`src/store/db.ts`): drop `approval_rules` rows. Config loading maps `manual`→`ask` and
   `off`→`yolo`, and ignores old rule lists with a warning in the log, so an updated gateway still starts.
 - **Tests** (`test/core/policy.test.ts`): reads never ask, a line counts as a read only if all of it is,
@@ -173,63 +173,63 @@ rate on real history before any behavior changes.
 
 ### P2. Delegation, jobs and rooms
 
-- **The effective mode** is the strictest of the root chat's mode (its override, or its bot's) and every
-  bot in the chain. This replaces the trust chain and the separate per-chat YOLO.
+- **The effective mode** is the strictest of the root chat's mode (its override, or its profile's) and every
+  profile in the chain. This replaces the trust chain and the separate per-chat YOLO.
 - **The chat's mode override is stored on the session row,** so it survives a restart. Today's YOLO is
   memory-only.
 - **Jobs:**
   - Optional `mode`, set only by the owner (API or panel). `schedule_create` and `schedule_update` cannot
-    set it, so a bot cannot create a looser job.
+    set it, so a profile cannot create a looser job.
   - A job's cards wait and notify, up to its next occurrence, as its questions already do.
   - Jev judges a job's calls against the job's prompt.
   - Migration: `approvals: allow` → job mode `yolo`. `deny` → no override.
-- **Gateway tools** move to a "Manage nHermes" tool group. Bots that were trusted get it on migration.
-  `self_info` about other bots needs that group.
+- **Gateway tools** move to a "Manage nHermes" tool group. Profiles that were trusted get it on migration.
+  `self_info` about other profiles needs that group.
 - **Rooms** need no change beyond the new modes.
 - **Tests** (`test/core/delegate.test.ts`, `test/core/scheduler.test.ts`):
-  - an Ask bot delegating to a YOLO bot runs in Ask
-  - a YOLO chat delegating to an Ask bot runs in Ask
-  - a bot cannot set a job's mode
+  - an Ask profile delegating to a YOLO profile runs in Ask
+  - a YOLO chat delegating to an Ask profile runs in Ask
+  - a profile cannot set a job's mode
   - a job's card waits and is answered
   - config calls ask through any chain
 
 ### P3. Federation
 
 - **The sender's effective mode travels** with `sessions.create` and submissions. The member runs the
-  task in the stricter of that mode and its own bot's mode, and cards come back as today.
+  task in the stricter of that mode and its own profile's mode, and cards come back as today.
 - **Remove** the `member:` trust rules, the `:owner` relay variant, and the `space_open` exception from
   the guard. Config tools stay blocked for work another machine started unless that machine is managed
   (next point).
 - **One switch** replaces the three. Migration: it is on only if all three were on, and otherwise off.
   The Network screen shows it.
-- **"Who can use this bot":**
-  - `me`: no other bot, not shared
-  - `bots`: this machine's bots
+- **"Who can use this profile":**
+  - `me`: no other profile, not shared
+  - `profiles`: this machine's profiles
   - `network` (default): also shared with members
   - Migration: `private: true` → `me`, otherwise `network`.
-- **Remove configured peers:** the `peer:` bot config and its special cases. A gateway whose config still
+- **Remove configured peers:** the `peer:` profile config and its special cases. A gateway whose config still
   has one skips it with a warning in the log. The member path (`src/remote/peer.ts`, `runOnPeer`) stays.
 - **Tests** (`test/federation/`):
-  - a member sending YOLO to an Ask bot runs in Ask
+  - a member sending YOLO to an Ask profile runs in Ask
   - a member's work cannot change config unless the switch is on
-  - a `me` bot is not in the roster
+  - a `me` profile is not in the roster
   - an old `peer:` entry is skipped
 
 ### P4. Client API, panel and app
 
 - **API:**
   - The chat's `yolo` and `approvalMode` become `mode` and `effectiveMode`.
-  - Bots have `approvals.mode` in `ask|smart|yolo`, `audience` instead of `private`, and lose `trusted`.
+  - Profiles have `approvals.mode` in `ask|smart|yolo`, `audience` instead of `private`, and lose `trusted`.
   - Jobs have `mode`.
   - Approval requests carry `choices` (`once`, `chat`, `deny`) and the label for the chat choice.
-  - `bots.rules`, `bots.addRule` and `bots.removeRule` go away.
+  - `profiles.rules`, `profiles.addRule` and `profiles.removeRule` go away.
   - Update `docs/API.md` ("Evolution": the API changes together with the app) and
     `scripts/api-fixtures.ts`.
-- **Panel:** the mode picker, the "Who can use this bot" choice, and the one Network switch. Remove the
+- **Panel:** the mode picker, the "Who can use this profile" choice, and the one Network switch. Remove the
   trusted checkbox and rule lists.
 - **App:**
-  - the mode in the bot header menu (replacing the YOLO switch and "No Approvals")
-  - the bot editor: mode, "Who can use this bot", and no Always Allowed screen
+  - the mode in the profile header menu (replacing the YOLO switch and "No Approvals")
+  - the profile editor: mode, "Who can use this profile", and no Always Allowed screen
   - the task editor's mode
   - the approval card's three buttons
   - the Network switch
@@ -252,7 +252,7 @@ rate on real history before any behavior changes.
 - "Allow for this chat" is keyed on the command's first word, and the card says so ("Allow all `git`
   commands in this chat").
 - A scheduled job may have its own mode, set by the owner.
-- "Who can use this bot" defaults to "my network".
+- "Who can use this profile" defaults to "my network".
 - Configured peers are removed. The owner does not use them.
 - The client API changes with the app; there is no v1 freeze.
 - Jev is checked by replaying past calls before switching, not by a shadow week.

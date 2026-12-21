@@ -1,11 +1,11 @@
-// Spaces: disposable Cua desktops on the gateway host that bots open, use and throw away. This owns their
-// lifecycle: open, close, list, the per-bot and per-gateway limits, deletion of idle ones, and a sweep of
+// Spaces: disposable Cua desktops on the gateway host that profiles open, use and throw away. This owns their
+// lifecycle: open, close, list, the per-profile and per-gateway limits, deletion of idle ones, and a sweep of
 // leftovers. Nothing is persisted: `cua sb ls` is the record of what exists, and every sandbox named
 // `nhermes-<tag>-*` that this process does not hold is a leftover (a crash, a restart) and gets deleted. The
 // tag comes from the gateway's data directory, so two gateways on one host never delete each other's spaces.
 // Control goes through pi-env's daemon, copied into the space and run with `cua sb exec -i`. The owner watches a
 // space through Cua's own viewer (`viewLink`; src/spaces/viewer.ts serves it), and a watched space is never idle.
-// While the owner has a control view open, the bot's desktop input in that space is refused (src/tools/desktop.ts).
+// While the owner has a control view open, the profile's desktop input in that space is refused (src/tools/desktop.ts).
 import { createHash, randomBytes } from "node:crypto";
 import { Connection, packagedDaemon, RemoteExecutionEnv } from "@earendil-works/pi-env";
 import type { SpacesConfig } from "../config.ts";
@@ -24,7 +24,7 @@ const CREATE_TIMEOUT_MS = 180_000;
 export const VIEW_TTL_S = 600;
 
 /** `watching`: open views of it; `controlling`: those of them with control (the owner's mouse and keys). */
-export type SpaceInfo = { id: string; name: string; bot: string; createdAt: number; lastUsed: number; watching: number; controlling: number };
+export type SpaceInfo = { id: string; name: string; profile: string; createdAt: number; lastUsed: number; watching: number; controlling: number };
 
 /** A viewer link from Cua: the space's viewer port on this host's loopback, and the URL fragment holding its ticket. */
 export type ViewLink = { port: number; fragment: string; expiresAt: number };
@@ -32,7 +32,7 @@ export type ViewLink = { port: number; fragment: string; expiresAt: number };
 /** A space that is not (or no longer) open; `message` is for the owner. */
 export class SpaceGone extends Error {}
 
-/** What the bot is told while the owner has taken control of one of its spaces. */
+/** What the profile is told while the owner has taken control of one of its spaces. */
 export function ownerHasControl(id: string): string {
 	return `The owner has taken control of space ${id} and is using its mouse and keyboard. Don't click, type, scroll, focus or launch anything there until they hand it back (they close the view or switch to watching); screenshots, reading windows and space_shell still work. Tell them what you were about to do, or wait for their next message.`;
 }
@@ -62,14 +62,14 @@ export class Spaces {
 	/** `nhermes-<tag>-`: what every sandbox of this gateway starts with. */
 	private readonly prefix: string;
 	private readonly spaces = new Map<string, Space>();
-	/** Opens in progress (id → bot): counted against the limits, and not leftovers. */
+	/** Opens in progress (id → profile): counted against the limits, and not leftovers. */
 	private readonly pending = new Map<string, string>();
 	private readonly options: SpacesOptions;
 	private timers: NodeJS.Timeout[] = [];
 	private closed = false;
 	private readonly removedListeners = new Set<(id: string) => void>();
-	private readonly changedListeners = new Set<(bot: string) => void>();
-	/** Spaces the owner closed lately, so the bot is told who closed one it still names. */
+	private readonly changedListeners = new Set<(profile: string) => void>();
+	/** Spaces the owner closed lately, so the profile is told who closed one it still names. */
 	private readonly closedByOwner = new Set<string>();
 
 	constructor(options: SpacesOptions) {
@@ -91,17 +91,17 @@ export class Spaces {
 		void this.sweep().catch(sweepFailed);
 	}
 
-	/** Opens a space for a bot: `id` is what the bot uses, `name` is the Cua sandbox. */
-	async open(bot: string): Promise<{ id: string; name: string }> {
+	/** Opens a space for a profile: `id` is what the profile uses, `name` is the Cua sandbox. */
+	async open(profile: string): Promise<{ id: string; name: string }> {
 		if (this.closed) throw new Error("The gateway is shutting down; no space can be opened now.");
-		const mine = this.countFor(bot);
-		if (mine >= this.config.perBot) throw new Error(`You already have ${mine} space${mine === 1 ? "" : "s"} open (the limit is ${this.config.perBot} per bot). Close one with space_close first.`);
+		const mine = this.countFor(profile);
+		if (mine >= this.config.perProfile) throw new Error(`You already have ${mine} space${mine === 1 ? "" : "s"} open (the limit is ${this.config.perProfile} per profile). Close one with space_close first.`);
 		const all = this.spaces.size + this.pending.size;
-		if (all >= this.config.total) throw new Error(`This gateway already has ${all} space${all === 1 ? "" : "s"} open (the limit is ${this.config.total} in all). Close one with space_close, or try again when another bot is done.`);
+		if (all >= this.config.total) throw new Error(`This gateway already has ${all} space${all === 1 ? "" : "s"} open (the limit is ${this.config.total} in all). Close one with space_close, or try again when another profile is done.`);
 		let id = newId();
 		while (this.spaces.has(id) || this.pending.has(id)) id = newId();
-		const name = `${this.prefix}${botSlug(bot)}-${id}`;
-		this.pending.set(id, bot);
+		const name = `${this.prefix}${profileSlug(profile)}-${id}`;
+		this.pending.set(id, profile);
 		try {
 			const made = await this.cua(["sb", "create", this.config.image, "--name", name, "--wait", "desktop", "--json"], CREATE_TIMEOUT_MS);
 			if (made.code !== 0) {
@@ -110,20 +110,20 @@ export class Spaces {
 				throw new Error(`Could not open a space: ${cuaProblem(made)}`);
 			}
 			const t = this.now();
-			this.spaces.set(id, { id, name, bot, createdAt: t, lastUsed: t, inUse: 0, watching: 0, controlling: 0 });
-			log.info("space opened", { id, name, bot });
-			this.changed(bot);
+			this.spaces.set(id, { id, name, profile, createdAt: t, lastUsed: t, inUse: 0, watching: 0, controlling: 0 });
+			log.info("space opened", { id, name, profile });
+			this.changed(profile);
 			return { id, name };
 		} finally {
 			this.pending.delete(id);
 		}
 	}
 
-	/** The bot's open spaces (all of them without a bot name), oldest first. */
-	list(bot?: string): SpaceInfo[] {
+	/** The profile's open spaces (all of them without a profile name), oldest first. */
+	list(profile?: string): SpaceInfo[] {
 		return [...this.spaces.values()]
-			.filter((s) => bot === undefined || s.bot === bot)
-			.map(({ id, name, bot: b, createdAt, lastUsed, watching, controlling }) => ({ id, name, bot: b, createdAt, lastUsed, watching, controlling }))
+			.filter((s) => profile === undefined || s.profile === profile)
+			.map(({ id, name, profile: b, createdAt, lastUsed, watching, controlling }) => ({ id, name, profile: b, createdAt, lastUsed, watching, controlling }))
 			.sort((a, b) => a.createdAt - b.createdAt);
 	}
 
@@ -134,23 +134,23 @@ export class Spaces {
 	}
 
 	/**
-	 * Runs `fn` with the environment of one of the bot's spaces. While it runs the space counts as in use and is
+	 * Runs `fn` with the environment of one of the profile's spaces. While it runs the space counts as in use and is
 	 * never deleted as idle, however long the call takes; the idle clock restarts when it ends.
 	 */
-	async use<T>(bot: string, id: string, fn: (env: RemoteExecutionEnv) => Promise<T>): Promise<T> {
-		const space = this.owned(bot, id);
+	async use<T>(profile: string, id: string, fn: (env: RemoteExecutionEnv) => Promise<T>): Promise<T> {
+		const space = this.owned(profile, id);
 		space.inUse++;
 		try {
-			return await fn(await this.env(bot, id));
+			return await fn(await this.env(profile, id));
 		} finally {
 			space.inUse--;
 			space.lastUsed = this.now();
 		}
 	}
 
-	/** The pi-env environment for one of the bot's spaces; the daemon is deployed and started on first use, then reused. */
-	async env(bot: string, id: string): Promise<RemoteExecutionEnv> {
-		const space = this.owned(bot, id);
+	/** The pi-env environment for one of the profile's spaces; the daemon is deployed and started on first use, then reused. */
+	async env(profile: string, id: string): Promise<RemoteExecutionEnv> {
+		const space = this.owned(profile, id);
 		this.touch(id);
 		if (space.env) return space.env;
 		space.envPromise ??= this.connect(space).finally(() => {
@@ -159,9 +159,9 @@ export class Spaces {
 		return space.envPromise;
 	}
 
-	/** `byOwner`: the owner closed it (the app or the panel), which the bot is told if it uses the space again. */
-	async close(bot: string, id: string, opts: { byOwner?: boolean } = {}): Promise<void> {
-		const space = this.owned(bot, id);
+	/** `byOwner`: the owner closed it (the app or the panel), which the profile is told if it uses the space again. */
+	async close(profile: string, id: string, opts: { byOwner?: boolean } = {}): Promise<void> {
+		const space = this.owned(profile, id);
 		if (opts.byOwner) {
 			this.closedByOwner.add(id);
 			if (this.closedByOwner.size > 100) this.closedByOwner.delete(this.closedByOwner.values().next().value!);
@@ -170,12 +170,12 @@ export class Spaces {
 	}
 
 	/**
-	 * A link to Cua's viewer for one of the bot's spaces: watch only, or with `control` the owner's mouse and keys
+	 * A link to Cua's viewer for one of the profile's spaces: watch only, or with `control` the owner's mouse and keys
 	 * reach the space (clipboard on; files and microphone off). Each call mints a new ticket.
 	 */
-	async viewLink(bot: string, id: string, control: boolean): Promise<ViewLink> {
+	async viewLink(profile: string, id: string, control: boolean): Promise<ViewLink> {
 		const space = this.spaces.get(id);
-		if (!space || space.bot !== bot) throw new SpaceGone(`Space ${id} is closed.`);
+		if (!space || space.profile !== profile) throw new SpaceGone(`Space ${id} is closed.`);
 		const mode = control ? ["--files", "none"] : ["--view-only"];
 		const r = await this.cua(["sb", "view", space.name, ...mode, "--no-open", "--ttl", String(VIEW_TTL_S), "--json"]);
 		if (r.code !== 0) throw new Error(`Could not open a view of space ${id}: ${cuaProblem(r)}`);
@@ -194,7 +194,7 @@ export class Spaces {
 		if (!space) return undefined;
 		space.watching++;
 		if (opts.control) space.controlling++;
-		this.changed(space.bot);
+		this.changed(space.profile);
 		let done = false;
 		return () => {
 			if (done) return;
@@ -202,7 +202,7 @@ export class Spaces {
 			space.watching--;
 			if (opts.control) space.controlling--;
 			space.lastUsed = this.now();
-			if (this.spaces.get(space.id) === space) this.changed(space.bot);
+			if (this.spaces.get(space.id) === space) this.changed(space.profile);
 		};
 	}
 
@@ -216,8 +216,8 @@ export class Spaces {
 		this.removedListeners.add(listener);
 	}
 
-	/** Called with a bot's name when its list of spaces changes: one opens or closes, or a view of one opens or closes. */
-	onChanged(listener: (bot: string) => void): void {
+	/** Called with a profile's name when its list of spaces changes: one opens or closes, or a view of one opens or closes. */
+	onChanged(listener: (profile: string) => void): void {
 		this.changedListeners.add(listener);
 	}
 
@@ -228,7 +228,7 @@ export class Spaces {
 		for (const s of [...this.spaces.values()].filter((x) => x.inUse === 0 && x.watching === 0 && x.lastUsed <= cutoff)) {
 			try {
 				await this.remove(s);
-				log.info("idle space deleted", { id: s.id, bot: s.bot });
+				log.info("idle space deleted", { id: s.id, profile: s.profile });
 				gone.push(s.id);
 			} catch (e) {
 				log.warn("could not delete an idle space", { id: s.id, error: String(e) });
@@ -271,24 +271,24 @@ export class Spaces {
 		for (const s of all) s.connection?.close();
 	}
 
-	private changed(bot: string): void {
+	private changed(profile: string): void {
 		for (const l of this.changedListeners) {
 			try {
-				l(bot);
+				l(profile);
 			} catch (e) {
 				log.warn("a space change listener failed", { error: String(e) });
 			}
 		}
 	}
 
-	private countFor(bot: string): number {
-		return [...this.spaces.values()].filter((s) => s.bot === bot).length + [...this.pending.values()].filter((b) => b === bot).length;
+	private countFor(profile: string): number {
+		return [...this.spaces.values()].filter((s) => s.profile === profile).length + [...this.pending.values()].filter((b) => b === profile).length;
 	}
 
-	private owned(bot: string, id: string): Space {
+	private owned(profile: string, id: string): Space {
 		const space = this.spaces.get(id);
-		if (space && space.bot === bot) return space;
-		const mine = this.list(bot).map((s) => s.id);
+		if (space && space.profile === profile) return space;
+		const mine = this.list(profile).map((s) => s.id);
 		if (this.closedByOwner.has(id)) throw new Error(`The owner closed space ${id}; whatever was open there is gone. Don't reopen it unasked: tell them what you still needed it for. ${mine.length ? `Your open spaces: ${mine.join(", ")}.` : "You have no open spaces."}`);
 		throw new Error(`You have no space ${id}. ${mine.length ? `Your open spaces: ${mine.join(", ")}.` : "You have no open spaces."}`);
 	}
@@ -298,10 +298,10 @@ export class Spaces {
 		this.spaces.delete(space.id);
 		space.connection?.close();
 		for (const l of this.removedListeners) l(space.id);
-		this.changed(space.bot);
+		this.changed(space.profile);
 		const r = await this.run(["sb", "rm", "-f", space.name]);
 		if (r.code !== 0) throw new Error(`Could not delete space ${space.id}: ${cuaProblem(r)}. It will be removed by the next cleanup.`);
-		log.info("space closed", { id: space.id, bot: space.bot });
+		log.info("space closed", { id: space.id, profile: space.profile });
 	}
 
 	private async connect(space: Space): Promise<RemoteExecutionEnv> {
@@ -371,7 +371,7 @@ function newId(): string {
 	return `s-${randomBytes(2).toString("hex")}`;
 }
 
-/** The bot's name as it appears in a sandbox name: lowercase letters, digits and hyphens. */
-export function botSlug(bot: string): string {
-	return bot.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24) || "bot";
+/** The profile's name as it appears in a sandbox name: lowercase letters, digits and hyphens. */
+export function profileSlug(profile: string): string {
+	return profile.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24) || "profile";
 }

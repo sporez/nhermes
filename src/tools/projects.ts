@@ -1,4 +1,4 @@
-// Available only in a project chat. A bot doesn't need access to its general memory to use a project.
+// Available only in a project chat. A profile doesn't need access to its general memory to use a project.
 import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { LateServices } from "../app.ts";
@@ -15,7 +15,7 @@ export function projectTools(late: LateServices, context: ProjectContext): ToolR
 	return [
 		defineTool({
 			name: "project_search",
-			description: "Find decisions and references across this project's shared conversations with all bots, files and notes. Omit query to browse. Follow the next page when present. Use project_read for details.",
+			description: "Find decisions and references across this project's shared conversations with all profiles, files and notes. Omit query to browse. Follow the next page when present. Use project_read for details.",
 			parameters: Type.Object({ query: Type.Optional(Type.String({ maxLength: 500 })), page }),
 			replay: "safe",
 			execute: (args, api) => run(api.conversationId as number, { action: "search", query: args.query, page: args.page }),

@@ -1,4 +1,4 @@
-// Files and pictures a client uploads for a prompt. Every upload is written to the bot's workspace
+// Files and pictures a client uploads for a prompt. Every upload is written to the profile's workspace
 // `uploads/` folder as a new file, never over another, and gets an id (the `attachments` table), so the
 // client API names what goes with a message, can take one back before sending, and can open any of them
 // later. A file that goes with a message is named by its `@file:` reference, and the prompt carries its text
@@ -14,7 +14,7 @@ import { prepareImage } from "../engine/images.ts";
 import { logger } from "../log.ts";
 import { HostEnvs } from "../remote/hosts.ts";
 import type { AppDb } from "../store/db.ts";
-import type { Bot, Bots } from "./bots.ts";
+import type { Profile, Profiles } from "./profiles.ts";
 import type { Sessions } from "./sessions.ts";
 import type { AttachmentRef } from "./turns.ts";
 
@@ -54,11 +54,11 @@ export type AttachmentKind = "image" | "pdf" | "file";
 /** An upload as clients see it. */
 export type AttachmentInfo = { id: string; kind: AttachmentKind; name: string; mime: string; size: number; pages?: number; sent: boolean };
 
-type AttachmentRow = { id: string; session_id: string; bot: string; path: string; name: string; mime: string; size: number; kind: AttachmentKind; pages: number | null; created_at: number; sent_at: number | null; withdrawn: number };
+type AttachmentRow = { id: string; session_id: string; profile: string; path: string; name: string; mime: string; size: number; kind: AttachmentKind; pages: number | null; created_at: number; sent_at: number | null; withdrawn: number };
 
 export type AttachmentsDeps = {
 	db: AppDb;
-	bots: Bots;
+	profiles: Profiles;
 	sessions: () => Sessions;
 	engine: Engine;
 	renderPdf?: PdfRenderer;
@@ -100,7 +100,7 @@ export class Attachments {
 	}
 
 	/**
-	 * Keeps a picture the bot is showing the owner (a picture card names it by id). It is saved like an upload and
+	 * Keeps a picture the profile is showing the owner (a picture card names it by id). It is saved like an upload and
 	 * recorded as already sent, so `withdraw` leaves it alone. Plain errors for bytes that are not a picture, or too big.
 	 */
 	keepPicture(sessionId: string, bytes: Buffer, name: string | undefined): AttachmentInfo {
@@ -136,7 +136,7 @@ export class Attachments {
 
 	/**
 	 * Fills in the ids (and what is known) of attachments a chat's history names by path. An upload from before
-	 * uploads had ids gets one now, when its file is still in the bot's uploads folder.
+	 * uploads had ids gets one now, when its file is still in the profile's uploads folder.
 	 */
 	identify(sessionId: string, refs: AttachmentRef[]): void {
 		let root: string | undefined;
@@ -270,10 +270,10 @@ export class Attachments {
 		const row = this.d.sessions().require(sessionId);
 		const now = Date.now() / 1000;
 		this.d.db.run(
-			"INSERT INTO attachments (id, session_id, bot, path, name, mime, size, kind, pages, created_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			"INSERT INTO attachments (id, session_id, profile, path, name, mime, size, kind, pages, created_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			`a${randomBytes(8).toString("hex")}`,
 			sessionId,
-			row.bot,
+			row.profile,
 			path,
 			basename(path),
 			mime,
@@ -315,7 +315,7 @@ export class Attachments {
 		const files = [...(this.refs.get(sessionId) ?? [])].filter(([ref]) => text.includes(ref)).slice(0, MAX_FILE_REFS);
 		if (files.length === 0) return undefined;
 		const row = this.d.sessions().require(sessionId);
-		const bot = this.d.bots.require(row.bot);
+		const profile = this.d.profiles.require(row.profile);
 		const window = (await this.d.engine.agentModel(row.conversation_id)).contextWindow || FALLBACK_CONTEXT;
 		const hard = Math.floor(window * 0.5);
 		const soft = Math.floor(window * 0.25);
@@ -326,15 +326,15 @@ export class Attachments {
 			if (r.text === undefined) {
 				blocks.push(
 					r.binary
-						? onDisk(ref, file, bot, r.size, mimeOf(file.name), "binary file, not inlined as text.", "Use your tools to work with it (read or convert it, extract its text, or view/render it as needed); do not tell the user the file type is unsupported.")
-						: onDisk(ref, file, bot, r.size, "text file", "too large to inline safely.", "Use your read tool with a narrow line range, or shell tools, to inspect only the relevant parts; do not load the entire file into context."),
+						? onDisk(ref, file, profile, r.size, mimeOf(file.name), "binary file, not inlined as text.", "Use your tools to work with it (read or convert it, extract its text, or view/render it as needed); do not tell the user the file type is unsupported.")
+						: onDisk(ref, file, profile, r.size, "text file", "too large to inline safely.", "Use your read tool with a narrow line range, or shell tools, to inspect only the relevant parts; do not load the entire file into context."),
 				);
 				continue;
 			}
 			const tokens = Math.ceil(r.text.length / CHARS_PER_TOKEN);
 			used += tokens;
 			const fence = "`".repeat(Math.max(3, longestRun(r.text, "`") + 1));
-			blocks.push(`📄 ${ref} (${tokens} tokens) — ${inlined(file, bot)}\n${fence}${fenceLanguage(file.name)}\n${r.text}\n${fence}`);
+			blocks.push(`📄 ${ref} (${tokens} tokens) — ${inlined(file, profile)}\n${fence}${fenceLanguage(file.name)}\n${r.text}\n${fence}`);
 		}
 		const warning = used > soft ? `--- Context Warnings ---\n- @ context injection warning: ${used} tokens exceeds the 25% soft limit (${soft}).\n\n` : "";
 		return `${warning}--- Attached Context ---\n\n${blocks.join("\n\n")}`;
@@ -353,9 +353,9 @@ export class Attachments {
 	}
 
 	private workspace(sessionId: string): string {
-		const bot = this.d.bots.require(this.d.sessions().require(sessionId).bot);
-		if (!bot.workspace) throw new AttachmentError(4019, `${bot.displayName} has no folder on this gateway to keep files in.`);
-		return realpathSync(bot.workspace);
+		const profile = this.d.profiles.require(this.d.sessions().require(sessionId).profile);
+		if (!profile.workspace) throw new AttachmentError(4019, `${profile.displayName} has no folder on this gateway to keep files in.`);
+		return realpathSync(profile.workspace);
 	}
 
 	/** Writes a new file in the workspace's uploads/ folder: the name as given, or name-2, name-3… */
@@ -462,14 +462,14 @@ function readText(path: string, maxChars: number): { text?: string; binary: bool
  * What an inlined upload is: always the whole file (one too long is not inlined at all), and where its copy is
  * for tools. Without this a model treats the reference as a pointer and searches the disk for the original.
  */
-function inlined(file: Uploaded, bot: Bot): string {
-	const where = HostEnvs.isRemote(bot) ? "its copy is on the gateway machine, which your tools on the remote host cannot reach" : `its copy is at \`${file.path}\``;
+function inlined(file: Uploaded, profile: Profile): string {
+	const where = HostEnvs.isRemote(profile) ? "its copy is on the gateway machine, which your tools on the remote host cannot reach" : `its copy is at \`${file.path}\``;
 	return `the user's attached file, its whole text below; ${where}. Answer from this text; do not search the disk for it or for an original.`;
 }
 
 /** Hermes' note for a file not inlined (`_on_disk_reference_block`): where it is and what to do with it. */
-function onDisk(ref: string, file: Uploaded, bot: Bot, size: number, descriptor: string, reason: string, guidance: string): string {
-	const where = HostEnvs.isRemote(bot)
+function onDisk(ref: string, file: Uploaded, profile: Profile, size: number, descriptor: string, reason: string, guidance: string): string {
+	const where = HostEnvs.isRemote(profile)
 		? `It is on the gateway machine at \`${file.path}\`, which your tools on the remote host cannot reach; if you need it, ask the user to put it on that host.`
 		: `It is available on disk at \`${file.path}\`. ${guidance}`;
 	return `📎 ${ref} (${descriptor}, ${formatBytes(size)}) — ${reason} ${where}`;

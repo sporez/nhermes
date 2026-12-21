@@ -43,7 +43,7 @@ async function gateway(root: string, name: string, yaml: string): Promise<Gw> {
 	return { core, server, api: http(server.port) };
 }
 
-const pay = (fake: FakeOAuthServer) => `mcp:\n  servers:\n    pay:\n      url: ${fake.url}\n      auth:\n        type: oauth\nbots:\n  - name: payer\n    default: true\n    tools: [mcp:pay]\n`;
+const pay = (fake: FakeOAuthServer) => `mcp:\n  servers:\n    pay:\n      url: ${fake.url}\n      auth:\n        type: oauth\nprofiles:\n  - name: payer\n    default: true\n    tools: [mcp:pay]\n`;
 
 /** Resolves once `ready` holds, checked now and at every `mcp.changed` this gateway publishes. */
 function until(core: Core, ready: () => boolean): Promise<void> {
@@ -122,7 +122,7 @@ test("the app signs in to an OAuth MCP server with a pasted address, joins an op
 });
 
 async function network(dir: string, fake: FakeOAuthServer, managed: boolean) {
-	const a = await gateway(dir, "alpha", "bots:\n  - name: main\n    default: true\n");
+	const a = await gateway(dir, "alpha", "profiles:\n  - name: main\n    default: true\n");
 	const b = await gateway(dir, "beta", pay(fake));
 	await b.core.members.join(a.core.members.invite().code);
 	await Promise.all([a.core.roster.sync(), b.core.roster.sync()]);
@@ -139,27 +139,27 @@ test("a member's server is signed in over the member link with the switch on, an
 	const fake = await FakeOAuthServer.start([{ name: "echo" }]);
 	const { a, b, close } = await network(dir, fake, true);
 	try {
-		const botId = "payer-beta";
+		const profileId = "payer-beta";
 		await until(b.core, () => state(b) === "needs_sign_in");
-		const seen = (await a.api<Obj>("GET /mcp/servers", { botId })).items as Obj[];
+		const seen = (await a.api<Obj>("GET /mcp/servers", { profileId })).items as Obj[];
 		assert.equal(seen[0]?.auth.signedIn, false);
-		const login = (await a.api<Obj>("POST /mcp/servers/pay/sign-in", { botId })).login;
+		const login = (await a.api<Obj>("POST /mcp/servers/pay/sign-in", { profileId })).login;
 		assert.equal(login.server, "pay");
 		assert.equal(b.core.mcpSignIns.openFor("pay"), login.id, "the session runs on beta");
 		assert.equal(a.core.mcpSignIns.openFor("pay"), undefined);
-		assert.equal((await failure(a.api("POST /mcp/servers/pay/sign-in", { botId })))?.details?.open, login.id);
+		assert.equal((await failure(a.api("POST /mcp/servers/pay/sign-in", { profileId })))?.details?.open, login.id);
 		const redirect = await fake.authorize((await link(b, login.id)).url);
 		await until(b.core, () => b.core.mcpSignIns.get("pay", login.id).state === "prompt");
-		const answered = await a.api<Obj>(`POST /mcp/servers/pay/sign-in/${login.id}/answer`, { botId, value: redirect });
+		const answered = await a.api<Obj>(`POST /mcp/servers/pay/sign-in/${login.id}/answer`, { profileId, value: redirect });
 		await until(b.core, () => state(b) === "online");
-		const done = await a.api<Obj>(`GET /mcp/servers/pay/sign-in/${login.id}`, { botId });
+		const done = await a.api<Obj>(`GET /mcp/servers/pay/sign-in/${login.id}`, { profileId });
 		assert.equal(done.login.state, "done");
-		const server = ((await a.api<Obj>("GET /mcp/servers/pay", { botId })).server as Obj);
+		const server = ((await a.api<Obj>("GET /mcp/servers/pay", { profileId })).server as Obj);
 		assert.equal(server.auth.signedIn, true);
 		assert.ok(lines.some((l) => l.includes("member:alpha")), "beta logs the member's name");
 		noSecrets(fake, [JSON.stringify([login, answered, done, server]), lines.join("\n")], [new URL(redirect).searchParams.get("code") ?? ""]);
 
-		assert.deepEqual(await a.api("DELETE /mcp/servers/pay/sign-in", { botId }), { signedOut: true });
+		assert.deepEqual(await a.api("DELETE /mcp/servers/pay/sign-in", { profileId }), { signedOut: true });
 		await until(b.core, () => state(b) === "needs_sign_in");
 	} finally {
 		await close();
@@ -172,9 +172,9 @@ test("a member's server cannot be signed in to or out of while its manage switch
 	const fake = await FakeOAuthServer.start([{ name: "echo" }]);
 	const { a, b, close } = await network(dir, fake, false);
 	try {
-		const botId = "payer-beta";
+		const profileId = "payer-beta";
 		for (const [route, params] of [["POST /mcp/servers/pay/sign-in", {}], ["GET /mcp/servers/pay/sign-in/x", {}], ["POST /mcp/servers/pay/sign-in/x/answer", { value: "v" }], ["DELETE /mcp/servers/pay/sign-in/x", {}], ["DELETE /mcp/servers/pay/sign-in", {}]] as const) {
-			const e = await failure(a.api(route, { ...params, botId }));
+			const e = await failure(a.api(route, { ...params, profileId }));
 			assert.equal(e?.code, "not_allowed", route);
 			assert.match(e?.message ?? "", /Let my other machines manage this one/);
 		}

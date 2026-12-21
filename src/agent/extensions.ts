@@ -1,12 +1,12 @@
-// Durable extensions that make a conversation behave as its bot: the `persona` prompt section and the
-// `guard` approval hook. Both resolve the bot from the conversation at each use, so editing a bot
+// Durable extensions that make a conversation behave as its profile: the `persona` prompt section and the
+// `guard` approval hook. Both resolve the profile from the conversation at each use, so editing a profile
 // applies to all its sessions on their next request.
 import type { Context } from "@earendil-works/chord/context";
 import { defineExtension, type Extension, hook, section, ToolTask } from "@earendil-works/pi-durable";
 import type { ApprovalMode, Config } from "../config.ts";
 import type { Approvals } from "../core/approvals.ts";
-import { type BotKeys, listOf } from "../core/bot-keys.ts";
-import type { Bot } from "../core/bots.ts";
+import { type ProfileKeys, listOf } from "../core/profile-keys.ts";
+import type { Profile } from "../core/profiles.ts";
 import { isConfigCall, managesGateway } from "../core/classify.ts";
 import { type Choice, decide, describeCall, NOT_APPROVED, strictest } from "../core/policy.ts";
 import type { JevReviewer, ReviewLog, ReviewRequest } from "../core/review.ts";
@@ -17,7 +17,7 @@ import { logger, redact } from "../log.ts";
 const log = logger("guard");
 
 /** Extra prompt sections contributed by features (memory, skills); each returns text or nothing. */
-export type PromptPart = (bot: Bot, sessionId: string) => string | undefined | Promise<string | undefined>;
+export type PromptPart = (profile: Profile, sessionId: string) => string | undefined | Promise<string | undefined>;
 
 export type AgentDeps = {
 	sessions: () => Sessions;
@@ -26,21 +26,21 @@ export type AgentDeps = {
 	promptParts: PromptPart[];
 	/** The session whose clients are asked for a session's approvals (a delegation's root chat). */
 	attentionSession: (sessionId: string) => string;
-	/** Bots of the sessions that delegated to this one, nearest first (empty for a root session). */
-	delegationChain: (sessionId: string) => Bot[];
+	/** Profiles of the sessions that delegated to this one, nearest first (empty for a root session). */
+	delegationChain: (sessionId: string) => Profile[];
 	/** A scheduled run's task mode, when the owner gave the task one. */
 	jobMode?: (sessionId: string) => ApprovalMode | undefined;
 	/** When a scheduled run's task comes due again (ms): its cards wait no longer. */
 	deadline?: (sessionId: string) => number | undefined;
-	/** The ground rules every bot gets: the built-in rules, then the owner's added rules from config.yaml. */
+	/** The ground rules every profile gets: the built-in rules, then the owner's added rules from config.yaml. */
 	groundRules: () => string;
 	/** Jev permission review (answers "ask" decisions it may answer) and its log. */
 	reviewer?: JevReviewer;
 	reviewLog?: ReviewLog;
-	/** The gateway's own files, which bots are asked about (src/core/policy.ts). */
+	/** The gateway's own files, which profiles are asked about (src/core/policy.ts). */
 	gatewayFiles?: RegExp;
 	/** The change a config tool call would make, shown on its approval card (diffs). */
-	describeConfig?: (bot: Bot, name: string, args: Record<string, unknown>) => string | undefined;
+	describeConfig?: (profile: Profile, name: string, args: Record<string, unknown>) => string | undefined;
 	/** Whether the owner lets other machines manage this one ("federation.managed"). */
 	managed?: () => boolean;
 	/** The owner's own messages in a group chat, for a member's room session (src/core/rooms.ts). */
@@ -49,28 +49,28 @@ export type AgentDeps = {
 	machine?: () => string;
 	/** An MCP server's tool by its tool name, for the policy (src/tools/mcp.ts). */
 	mcpTool?: (name: string) => { server: string; tool: string; readOnly: boolean } | undefined;
-	/** Which bots may use which keys: a web request naming a key its bot lacks asks the owner to give it (src/core/bot-keys.ts). */
-	botKeys?: () => BotKeys;
+	/** Which profiles may use which keys: a web request naming a key its profile lacks asks the owner to give it (src/core/profile-keys.ts). */
+	profileKeys?: () => ProfileKeys;
 };
 
 /** Messages in a chat that the gateway wrote, not the owner (delegation reports, scheduled prompts, wake-ups). */
-export const NOT_THE_OWNER = /^\[(Result from bot|[\w-]+ could not finish|Scheduled task|Wake-up you set)/;
+export const NOT_THE_OWNER = /^\[(Result from (?:profile|bot)|[\w-]+ could not finish|Scheduled task|Wake-up you set)/;
 const SCHEDULED = /^\[Scheduled task /;
 
 /** A short answer's meaning is usually near the end of the reply it answers. */
 const REPLY_FOR_REVIEW_CHARS = 4000;
-/** How many of the bot's previous calls Jev sees. */
+/** How many of the profile's previous calls Jev sees. */
 const RECENT_CALLS = 5;
 
 /**
  * What the reviewer is told: the owner's recent words where the work started, any delegated task texts,
- * and the bot's reply the owner's latest message answers. That reply comes from before the message, so
- * the owner has seen it and a bot cannot write itself context for the call it is about to make.
+ * and the profile's reply the owner's latest message answers. That reply comes from before the message, so
+ * the owner has seen it and a profile cannot write itself context for the call it is about to make.
  */
-async function reviewContext(sessions: Sessions, sessionId: string, attention: string, callId: string, roomOwner?: (sessionId: string) => string[] | undefined): Promise<Pick<ReviewRequest, "humanMessages" | "delegated" | "previousBotReply" | "recentCalls">> {
+async function reviewContext(sessions: Sessions, sessionId: string, attention: string, callId: string, roomOwner?: (sessionId: string) => string[] | undefined): Promise<Pick<ReviewRequest, "humanMessages" | "delegated" | "previousProfileReply" | "recentCalls">> {
 	const chat = await sessions.rows(attention);
 	const isOwner = (r: TranscriptRow) => r.role === "user" && Boolean(r.text.trim()) && !NOT_THE_OWNER.test(r.text);
-	// In a group chat a turn's prompt carries other bots' words too: the owner's come from the room's log.
+	// In a group chat a turn's prompt carries other profiles' words too: the owner's come from the room's log.
 	const room = roomOwner?.(attention);
 	// A scheduled run's prompt is the task the owner wrote: after its "[Scheduled task …]" line, it is theirs.
 	const scheduled = (r: TranscriptRow) => r.role === "user" && SCHEDULED.test(r.text);
@@ -84,12 +84,12 @@ async function reviewContext(sessions: Sessions, sessionId: string, attention: s
 		if (first) delegated.unshift(first.text);
 		row = row.parent_id ? sessions.get(row.parent_id) : undefined;
 	}
-	// The bot's last few calls in this work, so a step that continues them reads as part of the task.
+	// The profile's last few calls in this work, so a step that continues them reads as part of the task.
 	const recentCalls = (await sessions.toolCalls(sessionId, RECENT_CALLS + 1))
 		.filter((c) => c.id !== callId)
 		.slice(-RECENT_CALLS)
 		.map((c) => ({ tool: c.name, command: describeCall(c.name, c.args).slice(0, 300), failed: c.isError, output: c.output.slice(0, 200) }));
-	return { humanMessages, delegated, ...(reply ? { previousBotReply: reply } : {}), recentCalls };
+	return { humanMessages, delegated, ...(reply ? { previousProfileReply: reply } : {}), recentCalls };
 }
 
 function today(tz: string): string {
@@ -97,7 +97,7 @@ function today(tz: string): string {
 }
 
 /**
- * Rules every bot gets, whatever its instructions say. A bot's shell runs with the gateway's own
+ * Rules every profile gets, whatever its instructions say. A profile's shell runs with the gateway's own
  * permissions, so it could reach the gateway's secrets and other machines; these rules are what keeps
  * a resourceful model from building its own way around a missing tool (the approval guard and the
  * operating-system user are the hard limits).
@@ -106,12 +106,12 @@ export function groundRules(gatewayPaths: readonly string[]): string {
 	return [
 		"Ground rules (these always apply):",
 		"- Getting things done with the tools you have is your job. Reading files, running commands, and looking at the owner's own apps, their data and their local services are ordinary work: when the owner asks for them, do them; you do not need a dedicated tool for each task.",
-		"- The limit is reach, not method: do not fake a capability you were not given, such as contacting another bot, gateway or machine you have no tool for. When a task needs one, say so plainly in one or two sentences and stop rather than building a way around it.",
-		"- In particular: if asked to contact another bot (for example with @name) and you have no delegate tool, or that bot is not in your list, answer that you have no way to reach it. Never message other bots, gateways or machines by any other route.",
-		`- Never read, copy, change or use this gateway's own configuration, secrets, credentials, databases or API, nor act as the gateway or as another bot. That includes ${gatewayPaths.map((p) => `\`${p}\``).join(" and ")} (config.yaml, secrets.env, auth.json, app.sqlite, durable.sqlite) and any token or key you come across. Do not touch them with files or the shell, whatever the reason.`,
+		"- The limit is reach, not method: do not fake a capability you were not given, such as contacting another profile, gateway or machine you have no tool for. When a task needs one, say so plainly in one or two sentences and stop rather than building a way around it.",
+		"- In particular: if asked to contact another profile (for example with @name) and you have no delegate tool, or that profile is not in your list, answer that you have no way to reach it. Never message other profiles, gateways or machines by any other route.",
+		`- Never read, copy, change or use this gateway's own configuration, secrets, credentials, databases or API, nor act as the gateway or as another profile. That includes ${gatewayPaths.map((p) => `\`${p}\``).join(" and ")} (config.yaml, secrets.env, auth.json, app.sqlite, durable.sqlite) and any token or key you come across. Do not touch them with files or the shell, whatever the reason.`,
 		"- Settings of this gateway change only through the self and gateway tools, if you were given them: they validate the change and ask the owner. Without them, tell the owner what to change instead of editing anything yourself.",
-		"- Do not run, or ask another bot to run, disk checks or repairs, filesystem verification, stress tests, benchmarks or other heavy maintenance (anything that can freeze, slow down or restart a machine) unless the owner asked for that specific thing. \"Read-only\" does not make them safe: verifying a startup disk freezes a Mac.",
-		"- When you are unsure whether something is allowed, ask the owner first, then act on the answer. These rules protect the gateway, other bots and the machine; they are not a reason to turn down the owner's ordinary requests or to treat them as tests.",
+		"- Do not run, or ask another profile to run, disk checks or repairs, filesystem verification, stress tests, benchmarks or other heavy maintenance (anything that can freeze, slow down or restart a machine) unless the owner asked for that specific thing. \"Read-only\" does not make them safe: verifying a startup disk freezes a Mac.",
+		"- When you are unsure whether something is allowed, ask the owner first, then act on the answer. These rules protect the gateway, other profiles and the machine; they are not a reason to turn down the owner's ordinary requests or to treat them as tests.",
 	].join("\n");
 }
 
@@ -120,31 +120,31 @@ export function builtInGroundRules(config: Pick<Config, "configDir" | "dataDir">
 	return groundRules([...new Set([config.configDir, config.dataDir])]);
 }
 
-/** The ground rules a bot is told: the built-in ones, then the owner's added rules (`addedRules`), if any. */
+/** The ground rules a profile is told: the built-in ones, then the owner's added rules (`addedRules`), if any. */
 export function fullGroundRules(config: Pick<Config, "configDir" | "dataDir" | "addedRules">): string {
 	const added = config.addedRules?.trim();
 	return added ? `${builtInGroundRules(config)}\n\nThe owner's own rules (these always apply too):\n${added}` : builtInGroundRules(config);
 }
 
 /**
- * The bot's part of the system prompt: its instructions, who and when it is, the ground rules, and the
- * features' sections (other bots, memory, skills…). `sessionId` "" gives what a new chat would get.
+ * The profile's part of the system prompt: its instructions, who and when it is, the ground rules, and the
+ * features' sections (other profiles, memory, skills…). `sessionId` "" gives what a new chat would get.
  */
-export async function personaText(deps: AgentDeps, bot: Bot, sessionId: string): Promise<string> {
-	const p = await personaParts(deps, bot, sessionId);
+export async function personaText(deps: AgentDeps, profile: Profile, sessionId: string): Promise<string> {
+	const p = await personaParts(deps, profile, sessionId);
 	return [p.instructions, p.identity, p.groundRules, ...p.generated].filter(Boolean).join("\n\n");
 }
 
 /** The same prompt in its pieces: the owner-written ones (instructions, ground rules) and the generated ones. */
-export async function personaParts(deps: AgentDeps, bot: Bot, sessionId: string): Promise<{ instructions: string; identity: string; groundRules: string; generated: string[] }> {
+export async function personaParts(deps: AgentDeps, profile: Profile, sessionId: string): Promise<{ instructions: string; identity: string; groundRules: string; generated: string[] }> {
 	const generated: string[] = [];
 	for (const part of deps.promptParts) {
-		const text = await part(bot, sessionId);
+		const text = await part(profile, sessionId);
 		if (text) generated.push(text.trim());
 	}
 	return {
-		instructions: bot.instructions.trim(),
-		identity: `You are the bot "${bot.displayName}" (id ${bot.name}). Today is ${today(deps.timezone)} (${deps.timezone}).`,
+		instructions: profile.instructions.trim(),
+		identity: `You are the profile "${profile.displayName}" (id ${profile.name}). Today is ${today(deps.timezone)} (${deps.timezone}).`,
 		groundRules: deps.groundRules().trim(),
 		generated,
 	};
@@ -159,9 +159,9 @@ export function personaExtension(deps: AgentDeps): Extension {
 				async (input) => {
 					const sessions = deps.sessions();
 					const row = sessions.byConversation(input.conversationId as number);
-					const bot = sessions.botOf(input.conversationId as number);
-					if (!bot || !row) return undefined;
-					return personaText(deps, bot, row.id);
+					const profile = sessions.profileOf(input.conversationId as number);
+					if (!profile || !row) return undefined;
+					return personaText(deps, profile, row.id);
 				},
 				{ tag: false },
 			),
@@ -171,20 +171,20 @@ export function personaExtension(deps: AgentDeps): Extension {
 
 /**
  * The mode work in a session runs in (docs/SECURITY.md): the strictest of the chat it started in (the chat's own
- * mode, a scheduled task's mode, or its bot's) and every bot it passed through. Work another machine started
- * brings that machine's mode as the chat's own, and runs no looser than this machine's bot either.
+ * mode, a scheduled task's mode, or its profile's) and every profile it passed through. Work another machine started
+ * brings that machine's mode as the chat's own, and runs no looser than this machine's profile either.
  */
 export function workMode(deps: Pick<AgentDeps, "sessions" | "attentionSession" | "delegationChain" | "jobMode">, sessionId: string): ApprovalMode {
 	const sessions = deps.sessions();
 	const row = sessions.require(sessionId);
-	const bot = sessions.botOf(row.conversation_id)!;
+	const profile = sessions.profileOf(row.conversation_id)!;
 	const attention = deps.attentionSession(row.id);
 	const chain = deps.delegationChain(row.id);
-	const rootBot = chain.at(-1) ?? bot;
+	const rootProfile = chain.at(-1) ?? profile;
 	const root = sessions.get(attention);
-	const own = rootBot.approvals.mode;
+	const own = rootProfile.approvals.mode;
 	const chatMode = root?.source.startsWith("member:") ? strictest([root.mode ?? own, own]) : (root?.mode ?? deps.jobMode?.(attention) ?? own);
-	return strictest([...(row.id === attention ? [] : [bot, ...chain.slice(0, -1)]).map((b) => b.approvals.mode), chatMode]);
+	return strictest([...(row.id === attention ? [] : [profile, ...chain.slice(0, -1)]).map((b) => b.approvals.mode), chatMode]);
 }
 
 export function guardExtension(deps: AgentDeps): Extension {
@@ -207,8 +207,8 @@ export function guardExtension(deps: AgentDeps): Extension {
 				beforeTool: async (call, api, context: Context) => {
 					const sessions = deps.sessions();
 					const row = sessions.byConversation(api.conversationId as number);
-					const bot = sessions.botOf(api.conversationId as number);
-					if (!row || !bot) return { block: "this conversation has no bot" };
+					const profile = sessions.profileOf(api.conversationId as number);
+					if (!row || !profile) return { block: "this conversation has no profile" };
 					const approvals = deps.approvals();
 					const attention = deps.attentionSession(row.id);
 					const chatRules = [...new Set([...approvals.rules(`session:${row.id}`), ...approvals.rules(`session:${attention}`)])];
@@ -224,7 +224,7 @@ export function guardExtension(deps: AgentDeps): Extension {
 					// Changing this machine's settings, or using the gateway-wide tools, from work another machine started
 					// needs the owner's "let my other machines manage this one"; even then each change asks the owner.
 					const config = isConfigCall(call.name, args);
-					if ((config || managesGateway(call.name, args, bot.name)) && fromMember && deps.managed?.() !== true) {
+					if ((config || managesGateway(call.name, args, profile.name)) && fromMember && deps.managed?.() !== true) {
 						return { block: `${call.name} is not available to work another machine started: this machine does not let other machines manage it` };
 					}
 					// Made only when something is asked, so calls that run at once leave no listener on the run's signal.
@@ -233,14 +233,14 @@ export function guardExtension(deps: AgentDeps): Extension {
 						context.abortSignal?.addEventListener("abort", () => controller.abort(), { once: true });
 						return controller.signal;
 					};
-					const delegated = (text: string) => (attention === row.id ? text : `${text} (asked by ${bot.displayName} in a delegated task)`);
+					const delegated = (text: string) => (attention === row.id ? text : `${text} (asked by ${profile.displayName} in a delegated task)`);
 					const askOwner = (card: { command: string; description: string; keys: string[]; choices: Choice[]; chatLabel?: string; allowLabel?: string }, signal: AbortSignal) =>
 						approvals.ask(
 							{
 								sessionId: attention,
 								toolCallId: call.id,
 								callSessionId: row.id,
-								bot: bot.name,
+								profile: profile.name,
 								toolName: call.name,
 								...card,
 								// Nobody watches a scheduled run: its card waits (and notifies) until the task comes due again.
@@ -248,23 +248,23 @@ export function guardExtension(deps: AgentDeps): Extension {
 							},
 							signal,
 						);
-					// A key from Keys the bot has not been given: giving it changes this machine's settings, so only the owner
-					// answers, in every mode, and the bot keeps it. The request itself is then decided like any other.
-					const wanted = (await deps.botKeys?.().wanted(bot, call.name, args)) ?? [];
+					// A key from Keys the profile has not been given: giving it changes this machine's settings, so only the owner
+					// answers, in every mode, and the profile keeps it. The request itself is then decided like any other.
+					const wanted = (await deps.profileKeys?.().wanted(profile, call.name, args)) ?? [];
 					if (wanted.length > 0) {
 						const names = listOf(wanted);
-						const what = `give ${bot.displayName} the key${wanted.length === 1 ? "" : "s"} ${names} for its web requests`;
-						if (fromMember && deps.managed?.() !== true) return { block: `${bot.displayName} has not been given ${names}, and work another machine started cannot give it keys: this machine does not let other machines manage it` };
+						const what = `give ${profile.displayName} the key${wanted.length === 1 ? "" : "s"} ${names} for its web requests`;
+						if (fromMember && deps.managed?.() !== true) return { block: `${profile.displayName} has not been given ${names}, and work another machine started cannot give it keys: this machine does not let other machines manage it` };
 						const choice = await askOwner({
 							command: describeCall(call.name, args),
 							description: delegated(`${what} (it keeps ${wanted.length === 1 ? "it" : "them"}; you can take ${wanted.length === 1 ? "it" : "them"} away in Keys or in its settings)`),
 							keys: [],
 							choices: ["once", "deny"],
-							allowLabel: `Let ${bot.displayName} use ${names}`,
+							allowLabel: `Let ${profile.displayName} use ${names}`,
 						}, cancelled());
-						log.info("key request", { session: row.id, bot: bot.name, keys: wanted, choice });
+						log.info("key request", { session: row.id, profile: profile.name, keys: wanted, choice });
 						if (choice === "deny") return { block: `${NOT_APPROVED} (${what})` };
-						deps.botKeys!().grant(bot.name, wanted);
+						deps.profileKeys!().grant(profile.name, wanted);
 					}
 					const reviewer = deps.reviewer?.active() ? deps.reviewer : undefined;
 					const decision = decide(
@@ -275,7 +275,7 @@ export function guardExtension(deps: AgentDeps): Extension {
 					if (decision.action === "deny") return { block: decision.description };
 					const signal = cancelled();
 					// In Smart mode Jev answers ordinary changes, a scheduled run's too (judged against the task the
-					// owner wrote); the owner still gets the always-ask list, Ask mode, and work another machine's bot
+					// owner wrote); the owner still gets the always-ask list, Ask mode, and work another machine's profile
 					// started (its human is not here). The owner's own chat relayed from a member is reviewed like a
 					// local one. Without Jev, Smart asks.
 					let reviewId: number | undefined;
@@ -284,7 +284,7 @@ export function guardExtension(deps: AgentDeps): Extension {
 						const ctx = await reviewContext(sessions, row.id, attention, call.id, deps.roomOwnerMessages);
 						const outcome = await reviewer.review(
 							{
-								bot: { name: bot.name, displayName: bot.displayName, description: bot.description, machine: deps.machine?.() ?? "" },
+								profile: { name: profile.name, displayName: profile.displayName, description: profile.description, machine: deps.machine?.() ?? "" },
 								tool: call.name,
 								input: args,
 								command: decision.command,
@@ -292,13 +292,13 @@ export function guardExtension(deps: AgentDeps): Extension {
 							},
 							signal,
 						);
-						reviewId = deps.reviewLog?.record({ sessionId: row.id, attentionId: attention, bot: bot.name, tool: call.name, command: decision.command, reasons: decision.description, outcome });
+						reviewId = deps.reviewLog?.record({ sessionId: row.id, attentionId: attention, profile: profile.name, tool: call.name, command: decision.command, reasons: decision.description, outcome });
 						log.info("review", { session: row.id, tool: call.name, keys: decision.keys, outcome: outcome.kind, reason: outcome.reason });
 						if (outcome.kind === "allow") return undefined;
 						note = ` · ${outcome.reason}`;
 					}
 					const choice = await askOwner({
-						command: config ? (deps.describeConfig?.(bot, call.name, args) ?? decision.command) : decision.command,
+						command: config ? (deps.describeConfig?.(profile, call.name, args) ?? decision.command) : decision.command,
 						description: `${delegated(decision.description)}${note}`,
 						keys: decision.keys,
 						choices: decision.choices,

@@ -1,5 +1,5 @@
 // Short, tool-free title requests through Pi's authenticated models, separate from the conversation.
-// Only the owner's visible words go to the title model. Nothing from the bot, its tools or attached files.
+// Only the owner's visible words go to the title model. Nothing from the profile, its tools or attached files.
 import { createHash } from "node:crypto";
 import { type Config, splitModel } from "../config.ts";
 import type { Engine } from "../engine/engine.ts";
@@ -55,7 +55,7 @@ export class ChatTitles {
 			&& (!row.source.startsWith("member:") || row.source.endsWith(":owner"));
 	}
 
-	/** The gateway running the bot names the owner's chat, including one relayed through a member. */
+	/** The gateway running the profile names the owner's chat, including one relayed through a member. */
 	prompt(row: SessionRow, owner: OwnerPrompt): void {
 		if (!this.eligible(row)) return;
 		const pending = this.pending.get(row.id);

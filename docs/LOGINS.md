@@ -50,8 +50,8 @@ machine.
 - Precedents to follow:
   - Keys: the Keys tab, write-only values, "Send to…" over the member link, and `acceptSecrets` off by
     default (`docs/SECRETS-AND-REVIEW.md`).
-  - Remote bot edits: `/panel/api/remote/<node>/…` forwarded to `/federation/manage/…`, and
-    `acceptBotEdits` off by default (`docs/REMOTE-BOT-EDITS.md`).
+  - Remote profile edits: `/panel/api/remote/<node>/…` forwarded to `/federation/manage/…`, and
+    `acceptProfileEdits` off by default (`docs/REMOTE-PROFILE-EDITS.md`).
 - `src/panel/static/panel.js` is 1,098 lines, so it gets a responsibility extracted before new screens go
   in (AGENTS.md).
 
@@ -73,8 +73,8 @@ machine.
 3. **The panel polls.** It uses `GET …/logins/:id` about once a second while a login is open, and answers
    with `POST …/logins/:id/answer`. No new socket type. That works the same through the member proxy.
 4. **Remote logins are opt-in per machine, off by default.** The switch is "Let other machines log this
-   machine in to model providers", in Network, beside the keys and bot-edit switches. It is its own switch,
-   not "edit bots", because it touches credentials (owner, 2026-10-20). Calls go to `/federation/logins/…` over TLS-PSK only, are refused on a replaced pair key
+   machine in to model providers", in Network, beside the keys and profile-edit switches. It is its own switch,
+   not "edit profiles", because it touches credentials (owner, 2026-10-20). Calls go to `/federation/logins/…` over TLS-PSK only, are refused on a replaced pair key
    (`KEY_CHANGING_PATHS`), and are logged with the member's name.
 5. **Callback flows on a remote machine:** the panel shows the provider's link. When the browser lands on a
    page that can't load (`127.0.0.1:<port>/…`), the page asks you to copy that page's address and paste it.
@@ -93,10 +93,10 @@ machine.
    `nhermes auth logout <provider> [--machine <member>]`, through the admin API like every CLI command.
    The terminal prints the code and link, and reads prompts (secrets without echo, `readHidden`).
 9. **After a login or logout the models follow.** The provider's models appear in or leave the model
-   pickers at once (the panel, and the app's `models.list`), as setting a catalog key does today. A bot whose model needs that login
+   pickers at once (the panel, and the app's `models.list`), as setting a catalog key does today. A profile whose model needs that login
    says so in the panel.
-10. **No bot tool.** Bots never start, answer or cancel a login (no `self_*` or `gateway_*` tool). The
-    panel guard against bots reaching their own panel already covers the HTTP routes.
+10. **No profile tool.** Profiles never start, answer or cancel a login (no `self_*` or `gateway_*` tool). The
+    panel guard against profiles reaching their own panel already covers the HTTP routes.
 
 ## Phases
 
@@ -162,7 +162,7 @@ L1 notes from reading Pi:
 
 - `/federation/logins…` on the owning machine, refused unless its switch is on (decision 4), TLS-PSK only.
   Also refused on a replaced key.
-- `/panel/api/remote/<node>/logins…` forwards to it, as remote bot edits do. The Logins tab lists
+- `/panel/api/remote/<node>/logins…` forwards to it, as remote profile edits do. The Logins tab lists
   every member (an offline mark for unreachable ones), with the same step view; prompts and answers
   travel over the member link.
 - The Network screen gets the new switch.
@@ -180,8 +180,8 @@ L1 notes from reading Pi:
 - Remember the last OAuth refresh failure per provider (Pi rejects with `ModelsError` code `oauth`).
   Show it in Logins, and notify the owner once ("Grok on media needs signing in again"), through the
   usual notifier (members forward when they have no transport).
-- Mark bots whose model's provider has no working login (panel Bots list).
-- Tests for the failure record, the single notification and the bot mark.
+- Mark profiles whose model's provider has no working login (panel Profiles list).
+- Tests for the failure record, the single notification and the profile mark.
 
 L4 notes:
 
@@ -199,11 +199,11 @@ L4 notes:
   restart.
 - A sign-in attempt that fails is only that session's failure: it does not set the last error, so a stored
   sign-in that still works is not marked.
-- The bot mark is `signIn: { provider, name, reason, kind }` on the panel state's own bots (reason "needs
+- The profile mark is `signIn: { provider, name, reason, kind }` on the panel state's own profiles (reason "needs
   signing in again" or "not signed in"). A provider that is not on the machine is marked too: "not signed in"
   while the key declared for it is unset (a catalog's models are gone then), else "provider not available".
-  Members' bots are not marked: the roster carries only the model name. The client API's `bots.list` and
-  `bots.get` carry the same mark for the owner (see Later).
+  Members' profiles are not marked: the roster carries only the model name. The client API's `profiles.list` and
+  `profiles.get` carry the same mark for the owner (see Later).
 
 ### Acceptance
 
@@ -226,12 +226,12 @@ L4 notes:
   put the panel behind TLS for more.
 - Remote logins are opt-in per machine, TLS-PSK only, refused on a replaced pair key, and logged with the
   member's name. A member can start a login on a machine, but it cannot read that machine's credentials.
-- Bots have no way in: no tool, and the panel is blocked to bots' own tools (`src/tools/own-gateway.ts`).
+- Profiles have no way in: no tool, and the panel is blocked to profiles' own tools (`src/tools/own-gateway.ts`).
 - Limits per machine (decision 2) keep a member or a stray page from opening many flows.
 
 ## Decided (owner, 2026-10-20)
 
-1. Remote logins get their own switch, separate from "Let other machines edit this machine's bots".
+1. Remote logins get their own switch, separate from "Let other machines edit this machine's profiles".
 2. Logins get a tab of their own in the panel.
 3. Vory is left alone: the owner ran stock Vory then, and nothing here changed what Vory saw or called. (Vory
    and the Hermes API are since gone; the nHermes app uses the client API in `docs/API.md`, which got sign-ins
@@ -241,9 +241,9 @@ L4 notes:
 
 The client API (`docs/API.md`, "Provider sign-ins") has `logins.*` operations over the same `core/logins.ts`
 sessions, owner only, with `node` forwarded over the member link under the same switch (decisions 1 to 4 and
-10 hold). It adds the `signIn` mark on `bots.list` and `bots.get` (its `kind` says whether a sign-in or only a
+10 hold). It adds the `signIn` mark on `profiles.list` and `profiles.get` (its `kind` says whether a sign-in or only a
 key fixes it), each provider's `keyEnv` in `logins.list` (the key to set for it, `src/models/key-env.ts`; a
-fetched model list's provider that a bot waits for is listed although its unset key keeps it off the machine), a
+fetched model list's provider that a profile waits for is listed although its unset key keeps it off the machine), a
 `logins.changed` event (also sent when a provider's key is set or removed: Pi answers a status from its last
 availability pass, so `Logins.keyChanging` runs it again), and a push of
 kind `signin` naming the provider and the machine; a member without a push transport forwards it, and the
@@ -255,6 +255,6 @@ receiving gateway names the machine from the member link, not from what was sent
 - [x] L1 login sessions and CLI (`core/logins.ts`, `/admin/logins`, `nhermes auth`; tests in `test/core/logins.test.ts`)
 - [x] L2 panel (this machine): Logins tab (`src/panel/static/logins.js`) with a machine picker, so it also drives members; walked in `scripts/panel-dev.ts` (fake providers), light and dark
 - [x] L3 remote logins ( `/federation/logins`, `/panel/api/remote/<node>/logins`, `/admin/remote/<node>/logins`, `nhermes auth --machine`, the switch; tests in `test/federation/logins.test.ts`; the tab's machine picker drives it)
-- [x] L4 status and failures (`Logins.modelOutcome` from the live projection; `signIn` on the panel state's bots; tests in `test/core/signin-failure.test.ts`)
+- [x] L4 status and failures (`Logins.modelOutcome` from the live projection; `signIn` on the panel state's profiles; tests in `test/core/signin-failure.test.ts`)
 - [x] Acceptance, device code: two members signed in to xAI from a third machine's panel (2026-10-21). Each saved its own login, and the logs show `by: member:<name>`.
 - [ ] Acceptance, paste step: a callback provider (Anthropic, OpenRouter) signed in on a member

@@ -1,51 +1,51 @@
 # Spaces (plan)
 
 Status: in progress. Host setup and network isolation verified on the gateway VM (2026-10-25); the core
-(S1), picture cards (P), the bot tools (S2) and the panel and doctor (S3) are automated-tested; not yet
-tried by a bot on a real space. The live viewer (V0-V3) is built: its checks passed on the gateway VM
+(S1), picture cards (P), the profile tools (S2) and the panel and doctor (S3) are automated-tested; not yet
+tried by a profile on a real space. The live viewer (V0-V3) is built: its checks passed on the gateway VM
 (2026-10-27), the gateway side is automated-tested and was tried live against a real space; the app's side is not
 built yet.
 
 ## Goal
 
-A bot that needs a desktop opens a fresh, disposable one (a *space*), uses it, and throws it away. Most
-bots never need one; some need one now and then, and occasionally two at once. Spaces are
+A profile that needs a desktop opens a fresh, disposable one (a *space*), uses it, and throws it away. Most
+profiles never need one; some need one now and then, and occasionally two at once. Spaces are
 [Cua](https://github.com/trycua/cua) sandboxes on the gateway host: Linux desktops started by the `cua`
 CLI, ready in seconds.
 
 Decided so far:
 
-- **Transient, not per bot.** A space lives for one task. Nothing in it is kept.
+- **Transient, not per profile.** A space lives for one task. Nothing in it is kept.
 - **On the gateway host.** Linux containers under gVisor first (see "Spike results" for why not VMs yet).
-- **The bot stays where it is.** Its shell, files and workspace stay on its host. A space is a separate
-  target its tools point at; a deleted space takes nothing of the bot's with it.
+- **The profile stays where it is.** Its shell, files and workspace stay on its host. A space is a separate
+  target its tools point at; a deleted space takes nothing of the profile's with it.
 - **Cleanup is ours.** Cua does not expire local spaces (`--ttl` only applies to provider sandboxes), so
   nHermes deletes idle spaces and sweeps unclaimed ones at start and once a day.
 
 ## Design (as built)
 
 - A `spaces` tool group (`src/tools/spaces.ts`): `space_open` creates a space and returns its id,
-  `space_close` deletes it, `space_list` shows the bot's open spaces, `space_shell` runs a command in one and
-  `space_copy` moves a file between a space and the bot's own machine (through the bot's execution environment,
-  so it works for SSH-host bots too). The desktop tools (`src/tools/desktop.ts`) take an optional `space`
-  argument and then run in that space on display `:1`; the group includes them. A bot without the `desktop` group
+  `space_close` deletes it, `space_list` shows the profile's open spaces, `space_shell` runs a command in one and
+  `space_copy` moves a file between a space and the profile's own machine (through the profile's execution environment,
+  so it works for SSH-host profiles too). The desktop tools (`src/tools/desktop.ts`) take an optional `space`
+  argument and then run in that space on display `:1`; the group includes them. A profile without the `desktop` group
   is refused the host's desktop when `space` is missing, on the server. Usage: `docs/COMPUTER_USE.md` "Spaces".
 - Control goes through pi-env, the same daemon remote hosts use: the first use of a space copies its `pi-env`
   binary into it and starts it with `cua sb exec -i <space> -- /tmp/pi-env` as the `Connection` command. No new
   control protocol.
-- `src/spaces/` owns lifecycle, limits (per bot and per gateway), idle deletion and the sweep. Spaces are named
-  `nhermes-<tag>-<bot>-<id>`, where `<tag>` is four hex characters of a hash of the gateway's data directory; the
+- `src/spaces/` owns lifecycle, limits (per profile and per gateway), idle deletion and the sweep. Spaces are named
+  `nhermes-<tag>-<profile>-<id>`, where `<tag>` is four hex characters of a hash of the gateway's data directory; the
   sweep deletes only names with its own `nhermes-<tag>-` prefix. `cua sb ls` is the only record of what exists.
   A call using a space counts it as in use (`Spaces.use`), and idle deletion skips it.
 - Opening a space is an ordinary tool call under the work's approval mode (`docs/SECURITY.md`): `space_list`
   reads, and `space_open`, `space_close`, `space_shell` and `space_copy` are changes, which ask in Ask mode, go
   to Jev in Smart and run in YOLO (the desktop tools follow their usual rules). `space_shell` is not scanned like `bash`: a space has no route to the LAN and is
   thrown away, so its commands (`sudo`, installs) are ordinary there; `space_copy` asks when it would write a
-  sensitive file on the bot's machine, read the gateway's own files, or send a sensitive file into a space. Work
-  a network member's bot started opens a space like any other change, under the mode the work was sent with
+  sensitive file on the profile's machine, read the gateway's own files, or send a sensitive file into a space. Work
+  a network member's profile started opens a space like any other change, under the mode the work was sent with
   (`docs/SECURITY.md`). Tool output goes through the same secret redaction as every tool's (the guard's `afterTool`).
 - The owner watches a space live, or takes control of it, through Cua's own viewer served by the gateway (see "Live
-  viewer"). Bots can still show a screenshot (`show {from}`).
+  viewer"). Profiles can still show a screenshot (`show {from}`).
 
 ## Host setup
 
@@ -73,12 +73,12 @@ sudo apt-get update && sudo apt-get install -y runsc && sudo runsc install && su
 ~/.local/bin/cua runtime doctor     # container: "with gVisor (runsc)", qemu: ok
 ```
 
-Then install the firewall below before any bot can open a space.
+Then install the firewall below before any profile can open a space.
 
 ## Network isolation
 
 Without it, a space reaches everything the host reaches: the gateway's own port, SSH, the hypervisor's
-web UI, every other machine on the LAN. A bot browsing an untrusted page in a space must not.
+web UI, every other machine on the LAN. A profile browsing an untrusted page in a space must not.
 
 `deploy/spaces-firewall.sh` adds two iptables chains for traffic from Docker's bridges (`docker0`,
 `br-*`):
@@ -102,7 +102,7 @@ Limits:
 - It does not cover **VM spaces**. QEMU's user-mode network sends a VM's traffic as an ordinary process
   of the user that started it, which is also the gateway's user, so these rules cannot tell them apart.
   VM spaces need their own answer (a separate user for QEMU, or `--network none` where no internet is
-  needed) before bots use them.
+  needed) before profiles use them.
 
 Verified on the gateway VM (2026-10-25): from a new space, DNS and `https://example.com` work; the
 gateway's port through the host's LAN address and through the bridge address, the hypervisor's web UI,
@@ -147,7 +147,7 @@ Cua facts worth knowing:
 ## Live viewer
 
 The owner watches a space live and can take control of it, from the app or the panel, through the one gateway
-the app talks to, wherever the bot runs.
+the app talks to, wherever the profile runs.
 
 What Cua gives (read in Cua's source at its 0.9.0 command spec, and checked on the gateway VM, 2026-10-27):
 
@@ -167,8 +167,8 @@ Design:
 
 Design (as built):
 
-- **The bot never holds a link.** `space_view {space}` posts a `space` card that carries the space's id only, and
-  the bot carries on. Opening the card calls `sessions.viewSpace {id, space, control?}` (`docs/API.md` "Watching a
+- **The profile never holds a link.** `space_view {space}` posts a `space` card that carries the space's id only, and
+  the profile carries on. Opening the card calls `sessions.viewSpace {id, space, control?}` (`docs/API.md` "Watching a
   space"), which mints a fresh ticket each time, so no ticket reaches the model, the transcript or an event. The
   answer is a path relative to the gateway.
 - **The gateway passes the viewer through** (`src/spaces/viewer.ts`). `Spaces.viewLink` asks `cua sb view` for the
@@ -179,13 +179,13 @@ Design (as built):
   (`/media`) pass; everything else (`/mcp`, `/files`, `/tunnel`, process and screenshot calls) is a 404 that never
   reaches the space. Only a short list of request headers passes: cookies, authorization and forwarding headers
   never do. Paths are never logged (the media socket's query holds a ticket).
-- **The page runs sandboxed.** The viewer page comes from inside the space, which bots use freely (`sudo`,
+- **The page runs sandboxed.** The viewer page comes from inside the space, which profiles use freely (`sudo`,
   untrusted pages), so a tampered space could serve its own script. Served from the gateway's origin, that script
   could act as the panel. Every response carries `Content-Security-Policy: sandbox allow-scripts`, so the page
   runs in an opaque origin: it cannot read the gateway's cookies, and its requests to the panel's routes fail
   (the panel also refuses an `Origin: null` change). The viewer's own calls work through CORS headers the gateway
   adds on the view's routes only.
-- **A member's bot, through the member.** For a chat with a member's bot, this gateway forwards
+- **A member's profile, through the member.** For a chat with a member's profile, this gateway forwards
   `sessions.viewSpace` over the member link (`src/federation/chats.ts`). The member makes the view for that
   member, served as `/federation/spaces/view/<key>/…` on its encrypted port to that member only, and answers the
   path; this gateway serves it under its own key, forwarding HTTP and the WebSocket over TLS-PSK. A member's
@@ -194,25 +194,25 @@ Design (as built):
   (`sessions.viewSpace` is a chat's operation, so the usual chat rules decide).
 - **Watching keeps a space.** The gateway that holds the space counts open media sockets per space
   (`Spaces.watch`). Idle deletion skips a space while one is open, and its idle clock restarts when the last
-  closes. The bot's own `space_close` and gateway shutdown still delete it, and close its views.
+  closes. The profile's own `space_close` and gateway shutdown still delete it, and close its views.
 - **Control.** `control: true` mints without `--view-only` and with `--files none`: mouse, keys and clipboard reach
-  the space; files and microphone stay off. While a control view's socket is open (`Spaces.controlled`), the bot's
+  the space; files and microphone stay off. While a control view's socket is open (`Spaces.controlled`), the profile's
   desktop input in that space (click, type, key, scroll, focus, launch) is refused with a message saying the owner
   has taken control and to wait for them, and its screenshots, window and accessibility reads, `space_shell` and
-  `space_list` say so too. Closing the view or switching to watching hands it back. The bot is told when it next acts
+  `space_list` say so too. Closing the view or switching to watching hands it back. The profile is told when it next acts
   in the space, not the moment the owner takes over: a message pushed into the chat would start a run of an idle
-  bot. A control ticket still cannot start processes, take screenshots or
+  profile. A control ticket still cannot start processes, take screenshots or
   read files: those methods are refused by cua-spacesd and are not on the gateway's list either.
 - **Ticket lifetime.** Ten minutes (`VIEW_TTL_S`). A connected viewer keeps going past it; Cua's viewer reconnects
   a dropped socket with the same ticket until it expires, then ends. The gateway's key opens new connections
   until the ticket expires and lives on while one of its sockets is open.
-- **The bot's open spaces stay in view.** A space is the bot's, not one chat's. `sessions.spaces` lists the chat's
-  bot's open spaces, and every followed chat with that bot gets `spaces.changed` with the whole list when a space
-  opens or closes or a view of one does (`Spaces.onChanged`, published to the bot's followed chats in
-  `src/app.ts`). It is a chat event, so a member's bot's list reaches this gateway over the link that already
+- **The profile's open spaces stay in view.** A space is the profile's, not one chat's. `sessions.spaces` lists the chat's
+  profile's open spaces, and every followed chat with that profile gets `spaces.changed` with the whole list when a space
+  opens or closes or a view of one does (`Spaces.onChanged`, published to the profile's followed chats in
+  `src/app.ts`). It is a chat event, so a member's profile's list reaches this gateway over the link that already
   carries that chat's events. The app pins each open space, with Watch and Control, at the top of Activity in every
-  chat with the bot, and drops it the moment it closes. The owner can close one from there (`sessions.closeSpace`) or
-  from the panel; the bot, if it names that space again, is told the owner closed it.
+  chat with the profile, and drops it the moment it closes. The owner can close one from there (`sessions.closeSpace`) or
+  from the panel; the profile, if it names that space again, is told the owner closed it.
 - **App.** The `space` card with Watch and Take control, opening the path in a full-screen web view, and the pinned
   spaces above.
 - **Secure page.** The viewer uses fast video (H.264 through WebCodecs), audio and the clipboard only on a secure
@@ -239,18 +239,18 @@ Checks on the gateway VM (2026-10-27, Cua 0.9.0, a `linux` container space):
 ## Steps
 
 - [x] S0. Host setup, network isolation, spike (this document) (001ece9)
-- [x] P. The bot can send the owner pictures: an `image` card through `show`, from a tool result's picture (any
-  screenshot) or a picture file on the bot's host, kept as a chat attachment (9945420)
+- [x] P. The profile can send the owner pictures: an `image` card through `show`, from a tool result's picture (any
+  screenshot) or a picture file on the profile's host, kept as a chat attachment (9945420)
 - [x] S1. `src/spaces/`: open, close, list, limits, idle deletion, sweep; tests with a fake `cua` (94aeefe)
-- [x] S2. Desktop tools take `space`; `space_shell`, `space_copy` (no viewer card: bots show screenshots) (a0d4049, 95937c8)
+- [x] S2. Desktop tools take `space`; `space_shell`, `space_copy` (no viewer card: profiles show screenshots) (a0d4049, 95937c8)
 - [x] S3. Panel: running spaces with a delete button; `doctor` checks `cua`, the runtime and the firewall (6a83adb)
 - [x] V0. The four checks under "Live viewer" on the gateway VM
 - [x] V1-V3, gateway side: `sessions.viewSpace` (watch and control), the pass-through route, the `space` card and
-  `space_view`, watching skips idle deletion, a member's bot through its member, panel Watch and Take control
+  `space_view`, watching skips idle deletion, a member's profile through its member, panel Watch and Take control
 - [x] V4. App: the `space` card, Watch and Take control in a full-screen web view
-- [x] V5. A bot's open spaces pinned in every chat with it: `sessions.spaces`, `spaces.changed`, and the app's
+- [x] V5. A profile's open spaces pinned in every chat with it: `sessions.spaces`, `spaces.changed`, and the app's
   pinned cards
-- [x] V6. The owner closes a space from its pinned card (`sessions.closeSpace`); the bot is told who closed it
-- [x] The bot is told when the owner has taken control: its input in the space is refused while a control view is
+- [x] V6. The owner closes a space from its pinned card (`sessions.closeSpace`); the profile is told who closed it
+- [x] The profile is told when the owner has taken control: its input in the space is refused while a control view is
   open, and its reading calls say so
 - [ ] Later: VM spaces (image tools, network isolation), pools

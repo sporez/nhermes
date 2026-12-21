@@ -1,9 +1,9 @@
-// The `spaces` tool group: open, list and close the bot's disposable desktops (src/spaces/), run a command in
-// one, copy a file between one and the bot's own machine, and offer the owner a live view of one (a `space` card;
+// The `spaces` tool group: open, list and close the profile's disposable desktops (src/spaces/), run a command in
+// one, copy a file between one and the profile's own machine, and offer the owner a live view of one (a `space` card;
 // the link is made when the owner opens it, src/spaces/viewer.ts). The group also holds the desktop tools, which take
-// a `space` argument (src/tools/desktop.ts), so a bot with only this group can drive its spaces and never the
+// a `space` argument (src/tools/desktop.ts), so a profile with only this group can drive its spaces and never the
 // host's own desktop. Every call that uses a space goes through `Spaces.use`, which keeps the space from being
-// deleted as idle while the call runs. Spaces belong to one bot; a missing or foreign id is a plain error.
+// deleted as idle while the call runs. Spaces belong to one profile; a missing or foreign id is a plain error.
 import { posix } from "node:path";
 import { Type } from "typebox";
 import { defineTool, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
@@ -22,10 +22,10 @@ type Output = { output: { type: "text"; text: string }[]; isError?: boolean };
 const text = (t: string, isError = false): Output => ({ output: [{ type: "text", text: t }], ...(isError ? { isError } : {}) });
 
 export function spacesFeature(late: LateServices, desktop: ToolRegistration[]): Feature {
-	const botOf = (api: ToolExecutionApi) => {
-		const bot = late.sessions().botOf(api.conversationId as number);
-		if (!bot) throw new Error("this conversation has no bot");
-		return bot;
+	const profileOf = (api: ToolExecutionApi) => {
+		const profile = late.sessions().profileOf(api.conversationId as number);
+		if (!profile) throw new Error("this conversation has no profile");
+		return profile;
 	};
 
 	const open = defineTool({
@@ -36,7 +36,7 @@ export function spacesFeature(late: LateServices, desktop: ToolRegistration[]): 
 			"or let them watch it live with space_view.",
 		parameters: Type.Object({}),
 		execute: async (_a, api) => {
-			const { id } = await late.spaces().open(botOf(api).name);
+			const { id } = await late.spaces().open(profileOf(api).name);
 			const idle = late.config.spaces.idleMinutes;
 			return text(`Opened space ${id}. Use desktop_* tools with space: "${id}", run commands with space_shell, and close it with space_close when you are done. Its desktop is display :1 (user cua, home /home/cua). It is deleted after ${idle} minutes unused.`);
 		},
@@ -48,7 +48,7 @@ export function spacesFeature(late: LateServices, desktop: ToolRegistration[]): 
 		parameters: Type.Object({}),
 		replay: "safe",
 		execute: async (_a, api) => {
-			const mine = late.spaces().list(botOf(api).name);
+			const mine = late.spaces().list(profileOf(api).name);
 			if (mine.length === 0) return text("You have no open spaces.");
 			const now = Date.now();
 			const mins = (ms: number) => `${Math.max(0, Math.round(ms / 60_000))} min`;
@@ -61,7 +61,7 @@ export function spacesFeature(late: LateServices, desktop: ToolRegistration[]): 
 		description: "Delete a space and everything in it. Copy out what you need first.",
 		parameters: Type.Object({ space: Type.String({ description: "The space id from space_open" }) }),
 		execute: async (a, api) => {
-			await late.spaces().close(botOf(api).name, a.space);
+			await late.spaces().close(profileOf(api).name, a.space);
 			return text(`Closed space ${a.space}.`);
 		},
 	});
@@ -80,7 +80,7 @@ export function spacesFeature(late: LateServices, desktop: ToolRegistration[]): 
 			const timeout = Math.min(Math.max(a.timeout ?? DEFAULT_TIMEOUT_S, 1), MAX_TIMEOUT_S);
 			let out = "";
 			let dropped = 0;
-			const r = await late.spaces().use(botOf(api).name, a.space, (env) =>
+			const r = await late.spaces().use(profileOf(api).name, a.space, (env) =>
 				env.exec(
 					a.command,
 					{
@@ -120,8 +120,8 @@ export function spacesFeature(late: LateServices, desktop: ToolRegistration[]): 
 		}),
 		execute: async (a, api, ctx) => {
 			const own = api.env;
-			if (!own) throw new Error("this bot has no execution environment for copying files");
-			return late.spaces().use(botOf(api).name, a.space, async (theirs) => {
+			if (!own) throw new Error("this profile has no execution environment for copying files");
+			return late.spaces().use(profileOf(api).name, a.space, async (theirs) => {
 				const [src, dst] = a.direction === "to_space" ? [own, theirs] : [theirs, own];
 				const abs = (env: typeof own, p: string) => posix.resolve(env.cwd, p);
 				const from = abs(src, a.from);
@@ -153,8 +153,8 @@ export function spacesFeature(late: LateServices, desktop: ToolRegistration[]): 
 		}),
 		replay: "safe",
 		execute: async (a, api) => {
-			const bot = botOf(api).name;
-			if (!late.spaces().list(bot).some((s) => s.id === a.space)) throw new Error(`You have no open space ${a.space}. Open one with space_open first.`);
+			const profile = profileOf(api).name;
+			if (!late.spaces().list(profile).some((s) => s.id === a.space)) throw new Error(`You have no open space ${a.space}. Open one with space_open first.`);
 			const caption = (a.caption ?? "").replace(/\s+/g, " ").trim().slice(0, 120) || `Space ${a.space}`;
 			const card = redactJson<SpaceCard>({ kind: "space", caption, data: { space: a.space } });
 			return { output: [{ type: "text" as const, text: `The owner has a card to watch space ${a.space} live and can take control of it. Carry on; don't describe the screen to them.` }], details: { card } as never };

@@ -1,5 +1,5 @@
-// Memory on the client API: the owner lists, searches, adds, changes and removes what a bot or a shared space
-// remembers. One owner's screen never reaches another's items, a member's bot's memory stays on its machine,
+// Memory on the client API: the owner lists, searches, adds, changes and removes what a profile or a shared space
+// remembers. One owner's screen never reaches another's items, a member's profile's memory stays on its machine,
 // known keys are redacted, and a network member may not call any of it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -10,13 +10,13 @@ import { code, gateways } from "./network.ts";
 
 type Obj = Record<string, any>;
 
-test("a bot's memory and a shared space: listed pinned first, searched, added, changed and removed", async () => {
-	const n = await gateways(["alpha"], { bots: [{ name: "main", default: true, sharedMemory: ["house"] }, { name: "ops", sharedMemory: ["house", "lab"] }] });
+test("a profile's memory and a shared space: listed pinned first, searched, added, changed and removed", async () => {
+	const n = await gateways(["alpha"], { profiles: [{ name: "main", default: true, sharedMemory: ["house"] }, { name: "ops", sharedMemory: ["house", "lab"] }] });
 	const g = n.list[0]!;
 	const app = await ApiSocketClient.connect(g.port);
 	try {
 		assert.ok((await g.api<Obj>("GET /")).features.includes("memory"));
-		assert.deepEqual((await g.api<Obj>("GET /memory/spaces")).items, [{ name: "house", bots: ["main", "ops"] }, { name: "lab", bots: ["ops"] }]);
+		assert.deepEqual((await g.api<Obj>("GET /memory/spaces")).items, [{ name: "house", profiles: ["main", "ops"] }, { name: "lab", profiles: ["ops"] }]);
 		assert.deepEqual(await g.api("GET /memory", { owner: "main" }), { items: [], nextCursor: null });
 
 		const before = Date.now() - 1000;
@@ -43,7 +43,7 @@ test("a bot's memory and a shared space: listed pinned first, searched, added, c
 		assert.equal(shared.owner, "shared:house");
 		assert.deepEqual(((await g.api<Obj>("GET /memory", { owner: "shared:house" })).items as Obj[]).map((m) => m.id), [shared.id]);
 		assert.deepEqual(((await g.api<Obj>("GET /memory", { owner: "shared:house", q: "bins" })).items as Obj[]).map((m) => m.id), [shared.id]);
-		assert.equal(((await g.api<Obj>("GET /memory", { owner: "main" })).items as Obj[]).length, 3, "the bot's own list leaves the space out");
+		assert.equal(((await g.api<Obj>("GET /memory", { owner: "main" })).items as Obj[]).length, 3, "the profile's own list leaves the space out");
 
 		// One owner never reaches another's item.
 		assert.equal(await code(g.api(`PATCH /memory/${shared.id}`, { owner: "main", body: "x" })), "not_found");
@@ -54,9 +54,9 @@ test("a bot's memory and a shared space: listed pinned first, searched, added, c
 		assert.equal(await code(g.api(`DELETE /memory/${shared.id}`, { owner: "shared:house" })), "not_found");
 		assert.deepEqual((await app.call<Obj>("memory.delete", { owner: "main", id })), { deleted: true, id });
 
-		// A space no bot lists any more stays reachable while it holds something.
+		// A space no profile lists any more stays reachable while it holds something.
 		g.core.memory.add({ name: "(panel)", sharedMemory: ["old"] }, { body: "left over", space: "old" });
-		assert.deepEqual((await g.api<Obj>("GET /memory/spaces")).items.at(-1), { name: "old", bots: [] });
+		assert.deepEqual((await g.api<Obj>("GET /memory/spaces")).items.at(-1), { name: "old", profiles: [] });
 		assert.equal(((await g.api<Obj>("GET /memory", { owner: "shared:old" })).items as Obj[]).length, 1);
 
 		registerSecret("sk-remembered-secret-123456");
@@ -65,7 +65,7 @@ test("a bot's memory and a shared space: listed pinned first, searched, added, c
 
 		for (const [route, params, want] of [
 			["GET /memory", {}, "invalid_params"],
-			["GET /memory", { owner: "nobody" }, "bot_not_found"],
+			["GET /memory", { owner: "nobody" }, "profile_not_found"],
 			["GET /memory", { owner: "shared:nowhere" }, "not_found"],
 			["GET /memory", { owner: "shared:" }, "not_found"],
 			["GET /memory", { owner: "main", limit: 501 }, "invalid_params"],
@@ -84,7 +84,7 @@ test("a bot's memory and a shared space: listed pinned first, searched, added, c
 	}
 });
 
-test("a member's bot's memory stays on its machine, and a member may not call the memory operations", async () => {
+test("a member's profile's memory stays on its machine, and a member may not call the memory operations", async () => {
 	const n = await gateways(["alpha", "beta"]);
 	const [a, b] = n.list;
 	const asMember = await ApiClient.open(b!.core.members.target(a!.core.members.self().id)!, "alpha");

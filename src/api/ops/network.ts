@@ -76,7 +76,7 @@ export const networkOps: Op[] = [
 		},
 	},
 	{
-		// Delivers what is waiting for members and fetches their bots, which also says who is reachable now.
+		// Delivers what is waiting for members and fetches their profiles, which also says who is reachable now.
 		name: "network.refresh",
 		http: "POST /network/refresh",
 		handle: async (_p, cx) => {

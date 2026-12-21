@@ -1,4 +1,4 @@
-// The doctor's Spaces section: silent without cua or a bot that has the spaces tools, and otherwise one plain
+// The doctor's Spaces section: silent without cua or a profile that has the spaces tools, and otherwise one plain
 // line each for cua, gVisor and the firewall unit. The commands are fakes; the real cua and systemctl never run.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -23,7 +23,7 @@ test("the container line says whether gVisor is in use", () => {
 	assert.equal(containerRuntime("something else"), "unknown");
 });
 
-test("nothing is said about spaces without cua or a bot that uses them", async () => {
+test("nothing is said about spaces without cua or a profile that uses them", async () => {
 	assert.deepEqual(await spacesFindings({ cua: missing, systemctl: systemctl("active"), platform: "linux" }, false), []);
 });
 
@@ -58,13 +58,13 @@ test("without systemd the firewall cannot be checked, and a cua that hangs or fa
 	assert.match((await spacesFindings({ cua: broken, systemctl: systemctl("active"), platform: "linux" }, false))[0]!.text, /did not answer/);
 });
 
-test("the doctor shows the section for a bot with the spaces tools, and its exit code stays 0 for warnings", async () => {
+test("the doctor shows the section for a profile with the spaces tools, and its exit code stays 0 for warnings", async () => {
 	const { dir, cleanup } = await tempDir();
 	const core = await testCore(dir, { config: testConfig(dir, [{ name: "main", default: true, tools: ["spaces"] }]) });
 	try {
 		const report = await runDoctor(core, { cua: missing, systemctl: systemctl("active"), platform: "linux" });
 		const line = report.lines.find((l) => l.includes("Spaces:"));
-		assert.match(line ?? "", /^! Spaces: a bot has the spaces tools/);
+		assert.match(line ?? "", /^! Spaces: a profile has the spaces tools/);
 		assert.ok(report.findings.filter((f) => f.level === "fail").every((f) => !f.text.includes("Spaces")));
 	} finally {
 		await core.close();

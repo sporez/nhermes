@@ -11,7 +11,7 @@ test("memory off: no pinned memories, recap or memory tools, and a memory tool c
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const core = await testCore(dir, { models, config: testConfig(dir, [{ name: "main", default: true, instructions: "main" }]) });
-	const main = core.bots.require("main");
+	const main = core.profiles.require("main");
 	const promptOf = async (id: string) => (await Promise.all(core.deps.promptParts.map((p) => p(main, id)))).join("\n");
 	const run = async (id: string, prompt: string, ...replies: ReturnType<typeof fauxAssistantMessage>[]) => {
 		const c = collect(core.hub, id);
@@ -60,7 +60,7 @@ test("work a quick chat delegates is not kept and has no memory either; Keep kee
 		const quick = await core.sessions.create("main", { source: "quick", ephemeral: true, context: false });
 		const c = collect(core.hub, quick.id);
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("delegate", { bot: "ops", task: "check the disk space" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("delegate", { profile: "ops", task: "check the disk space" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Plenty left.")]),
 			fauxAssistantMessage([fauxText("Ops says plenty.")]),
 		]);

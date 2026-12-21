@@ -73,12 +73,12 @@ export type Turn = {
 };
 
 /**
- * Who posted a message that is not the owner's: a bot answering a task it was handed in the background
+ * Who posted a message that is not the owner's: a profile answering a task it was handed in the background
  * (`call`: the `delegate` call that handed it over; `failed`: it could not finish, and the text says why), a
- * scheduled task's run, or a wake-up the chat's bot set (`id`: the wake-up's; `setAt`: when, epoch ms).
+ * scheduled task's run, or a wake-up the chat's profile set (`id`: the wake-up's; `setAt`: when, epoch ms).
  */
 export type MessageFrom =
-	| { kind: "delegate"; bot: string; task: string; call?: string; failed?: true }
+	| { kind: "delegate"; profile: string; task: string; call?: string; failed?: true }
 	| { kind: "schedule"; job: string; name: string }
 	| { kind: "wake"; id: string; note: string; setAt: number };
 

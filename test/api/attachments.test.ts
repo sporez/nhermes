@@ -149,7 +149,7 @@ test("too large is refused before it is kept; a picture the gateway cannot read 
 test("a chat from before uploads had ids: its pictures get one when the history is read, and open", async () => {
 	const { c, sid } = await chat();
 	const png = pngBytes(9, 9);
-	const old = join(realpathSync(core.bots.require("main").workspace), "uploads", "old.png");
+	const old = join(realpathSync(core.profiles.require("main").workspace), "uploads", "old.png");
 	mkdirSync(dirname(old), { recursive: true });
 	writeFileSync(old, png);
 	faux.setResponses([fauxAssistantMessage("ok")]);

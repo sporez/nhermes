@@ -265,7 +265,7 @@ export class Engine {
 		return withCardNotes((msg?.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join(""), msg?.content);
 	}
 
-	/** Stops the run. `background`: also the work it left running in the background (tasks it handed to other bots,
+	/** Stops the run. `background`: also the work it left running in the background (tasks it handed to other profiles,
 	 * a compaction), which an ordinary abort does not reach. */
 	async abort(id: ConvId, options: { background?: boolean } = {}): Promise<void> {
 		await (await this.conv(id)).abort(ctx, options);

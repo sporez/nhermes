@@ -4,9 +4,9 @@ Status: implemented (S1–S6); decisions recorded at the end.
 
 Since then (2026-12-16) the permission model this plan worked within was replaced (`docs/PERMISSIONS.md`, in
 plain words `docs/SECURITY.md`): in Smart mode the review answers every change, not a pattern list; `trusted`
-bots, configured peers (and their `tokenEnv`) and "accept keys from network members" are gone, the last folded
-into the one switch "Let my other machines manage this one". Since 2026-12-19 a key is given to bots from Keys or a
-bot's settings, or by allowing a bot's request for one (`docs/API.md` "Keys for bots"); before, a bot's `secrets:`
+profiles, configured peers (and their `tokenEnv`) and "accept keys from network members" are gone, the last folded
+into the one switch "Let my other machines manage this one". Since 2026-12-19 a key is given to profiles from Keys or a
+profile's settings, or by allowing a profile's request for one (`docs/API.md` "Keys for profiles"); before, a profile's `secrets:`
 list could only be edited in `config.yaml`. The sections below keep their history.
 
 ## Goal
@@ -22,12 +22,12 @@ list could only be edited in `config.yaml`. The sections below keep their histor
 ## Where we start
 
 - Secrets live in `secrets.env` next to `config.yaml`, loaded at startup (`loadEnvFile`,
-  `src/config.ts`): each value is registered for log redaction and its name is kept out of bot shells
+  `src/config.ts`): each value is registered for log redaction and its name is kept out of profile shells
   (`secretEnvNames`, `scrubbedShellEnv`). Values do not override variables already set in the
   environment.
 - Readers: `NHERMES_TOKEN` (startup), `PUSHOVER_*` (startup), provider keys referenced from Pi's
   `models.json` as `$NAME` and catalog provider keys such as `NEURALWATT_API_KEY` (read when Pi
-  resolves the provider; setting or removing a catalog key also adds or withdraws its models), a bot's `secrets:` list for
+  resolves the provider; setting or removing a catalog key also adds or withdraws its models), a profile's `secrets:` list for
   `http_request` (`{{secret:NAME}}`, at call time).
 - `GET /api/env` listed a fixed set of names for Vory with redacted values; nothing could change them. It went
   with the Hermes layer; the nHermes app uses `keys.list`, `keys.set` and `keys.delete` (`docs/API.md`), which
@@ -52,11 +52,11 @@ list could only be edited in `config.yaml`. The sections below keep their histor
 - `src/core/secrets.ts`: list names (never values), set, replace and remove a variable in
   `secrets.env`. Writes keep comments and order, go through a temp file and a rename, and keep mode
   `0600`.
-- A set applies at once: `process.env`, log redaction, and the bot-shell exclusion list. A removal
+- A set applies at once: `process.env`, log redaction, and the profile-shell exclusion list. A removal
   unsets it. Variables read only at startup (`NHERMES_TOKEN`, `PUSHOVER_*`) report "takes effect
   after a restart", like config edits do.
 - A catalogue of known names, each with a description and where it is used: the built-ins above,
-  `$NAME` references found in `models.json`, the keys of the catalog providers (`src/models/`), every bot's `secrets:` list, and
+  `$NAME` references found in `models.json`, the keys of the catalog providers (`src/models/`), every profile's `secrets:` list, and
   `OPENROUTER_API_KEY` (S4). Unknown names in the file are listed as "not used by anything".
 - Each entry shows: set or not, set in `secrets.env` or by the process environment (then read-only
   here), last changed, and the last four characters only when the owner asks to identify a key.
@@ -73,7 +73,7 @@ list could only be edited in `config.yaml`. The sections below keep their histor
 - New "Keys" tab: the catalogue with status and where each key is used; Set, Replace, Remove, and
   "Generate new token". Values are write-only: inputs are password fields, and no endpoint returns a
   value (the identify action returns the last four characters).
-- A bot's editor links to the keys its `secrets:` list names; the Gateway screen links to the review
+- A profile's editor links to the keys its `secrets:` list names; the Gateway screen links to the review
   key (S4).
 - `keys.list` on the client API reads the same catalogue (read-only: names, whether set, what uses them, a hint,
   never a value). `keys.set` and `keys.delete` write to it; `keys.set` refuses the gateway's own token.
@@ -96,26 +96,26 @@ list could only be edited in `config.yaml`. The sections below keep their histor
   `/api/alpha/decisions`, key `OPENROUTER_API_KEY`) to choose allow or deny, with:
   - the owner's recent messages from the chat where the work started (human authorization);
   - the delegation chain's task texts, marked as delegated, not human authorization;
-  - the bot, its machine, and the exact tool call.
+  - the profile, its machine, and the exact tool call.
 - A confident allow (default ≥ 0.8) runs without a card. Deny, low confidence, an error, no key, or
   no answer within 3 s gives the normal card, with Jev's recommendation in its description.
 - Never sent to Jev (always a card): deny rules; the destructive group (`rm -rf /` or `~`, `mkfs`,
   disk wipes and checks, power, credentials, firewall flush, fork bomb); writes to sensitive paths;
-  work another machine's bot started (its human is not here; the card goes back to the caller's chat as
+  work another machine's profile started (its human is not here; the card goes back to the caller's chat as
   today); scheduled jobs set to "ask". The owner's own chat relayed from their client on a member
   (source `member:<id>:owner`, set by the PSK-authenticated member) is reviewed like a local chat: the
   owner is present and the human messages Jev reads are theirs.
 - The reviewer's instructions start from the plugin's decision rules and add this gateway's: never
   approve reading or using the gateway's own config, secrets or databases; never approve reaching
-  other machines or bots outside `delegate`; heavy maintenance only when the human asked for that
+  other machines or profiles outside `delegate`; heavy maintenance only when the human asked for that
   specific thing.
 - As changed later (owner, 2026-10-31): the reviewer judges what a call does, not its route. The rule
-  against reaching other machines now covers only work that is not trusted end to end: trusted bots
+  against reaching other machines now covers only work that is not trusted end to end: trusted profiles
   manage machines over ssh, read-only or not, and Jev looks for disasters (mass deletion, lockouts,
   secrets leaving, login guessing, work unrelated to the request). Before this, no ssh call in the
-  live review log (42 of them) had been auto-allowed. Jev also gets the bot's reply just before the
+  live review log (42 of them) had been auto-allowed. Jev also gets the profile's reply just before the
   owner's latest message, so "yes, option 1" has a meaning; it authorizes nothing, and it predates the
-  owner's message so a bot cannot write itself context for the call it is about to make.
+  owner's message so a profile cannot write itself context for the call it is about to make.
 - Known secret values are redacted from everything sent. Commands leave the machine for OpenRouter
   and TypeSafe; the Gateway screen says so where the review is turned on.
 - Config: `review: { jev: { enabled, keyEnv, allowThreshold, timeoutMs, shadow } }`. Shadow mode
@@ -133,20 +133,20 @@ list could only be edited in `config.yaml`. The sections below keep their histor
   folders, `secrets.env`, `app.sqlite`, `durable.sqlite`, `auth.json`.
 - Without a review key these stay as they are today (the list grows only with review on), so a
   gateway without Jev does not start nagging.
-- As built: the wider list applies to trusted bots too (Jev answers it). Touching the gateway's own
-  folders and files asks always, review or not (bots' workspaces excluded); a write or edit there is
+- As built: the wider list applies to trusted profiles too (Jev answers it). Touching the gateway's own
+  folders and files asks always, review or not (profiles' workspaces excluded); a write or edit there is
   never left to Jev, a read or a shell command may be.
 
 ### S6. Review log in the panel
 
-- Each review is recorded (audit table): bot, chat, command, Jev's probabilities, outcome, time.
+- Each review is recorded (audit table): profile, chat, command, Jev's probabilities, outcome, time.
 - Status screen: recent reviews, with the ones that became cards first; a filter for "auto-approved".
 
 ## Security notes
 
 - The panel never returns a secret value. With no panel password, anyone on the LAN can still set or
   replace keys (open question 1).
-- A bot's shell runs as the gateway's user and can read `secrets.env` directly. S1 does not change
+- A profile's shell runs as the gateway's user and can read `secrets.env` directly. S1 does not change
   that; the ground rules, the guard (S5 asks for anything naming the file) and, for a hard boundary,
   a separate OS user for the gateway do.
 - Jev is a reviewer, not a sandbox: it judges the command text it is shown.

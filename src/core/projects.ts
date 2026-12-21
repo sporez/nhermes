@@ -10,7 +10,7 @@ export type Project = {
 	id: string;
 	name: string;
 	instructions: string;
-	defaultBotId: string | null;
+	defaultProfileId: string | null;
 	mode: "standard" | "project";
 	icon: string;
 	color: string;
@@ -65,10 +65,10 @@ export class Projects {
 	}
 
 	get(id: string): Project | undefined {
-		const row = this.db.get<ProjectRow>("SELECT id, name, instructions, default_bot_id AS defaultBotId, mode, icon, color, pinned, archived FROM projects WHERE id = ?", id);
+		const row = this.db.get<ProjectRow>("SELECT id, name, instructions, default_profile_id AS defaultProfileId, mode, icon, color, pinned, archived FROM projects WHERE id = ?", id);
 		if (!row) return undefined;
 		const items = this.db.all<ItemRow>("SELECT id, title, body, kind, pinned FROM project_items WHERE project_id = ? ORDER BY pinned DESC, rowid DESC", id);
-		// Known secrets can change after a document was saved. Filter again before an app or bot sees it.
+		// Known secrets can change after a document was saved. Filter again before an app or profile sees it.
 		return {
 			...row,
 			name: redact(row.name),
@@ -90,7 +90,7 @@ export class Projects {
 	create(fields: Partial<Fields> & { name: string }): Project {
 		const id = randomUUID();
 		this.write(id, {
-			instructions: "", defaultBotId: null, mode: "standard", icon: "folder", color: "caramel", pinned: false, archived: false,
+			instructions: "", defaultProfileId: null, mode: "standard", icon: "folder", color: "caramel", pinned: false, archived: false,
 			...fields,
 		});
 		return this.changed(id);
@@ -104,14 +104,14 @@ export class Projects {
 
 	private write(id: string, fields: Fields): void {
 		this.db.run(
-			`INSERT INTO projects(id, name, instructions, default_bot_id, mode, icon, color, pinned, archived)
+			`INSERT INTO projects(id, name, instructions, default_profile_id, mode, icon, color, pinned, archived)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-			 ON CONFLICT(id) DO UPDATE SET name = excluded.name, instructions = excluded.instructions, default_bot_id = excluded.default_bot_id,
+			 ON CONFLICT(id) DO UPDATE SET name = excluded.name, instructions = excluded.instructions, default_profile_id = excluded.default_profile_id,
 			 mode = excluded.mode, icon = excluded.icon, color = excluded.color, pinned = excluded.pinned, archived = excluded.archived`,
 			id,
 			checked("Project name", fields.name.trim(), 120),
 			checked("Instructions", fields.instructions, 16_000, true),
-			fields.defaultBotId,
+			fields.defaultProfileId,
 			fields.mode,
 			checked("Icon", fields.icon.trim(), 64),
 			checked("Color", fields.color.trim(), 64),
@@ -150,13 +150,13 @@ export class Projects {
 
 	delete(id: string): void {
 		const chats = this.db.tx(() => {
-			const linked = this.db.all<{ id: string; bot: string }>("SELECT id, bot FROM sessions WHERE project_id = ? AND deleted = 0", id);
+			const linked = this.db.all<{ id: string; profile: string }>("SELECT id, profile FROM sessions WHERE project_id = ? AND deleted = 0", id);
 			if (linked.some((s) => this.sessions().isRunning(s.id))) throw new ProjectError(409, "Wait for the project's chats to finish before deleting it.");
 			this.db.run("UPDATE sessions SET project_id = NULL, project_private = 0, recap = NULL WHERE project_id = ?", id);
 			if (!this.db.run("DELETE FROM projects WHERE id = ?", id).changes) throw new ProjectError(404, "This project no longer exists.");
 			return linked;
 		});
-		for (const chat of chats) this.hub.publishGlobal({ type: "sessions.changed", bot: chat.bot, sessionId: chat.id });
+		for (const chat of chats) this.hub.publishGlobal({ type: "sessions.changed", profile: chat.profile, sessionId: chat.id });
 		this.hub.publishGlobal({ type: "projects.changed" });
 	}
 }

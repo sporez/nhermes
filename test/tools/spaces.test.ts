@@ -1,7 +1,7 @@
 // The spaces tool group (src/tools/spaces.ts) and the desktop tools' `space` argument (src/tools/desktop.ts), run
 // through the faux model, a fake cua (test/spaces/fake-cua.mjs) and the real local pi-env daemon. The fake space's
 // commands run on this machine, so stub xdotool, import and base64 programs stand in for the desktop and log the
-// DISPLAY each call used; that is how a call on a space is told from one on the bot's own desktop.
+// DISPLAY each call used; that is how a call on a space is told from one on the profile's own desktop.
 import assert from "node:assert/strict";
 import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, writeFileSync, ftruncateSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -18,7 +18,7 @@ import { collect, fauxModels, pngBytes, tempDir, testConfig, testCore } from "..
 const here = dirname(fileURLToPath(import.meta.url));
 const PNG = pngBytes(12, 9);
 
-async function setup(opts: { spaces?: Partial<{ perBot: number; total: number }>; tools?: Record<string, string[]> } = {}) {
+async function setup(opts: { spaces?: Partial<{ perProfile: number; total: number }>; tools?: Record<string, string[]> } = {}) {
 	const t = await tempDir();
 	const sandboxes = join(t.dir, "sandboxes");
 	const bin = join(t.dir, "bin");
@@ -42,7 +42,7 @@ async function setup(opts: { spaces?: Partial<{ perBot: number; total: number }>
 	const config = testConfig(
 		t.dir,
 		Object.entries(tools).map(([name, groups], i) => ({ name, default: i === 0, instructions: "test", tools: groups })),
-		{ spaces: { cua: join(here, "../spaces/fake-cua.mjs"), image: "linux", perBot: opts.spaces?.perBot ?? 2, total: opts.spaces?.total ?? 3, idleMinutes: 30 } },
+		{ spaces: { cua: join(here, "../spaces/fake-cua.mjs"), image: "linux", perProfile: opts.spaces?.perProfile ?? 2, total: opts.spaces?.total ?? 3, idleMinutes: 30 } },
 	);
 	const core = await testCore(t.dir, { models, config, spaces: { daemonBinary: () => localDaemon(), now: () => Date.now() + skew.ms } });
 	return {
@@ -58,8 +58,8 @@ async function setup(opts: { spaces?: Partial<{ perBot: number; total: number }>
 				return "";
 			}
 		},
-		workspace: (bot = "main") => {
-			const w = core.bots.require(bot).workspace!;
+		workspace: (profile = "main") => {
+			const w = core.profiles.require(profile).workspace!;
 			mkdirSync(w, { recursive: true });
 			return w;
 		},
@@ -78,8 +78,8 @@ const ask = (...calls: ReturnType<typeof fauxToolCall>[]) => fauxAssistantMessag
 const call = (name: string, args: Parameters<typeof fauxToolCall>[1], id: string) => fauxToolCall(name, args, { id });
 const finished = (events: SessionEvent[], id: string) => events.find((e) => e.type === "tool.finished" && e.callId === id) as Extract<SessionEvent, { type: "tool.finished" }>;
 
-async function run(s: S, steps: ReturnType<typeof fauxAssistantMessage>[], opts: { bot?: string; source?: string } = {}) {
-	const session = await s.core.sessions.create(opts.bot ?? "main", opts.source ? { source: opts.source } : {});
+async function run(s: S, steps: ReturnType<typeof fauxAssistantMessage>[], opts: { profile?: string; source?: string } = {}) {
+	const session = await s.core.sessions.create(opts.profile ?? "main", opts.source ? { source: opts.source } : {});
 	const c = collect(s.core.hub, session.id);
 	s.faux.setResponses([...steps, fauxAssistantMessage([fauxText("done")])]);
 	await s.core.sessions.submit(session.id, "go");
@@ -110,7 +110,7 @@ test("space_open returns an id, space_shell runs in that space, space_list shows
 	}
 });
 
-test("space_view gives the owner a space card holding only the space's id, and the bot carries on", async () => {
+test("space_view gives the owner a space card holding only the space's id, and the profile carries on", async () => {
 	const s = await setup();
 	try {
 		let r = await run(s, [ask(call("space_open", {}, "o"))]);
@@ -128,7 +128,7 @@ test("space_view gives the owner a space card holding only the space's id, and t
 	}
 });
 
-test("while the owner has taken control of a space, the bot's input there is refused and its reading calls say so", async () => {
+test("while the owner has taken control of a space, the profile's input there is refused and its reading calls say so", async () => {
 	const s = await setup({ tools: { main: ["spaces"] } });
 	try {
 		let r = await run(s, [ask(call("space_open", {}, "o"))]);
@@ -163,18 +163,18 @@ test("while the owner has taken control of a space, the bot's input there is ref
 	}
 });
 
-test("the per-bot limit and a foreign or unknown id come back as plain tool errors", async () => {
-	const s = await setup({ spaces: { perBot: 1 }, tools: { main: ["spaces"], other: ["spaces"] } });
+test("the per-profile limit and a foreign or unknown id come back as plain tool errors", async () => {
+	const s = await setup({ spaces: { perProfile: 1 }, tools: { main: ["spaces"], other: ["spaces"] } });
 	try {
 		const r = await run(s, [ask(call("space_open", {}, "a")), ask(call("space_open", {}, "b"), call("space_shell", { space: "s-0000", command: "true" }, "x"))]);
-		assert.match(finished(r.events, "b").resultText, /already have 1 space open \(the limit is 1 per bot\).*space_close/s);
+		assert.match(finished(r.events, "b").resultText, /already have 1 space open \(the limit is 1 per profile\).*space_close/s);
 		assert.equal(finished(r.events, "b").isError, true);
 		assert.match(finished(r.events, "x").resultText, /You have no space s-0000\. Your open spaces: s-/);
 		const id = opened(r.events, "a");
-		const other = await run(s, [ask(call("space_shell", { space: id, command: "true" }, "y"), call("space_close", { space: id }, "z"))], { bot: "other" });
+		const other = await run(s, [ask(call("space_shell", { space: id, command: "true" }, "y"), call("space_close", { space: id }, "z"))], { profile: "other" });
 		assert.match(finished(other.events, "y").resultText, /You have no space .*You have no open spaces\./s);
 		assert.match(finished(other.events, "z").resultText, /You have no space/);
-		assert.equal(s.core.spaces.list().length, 1, "the other bot closed nothing");
+		assert.equal(s.core.spaces.list().length, 1, "the other profile closed nothing");
 	} finally {
 		await s.cleanup();
 	}
@@ -194,20 +194,20 @@ test("desktop tools with space act on display :1 in the space; a screenshot ther
 		const shot = finished(r.events, "shot").resultText;
 		assert.match(shot, /^Desktop 1280x800 on display :1\./);
 		assert.ok(shot.endsWith(pictureLine("shot")), "the screenshot offers itself as a picture card");
-		assert.match(s.log(), /^:0 mousemove --sync 1 2 click 1$/m, "without space, the bot's own desktop (display :0)");
+		assert.match(s.log(), /^:0 mousemove --sync 1 2 click 1$/m, "without space, the profile's own desktop (display :0)");
 	} finally {
 		await s.cleanup();
 	}
 });
 
-test("a bot without the desktop group is refused the host's desktop but can drive its spaces", async () => {
+test("a profile without the desktop group is refused the host's desktop but can drive its spaces", async () => {
 	const s = await setup();
 	try {
 		let r = await run(s, [ask(call("space_open", {}, "o"))]);
 		const id = opened(r.events, "o");
 		r = await run(s, [ask(call("desktop_click", { x: 1, y: 2 }, "host"), call("desktop_windows", {}, "hostw"), call("desktop_click", { space: id, x: 3, y: 4 }, "ok"))]);
 		for (const c of ["host", "hostw"]) {
-			assert.match(finished(r.events, c).resultText, /This bot can only use desktops in its spaces: give space: "<id>"/);
+			assert.match(finished(r.events, c).resultText, /This profile can only use desktops in its spaces: give space: "<id>"/);
 			assert.equal(finished(r.events, c).isError, true);
 		}
 		assert.doesNotMatch(s.log(), /mousemove --sync 1 2/);
@@ -217,7 +217,7 @@ test("a bot without the desktop group is refused the host's desktop but can driv
 	}
 });
 
-test("work a network member's bot started opens a space like any other change, under the mode it was sent with", async () => {
+test("work a network member's profile started opens a space like any other change, under the mode it was sent with", async () => {
 	const s = await setup();
 	try {
 		// Sent in Ask mode: opening a space asks, here denied.
@@ -231,7 +231,7 @@ test("work a network member's bot started opens a space like any other change, u
 		s.core.approvals.answer(asked.request.requestId, "deny");
 		await c.until((e) => e.type === "run.finished", 20000);
 		assert.equal(s.core.spaces.list().length, 0);
-		// Sent in YOLO mode (this bot is YOLO too): it opens.
+		// Sent in YOLO mode (this profile is YOLO too): it opens.
 		const r = await run(s, [ask(call("space_open", {}, "o"))], { source: "member:node-a" });
 		assert.doesNotMatch(finished(r.events, "o").resultText, /not available/);
 		assert.equal(s.core.spaces.list().length, 1);

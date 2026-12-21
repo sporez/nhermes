@@ -10,7 +10,7 @@ import { ApiError, apiError } from "./errors.ts";
 import { ChatFeeds, globalFeed } from "./events.ts";
 import { approvalOps } from "./ops/approvals.ts";
 import { attachmentOps } from "./ops/attachments.ts";
-import { botOps } from "./ops/bots.ts";
+import { profileOps } from "./ops/profiles.ts";
 import { chatOps } from "./ops/chat.ts";
 import { deviceOps } from "./ops/devices.ts";
 import { gatewayOps } from "./ops/gateway.ts";
@@ -53,9 +53,9 @@ export class ClientApi {
 			...attachmentOps,
 			...approvalOps,
 			...modelOps,
-			// Before botOps: its `mcp.action` route would take `/sign-in` for an action name.
+			// Before profileOps: its `mcp.action` route would take `/sign-in` for an action name.
 			...mcpSignInOps,
-			...botOps,
+			...profileOps,
 			...manageOps,
 			...roomOps,
 			...deviceOps,

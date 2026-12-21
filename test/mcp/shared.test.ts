@@ -18,7 +18,7 @@ async function gateway(root: string, name: string, yaml = ""): Promise<Gw> {
 	const dir = join(root, name);
 	mkdirSync(dir, { recursive: true });
 	const path = join(dir, "config.yaml");
-	writeFileSync(path, `server:\n  host: 127.0.0.1\n  port: 0\nnode:\n  name: ${name}\ndefaults:\n  model: faux/faux-1\nbots:\n  - name: main\n    default: true\n${yaml}`);
+	writeFileSync(path, `server:\n  host: 127.0.0.1\n  port: 0\nnode:\n  name: ${name}\ndefaults:\n  model: faux/faux-1\nprofiles:\n  - name: main\n    default: true\n${yaml}`);
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
 	const models = createModels();
 	models.setProvider(faux.provider);
@@ -53,7 +53,7 @@ test("share: all or a list of machine names, kept by edits, and names that are n
 	const { dir, cleanup } = await tempDir();
 	process.env.NHERMES_TOKEN = TOKEN;
 	const path = join(dir, "config.yaml");
-	const base = "server:\n  host: 127.0.0.1\n  port: 0\ndefaults:\n  model: faux/faux-1\nbots:\n  - name: main\n    default: true\nmcp:\n  servers:\n    cal:\n      url: https://mcp.example.com/mcp\n";
+	const base = "server:\n  host: 127.0.0.1\n  port: 0\ndefaults:\n  model: faux/faux-1\nprofiles:\n  - name: main\n    default: true\nmcp:\n  servers:\n    cal:\n      url: https://mcp.example.com/mcp\n";
 	const share = (line: string) => {
 		writeFileSync(path, `${base}${line}`);
 		return loadConfig(path).mcp.servers[0]!.share;

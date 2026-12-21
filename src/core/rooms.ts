@@ -1,17 +1,17 @@
-// Group chats: a room of 2-6 bots and one shared log of typed events, kept on the gateway it was created
+// Group chats: a room of 2-6 profiles and one shared log of typed events, kept on the gateway it was created
 // on. The log is the state. After each change a room's driver replays it (planNextTurn,
 // src/core/room-plan.ts) and runs at most one member turn at a time: `turn.started`, the turn's prompt in
 // that member's own room session (kind "room", one per room thread), then its reply as `message.member`
 // with `turn.settled`, or `turn.failed`. A discussion ends with `room.activity` settled or bounded.
 //
-// A member's bot on another machine answers there, in a room session made on that machine (as work this
+// A member's profile on another machine answers there, in a room session made on that machine (as work this
 // gateway started, so it is not trusted there and its approvals come back here), reached with runOnPeer like
 // a delegated task. Its session is catalogued here too, so a client opens it through this gateway.
 //
 // Restarts: each turn is submitted under the key `room:<room>:<turn>` and kept in room_turns (the local
 // submission, or the prompt sent to the other machine), so after a restart the driver waits for the turn
 // already running instead of sending it again. Approvals are asked in the member's room session as in any
-// chat (Jev reviews what it may for local bots); the room log says who is waiting, and while it waits
+// chat (Jev reviews what it may for local profiles); the room log says who is waiting, and while it waits
 // the session is listed in the chat list.
 import { randomBytes } from "node:crypto";
 import type { Engine } from "../engine/engine.ts";
@@ -22,7 +22,7 @@ import type { Notifier } from "../notify/notifier.ts";
 import { createPeerSession, type PeerTarget, runOnPeer } from "../remote/peer.ts";
 import type { AppDb } from "../store/db.ts";
 import { type Approvals, fromMachine } from "./approvals.ts";
-import type { Bot, Bots } from "./bots.ts";
+import type { Profile, Profiles } from "./profiles.ts";
 import type { Hub } from "./events.ts";
 import { planNextTurn, type RoomEvent, type RoomInfo, type RoomMember, isPass, turnCoordinates } from "./room-plan.ts";
 import type { SessionRow, Sessions } from "./sessions.ts";
@@ -57,7 +57,7 @@ export type RoomsDeps = {
 	db: AppDb;
 	engine: Engine;
 	sessions: Sessions;
-	bots: Bots;
+	profiles: Profiles;
 	hub: Hub;
 	notifier: Notifier;
 	approvals: Approvals;
@@ -101,7 +101,7 @@ export class Rooms {
 		return row ? this.json(row) : undefined;
 	}
 
-	/** Creates a room of this gateway's bots; the same `room_id` again returns the room it made. */
+	/** Creates a room of this gateway's profiles; the same `room_id` again returns the room it made. */
 	create(input: { room_id?: unknown; name?: unknown; members?: unknown }): RoomJson {
 		const id = input.room_id === undefined || input.room_id === null || input.room_id === "" ? `room-${randomBytes(5).toString("hex")}` : identifier(input.room_id, "room_id", 4110);
 		const existing = this.row(id, true);
@@ -173,7 +173,7 @@ export class Rooms {
 
 	/**
 	 * The owner's own messages in the room thread a member session belongs to, latest last; undefined for
-	 * a session that is not a room member's. For the reviewer: a turn's prompt also carries other bots' words.
+	 * a session that is not a room member's. For the reviewer: a turn's prompt also carries other profiles' words.
 	 */
 	ownerMessages(sessionId: string, limit = 8): string[] | undefined {
 		const at = this.d.db.get<{ room_id: string; thread_id: string }>("SELECT room_id, thread_id FROM room_sessions WHERE session_id = ?", sessionId);
@@ -262,9 +262,9 @@ export class Rooms {
 		const failed = (error: unknown): Append[] => [{ kind: "turn.failed", actor: GATEWAY, payload: { ...coords, error: oneLine(error), seen_through_seq: seenThrough } }];
 		let outcome: Append[];
 		try {
-			const bot = member ? this.d.bots.get(member.profile) : undefined;
-			if (!member || !bot) throw new Error(`${member?.display_name || coords.member_id} is no longer a bot in this network`);
-			const text = bot.remote ? await this.remoteTurn(room, member, bot, coords, prompt) : await this.localTurn(room, member, coords, prompt);
+			const profile = member ? this.d.profiles.get(member.profile) : undefined;
+			if (!member || !profile) throw new Error(`${member?.display_name || coords.member_id} is no longer a profile in this network`);
+			const text = profile.remote ? await this.remoteTurn(room, member, profile, coords, prompt) : await this.localTurn(room, member, coords, prompt);
 			if (text === undefined) return; // shutting down: picked up after the restart
 			if (isPass(text)) {
 				outcome = [{ kind: "turn.settled", actor: GATEWAY, payload: { ...coords, passed: true, seen_through_seq: seenThrough } }];
@@ -282,7 +282,7 @@ export class Rooms {
 		this.closeTurn(room.room_id, coords.turn_id, outcome);
 	}
 
-	/** A turn of a bot on this gateway: its answer (redacted), or undefined when shutting down. */
+	/** A turn of a profile on this gateway: its answer (redacted), or undefined when shutting down. */
 	private async localTurn(room: RoomInfo, member: RoomMember, coords: Coords, prompt: string | undefined): Promise<string | undefined> {
 		const kept = this.d.db.get<{ session_id: string; submission_id: number }>("SELECT session_id, submission_id FROM room_turns WHERE room_id = ? AND turn_id = ?", room.room_id, coords.turn_id);
 		let session: SessionRow;
@@ -295,7 +295,7 @@ export class Rooms {
 		} else {
 			if (prompt === undefined) throw new Error("the gateway restarted before this turn began");
 			session = await this.memberSession(room, coords.thread_id, member);
-			await this.d.sessions.followBot(session.id);
+			await this.d.sessions.followProfile(session.id);
 			await this.d.sessions.live(session.id);
 			const r = await this.d.engine.submit(session.conversation_id, prompt, { requestId: `room:${room.room_id}:${coords.turn_id}`, whenBusy: "followUp" });
 			submission = r.submissionId;
@@ -318,19 +318,19 @@ export class Rooms {
 	}
 
 	/**
-	 * A turn of a member's bot, run on its machine in its room session there (made on its first turn). The
+	 * A turn of a member's profile, run on its machine in its room session there (made on its first turn). The
 	 * prompt is kept so a restart sends it again under the same key, which the other machine drops as a
 	 * repeat. Its approvals are asked here, in this gateway's entry for that session.
 	 */
-	private async remoteTurn(room: RoomInfo, member: RoomMember, bot: Bot, coords: Coords, prompt: string | undefined): Promise<string | undefined> {
-		const remote = bot.remote!;
+	private async remoteTurn(room: RoomInfo, member: RoomMember, profile: Profile, coords: Coords, prompt: string | undefined): Promise<string | undefined> {
+		const remote = profile.remote!;
 		const target = this.d.members.target(remote.nodeId);
 		if (!target) throw new Error(`${remote.node} is no longer a member of the network`);
-		const peer: PeerTarget = { ...target, profile: remote.bot };
+		const peer: PeerTarget = { ...target, profile: remote.profile };
 		const kept = this.d.db.get<{ session_id: string; prompt: string | null }>("SELECT session_id, prompt FROM room_turns WHERE room_id = ? AND turn_id = ?", room.room_id, coords.turn_id);
 		const text = kept?.prompt ?? prompt;
 		if (text === undefined || text === null) throw new Error("the gateway restarted before this turn began");
-		const session = await this.remoteSession(room, coords.thread_id, member, bot, peer);
+		const session = await this.remoteSession(room, coords.thread_id, member, profile, peer);
 		if (!kept) this.d.db.run("INSERT OR REPLACE INTO room_turns (room_id, turn_id, session_id, submission_id, prompt) VALUES (?, ?, ?, 0, ?)", room.room_id, coords.turn_id, session.id, text);
 		this.d.db.run("UPDATE sessions SET last_active = ? WHERE id = ?", Date.now() / 1000, session.id);
 		const key = `${room.room_id}\0${coords.turn_id}`;
@@ -341,9 +341,9 @@ export class Rooms {
 			const r = await runOnPeer(peer, text, {
 				key: `room:${room.room_id}:${coords.turn_id}`,
 				sessionId: session.id,
-				failFast: `${remote.node} is offline (its bots cannot be reached right now)`,
+				failFast: `${remote.node} is offline (its profiles cannot be reached right now)`,
 				onApproval: (p) =>
-					this.d.approvals.relay(p, { sessionId: session.id, bot: bot.name, description: fromMachine(remote.node, p.description) }, controller.signal),
+					this.d.approvals.relay(p, { sessionId: session.id, profile: profile.name, description: fromMachine(remote.node, p.description) }, controller.signal),
 				signal: controller.signal,
 				timeoutMs: 24 * 3600_000,
 				maxAttempts: 1000,
@@ -367,10 +367,10 @@ export class Rooms {
 	 */
 	private watchApprovals(room: RoomInfo, member: RoomMember, session: SessionRow, coords: Coords): () => void {
 		return this.d.hub.subscribe(session.id, (_sid, e) => {
-			if (e.type === "approval.resolved") return this.d.hub.publishGlobal({ type: "sessions.changed", bot: session.bot, sessionId: session.id });
+			if (e.type === "approval.resolved") return this.d.hub.publishGlobal({ type: "sessions.changed", profile: session.profile, sessionId: session.id });
 			if (e.type !== "approval.requested" || this.row(room.room_id)?.disbanded_at !== null) return;
 			this.d.db.run("UPDATE sessions SET last_active = ? WHERE id = ?", Date.now() / 1000, session.id);
-			this.d.hub.publishGlobal({ type: "sessions.changed", bot: session.bot, sessionId: session.id });
+			this.d.hub.publishGlobal({ type: "sessions.changed", profile: session.profile, sessionId: session.id });
 			const who = member.display_name || member.handle;
 			const status = e.request.kind === "question" ? `${who} has a question for you: open "${session.title}" in Chats` : `${who} is waiting for your approval: open "${session.title}" in Chats`;
 			this.append(room.room_id, [{ kind: "room.activity", actor: GATEWAY, payload: { status, member_id: member.member_id, thread_id: coords.thread_id, discussion_event_id: coords.discussion_event_id } }]);
@@ -389,24 +389,24 @@ export class Rooms {
 		return `Group: ${room.name}${threadId === "main" ? "" : ` · ${threadId}`}`;
 	}
 
-	/** The member's own session for a room thread, made on its first turn (configured as that bot). */
+	/** The member's own session for a room thread, made on its first turn (configured as that profile). */
 	private async memberSession(room: RoomInfo, threadId: string, member: RoomMember): Promise<SessionRow> {
 		const kept = this.d.db.get<{ session_id: string }>("SELECT session_id FROM room_sessions WHERE room_id = ? AND thread_id = ? AND member_id = ?", room.room_id, threadId, member.member_id);
 		const existing = kept ? this.d.sessions.get(kept.session_id) : undefined;
-		if (existing && existing.bot === member.profile) return existing;
+		if (existing && existing.profile === member.profile) return existing;
 		const row = await this.d.sessions.create(member.profile, { kind: "room", source: "room", title: this.sessionTitle(room, threadId) });
 		this.d.db.run("INSERT OR REPLACE INTO room_sessions (room_id, thread_id, member_id, session_id) VALUES (?, ?, ?, ?)", room.room_id, threadId, member.member_id, row.id);
 		return row;
 	}
 
-	/** A member's bot's room session on its machine, catalogued here under the id it has there. */
-	private async remoteSession(room: RoomInfo, threadId: string, member: RoomMember, bot: Bot, peer: PeerTarget): Promise<SessionRow> {
+	/** A member's profile's room session on its machine, catalogued here under the id it has there. */
+	private async remoteSession(room: RoomInfo, threadId: string, member: RoomMember, profile: Profile, peer: PeerTarget): Promise<SessionRow> {
 		const kept = this.d.db.get<{ session_id: string }>("SELECT session_id FROM room_sessions WHERE room_id = ? AND thread_id = ? AND member_id = ?", room.room_id, threadId, member.member_id);
 		const existing = kept ? this.d.sessions.get(kept.session_id) : undefined;
-		if (existing && existing.bot === bot.name && existing.remote_node === bot.remote!.nodeId) return existing;
+		if (existing && existing.profile === profile.name && existing.remote_node === profile.remote!.nodeId) return existing;
 		const title = this.sessionTitle(room, threadId);
 		const id = await createPeerSession(peer, { kind: "room", title });
-		const row = this.d.sessions.registerRemote(id, bot.name, bot.remote!.nodeId, { kind: "room", source: "room", title });
+		const row = this.d.sessions.registerRemote(id, profile.name, profile.remote!.nodeId, { kind: "room", source: "room", title });
 		this.d.db.run("INSERT OR REPLACE INTO room_sessions (room_id, thread_id, member_id, session_id) VALUES (?, ?, ?, ?)", room.room_id, threadId, member.member_id, row.id);
 		return row;
 	}
@@ -416,7 +416,7 @@ export class Rooms {
 		const last = replies[replies.length - 1];
 		if (!last) return;
 		const who = room.members.find((m) => m.member_id === last.payload.member_id);
-		const line = `${who?.display_name || who?.handle || "A bot"}: ${String(last.payload.text).replace(/\s+/g, " ")}`;
+		const line = `${who?.display_name || who?.handle || "A profile"}: ${String(last.payload.text).replace(/\s+/g, " ")}`;
 		const more = replies.length > 1 ? ` (${replies.length} replies)` : "";
 		await this.d.notifier.send({ title: `${room.name}${more}`, message: line.slice(0, 1000) }).catch((error) => log.warn("room notification not sent", { room: room.room_id, error: String(error).slice(0, 200) }));
 	}
@@ -474,23 +474,23 @@ export class Rooms {
 		return { room_id: r.id, name: r.name, members: JSON.parse(r.members) as RoomMember[], created_at: r.created_at, updated_at: r.updated_at, disbanded_at: r.disbanded_at, latest_seq: this.latestSeq(r.id) };
 	}
 
-	/** 2-6 bots of this gateway, each once; ids and handles default to the bot's name. */
+	/** 2-6 profiles of this gateway, each once; ids and handles default to the profile's name. */
 	private roster(value: unknown): RoomMember[] {
 		if (!Array.isArray(value)) throw new RoomError(4110, "members must be a list");
-		if (value.length < MIN_MEMBERS || value.length > MAX_MEMBERS) throw new RoomError(4110, `a group chat has ${MIN_MEMBERS} to ${MAX_MEMBERS} bots`);
+		if (value.length < MIN_MEMBERS || value.length > MAX_MEMBERS) throw new RoomError(4110, `a group chat has ${MIN_MEMBERS} to ${MAX_MEMBERS} profiles`);
 		const out: RoomMember[] = [];
 		for (const [i, raw] of value.entries()) {
 			const m = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-			const profile = typeof m.profile === "string" && m.profile ? m.profile : "";
-			const bot = profile ? this.d.bots.get(profile) : undefined;
-			if (!bot) throw new RoomError(4110, `member ${i + 1}: there is no bot named "${profile}"`);
+			const name = typeof m.profile === "string" && m.profile ? m.profile : "";
+			const profile = name ? this.d.profiles.get(name) : undefined;
+			if (!profile) throw new RoomError(4110, `member ${i + 1}: there is no profile named "${name}"`);
 			const member: RoomMember = {
-				member_id: m.member_id === undefined ? bot.name : identifier(m.member_id, `member ${i + 1} member_id`, 4110),
-				profile: bot.name,
-				handle: m.handle === undefined ? bot.name : identifier(m.handle, `member ${i + 1} handle`, 4110),
-				display_name: typeof m.display_name === "string" && m.display_name.trim() ? m.display_name.trim().slice(0, 80) : bot.displayName,
+				member_id: m.member_id === undefined ? profile.name : identifier(m.member_id, `member ${i + 1} member_id`, 4110),
+				profile: profile.name,
+				handle: m.handle === undefined ? profile.name : identifier(m.handle, `member ${i + 1} handle`, 4110),
+				display_name: typeof m.display_name === "string" && m.display_name.trim() ? m.display_name.trim().slice(0, 80) : profile.displayName,
 			};
-			if (out.some((o) => o.member_id === member.member_id || o.handle.toLowerCase() === member.handle.toLowerCase())) throw new RoomError(4110, `${bot.displayName} is in the list twice`);
+			if (out.some((o) => o.member_id === member.member_id || o.handle.toLowerCase() === member.handle.toLowerCase())) throw new RoomError(4110, `${profile.displayName} is in the list twice`);
 			if (["all", "everyone", "user"].includes(member.handle.toLowerCase())) throw new RoomError(4110, `@${member.handle} is reserved`);
 			out.push(member);
 		}

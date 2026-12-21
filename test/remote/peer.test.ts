@@ -1,4 +1,4 @@
-// Another gateway reached over its client API (src/remote/peer.ts, the path network members' bots are delegated
+// Another gateway reached over its client API (src/remote/peer.ts, the path network members' profiles are delegated
 // to): answers and cards come back, its approvals are relayed to the caller, and a dropped connection mid-run
 // recovers without submitting the task twice.
 import assert from "node:assert/strict";
@@ -58,7 +58,7 @@ test("another gateway runs a task: answer, relayed approval, reconnect without d
 	}
 });
 
-test("a card the other gateway's bot showed comes back as its caption", async () => {
+test("a card the other gateway's profile showed comes back as its caption", async () => {
 	const { dir, cleanup } = await tempDir();
 	const pf = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }], tokensPerSecond: 300 });
 	const pm = createModels();

@@ -1,4 +1,4 @@
-// The `show` tool: the bot decides what the owner is shown as a card in the app (docs/API.md "Cards"): a tool
+// The `show` tool: the profile decides what the owner is shown as a card in the app (docs/API.md "Cards"): a tool
 // result it names by handle (`from`; a picture in the result is kept as an attachment of the chat), or a card it builds
 // itself (`card`: weather, list, facts, links, chart, html, or a picture file on its own machine). A handle is
 // resolved against the chat's transcript, so it works after a restart. The checked card is kept in the call's own
@@ -67,7 +67,7 @@ export function cardsFeature(late: LateServices): Feature {
 				if (built.kind === "image") {
 					const path = built.data.path as string;
 					const env = api.env;
-					if (!env) throw new Error("This bot has no machine to read a picture file from.");
+					if (!env) throw new Error("This profile has no machine to read a picture file from.");
 					const info = await env.fileInfo(path, ctx);
 					if (!info.ok) throw new Error(`Can't read ${path}: ${info.error.message}`);
 					if (info.value.kind !== "file") throw new Error(`${path} is not a file. Give the path of a picture file.`);
@@ -84,6 +84,6 @@ export function cardsFeature(late: LateServices): Feature {
 			return { output: [{ type: "text" as const, text: shownText(card.caption, card.data) }], details: { card } as never, control: { terminate: true as const } };
 		},
 	});
-	// Every bot has it: showing a result it already has needs no permission, and without it the app shows no cards.
+	// Every profile has it: showing a result it already has needs no permission, and without it the app shows no cards.
 	return { always: [show] as ToolRegistration[] };
 }

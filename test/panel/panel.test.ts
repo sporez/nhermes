@@ -1,6 +1,6 @@
 // The web control panel's API: open on the LAN without a password, closed behind a login cookie with
 // one; changes only from the panel's own page (custom header, matching Origin, a local Host name); and
-// the minimal session, memory, approval, bot and skill controls it offers.
+// the minimal session, memory, approval, profile and skill controls it offers.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,7 +20,7 @@ async function setup(extraYaml = "") {
 	const t = await tempDir();
 	process.env.NHERMES_TOKEN = TOKEN;
 	const path = join(t.dir, "config.yaml");
-	writeFileSync(path, `server:\n  host: 127.0.0.1\n  port: 0\ndefaults:\n  model: faux/faux-1\nbots:\n  - name: main\n    default: true\n    sharedMemory: [household]\n  - name: ops\n    description: Infrastructure\n${extraYaml}`);
+	writeFileSync(path, `server:\n  host: 127.0.0.1\n  port: 0\ndefaults:\n  model: faux/faux-1\nprofiles:\n  - name: main\n    default: true\n    sharedMemory: [household]\n  - name: ops\n    description: Infrastructure\n${extraYaml}`);
 	const { models, faux } = fauxModels();
 	const core = await createCore(loadConfig(path), { models });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0, extraRouters: [adminRoutes(core)] });
@@ -58,7 +58,7 @@ test("the panel is open without a password, and only its own page can change thi
 
 		const state = await panel("GET", "/state");
 		assert.equal(state.status, 200);
-		assert.deepEqual((state.json.bots as { name: string }[]).map((b) => b.name), ["main", "ops"]);
+		assert.deepEqual((state.json.profiles as { name: string }[]).map((b) => b.name), ["main", "ops"]);
 		assert.equal(JSON.stringify(state.json).includes(TOKEN), false, "the gateway token never reaches the browser");
 		// The panel does not open the gateway's own API.
 		assert.equal((await fetch(`${base}/api/profiles`)).status, 401);
@@ -82,37 +82,37 @@ test("the panel is open without a password, and only its own page can change thi
 		assert.equal(localHost("[::1]"), true);
 		for (const bad of ["evil.com:1:2", "evil.com:80:lan", "host\u0000.lan", "300.300.300.300", "host:abc", "host:123456", "[evil.com]:80", "[::1", "a b", "host.lan/x", "user@host.lan", ""]) assert.equal(localHost(bad), false, JSON.stringify(bad));
 
-		// A bot edit goes to config.yaml through the same settings service.
-		const edited = await panel("PATCH", "/bots/ops", { description: "Machines", audience: "me" });
+		// A profile edit goes to config.yaml through the same settings service.
+		const edited = await panel("PATCH", "/profiles/ops", { description: "Machines", audience: "me" });
 		assert.equal(edited.status, 200, edited.json.detail);
-		assert.equal(core.bots.get("ops")!.audience, "me");
-		assert.equal((await panel("PATCH", "/bots/ops", { tools: ["teleport"] })).status, 400);
+		assert.equal(core.profiles.get("ops")!.audience, "me");
+		assert.equal((await panel("PATCH", "/profiles/ops", { tools: ["teleport"] })).status, 400);
 		// Recent chats: shown to the editor, saved to config.yaml, validated, removed with null.
-		const effectiveOf = async (name: string) => ((await panel("GET", "/state")).json.bots as { name: string; effective: { recentChats: number } }[]).find((b) => b.name === name)!.effective;
+		const effectiveOf = async (name: string) => ((await panel("GET", "/state")).json.profiles as { name: string; effective: { recentChats: number } }[]).find((b) => b.name === name)!.effective;
 		assert.equal((await effectiveOf("ops")).recentChats, 5);
-		assert.equal((await panel("PATCH", "/bots/ops", { recentChats: 2 })).status, 200);
+		assert.equal((await panel("PATCH", "/profiles/ops", { recentChats: 2 })).status, 200);
 		assert.equal((await effectiveOf("ops")).recentChats, 2);
 		assert.match(readFileSync(path, "utf8"), /recentChats: 2/);
-		assert.equal((await panel("PATCH", "/bots/ops", { recentChats: 99 })).status, 400);
-		assert.equal((await panel("PATCH", "/bots/ops", { recentChats: null })).status, 200);
+		assert.equal((await panel("PATCH", "/profiles/ops", { recentChats: 99 })).status, 400);
+		assert.equal((await panel("PATCH", "/profiles/ops", { recentChats: null })).status, 200);
 		assert.equal((await effectiveOf("ops")).recentChats, 5);
 
 		// The system prompt: shown in parts; the built-in ground rules stay, and the owner's added rules follow them.
 		type Prompt = { groundRules: string; builtInGroundRules: string; addedRules: string | null; full: string; identity: string };
-		const prompt = (await panel("GET", "/bots/main/prompt")).json as Prompt;
+		const prompt = (await panel("GET", "/profiles/main/prompt")).json as Prompt;
 		assert.match(prompt.groundRules, /do not fake a capability you were not given/);
 		assert.equal(prompt.addedRules, null);
 		assert.equal(prompt.groundRules, prompt.builtInGroundRules);
 		assert.ok(prompt.full.includes(prompt.identity) && prompt.full.includes(prompt.groundRules));
 		assert.equal((await panel("PATCH", "/gateway", { addedRules: "Never touch the router.\nAsk before buying anything." })).status, 200);
 		assert.match(readFileSync(path, "utf8"), /addedRules: \|\n\s+Never touch the router\.\n\s+Ask before buying anything\./);
-		const added = (await panel("GET", "/bots/ops/prompt")).json as Prompt;
+		const added = (await panel("GET", "/profiles/ops/prompt")).json as Prompt;
 		assert.equal(added.addedRules, "Never touch the router.\nAsk before buying anything.");
 		assert.ok(added.groundRules.startsWith(added.builtInGroundRules), "the built-in rules stay first");
 		assert.ok(added.groundRules.endsWith("Never touch the router.\nAsk before buying anything."));
 		assert.ok(added.full.includes("Never touch the router."));
 		assert.equal((await panel("PATCH", "/gateway", { addedRules: null })).status, 200);
-		assert.equal(((await panel("GET", "/bots/ops/prompt")).json as Prompt).addedRules, null);
+		assert.equal(((await panel("GET", "/profiles/ops/prompt")).json as Prompt).addedRules, null);
 		assert.doesNotMatch(readFileSync(path, "utf8"), /addedRules/);
 	} finally {
 		await server.close();
@@ -121,7 +121,7 @@ test("the panel is open without a password, and only its own page can change thi
 	}
 });
 
-test("panel: every skill a bot could use, switched on and off per bot", async () => {
+test("panel: every skill a profile could use, switched on and off per profile", async () => {
 	const { dir, core, server, panel, path, cleanup } = await setup();
 	try {
 		const skill = (root: string, name: string) => {
@@ -129,34 +129,34 @@ test("panel: every skill a bot could use, switched on and off per bot", async ()
 			writeFileSync(join(root, name, "SKILL.md"), `---\nname: ${name}\ndescription: ${name} skill\n---\n\nDo it.\n`);
 		};
 		skill(join(dir, "skills"), "release-notes");
-		skill(join(dir, "bots", "ops", "skills"), "proxmox-health");
+		skill(join(dir, "__KEEP_DIR_PROFILES__", "ops", "skills"), "proxmox-health");
 		type List = { toolGroupOn: boolean; allGlobal: boolean; skills: { name: string; source: string; active: boolean }[] };
-		const list = async (bot: string) => (await panel("GET", `/bots/${bot}/skills`)).json as List;
+		const list = async (profile: string) => (await panel("GET", `/profiles/${profile}/skills`)).json as List;
 		let ops = await list("ops");
 		assert.deepEqual([ops.toolGroupOn, ops.allGlobal], [true, false]);
-		assert.deepEqual(ops.skills.map((s) => [s.name, s.source, s.active]), [["proxmox-health", "bot", true], ["release-notes", "global", false]]);
-		assert.deepEqual((await list("main")).skills.map((s) => s.name), ["release-notes"], "another bot's own skills are not listed");
+		assert.deepEqual(ops.skills.map((s) => [s.name, s.source, s.active]), [["proxmox-health", "profile", true], ["release-notes", "global", false]]);
+		assert.deepEqual((await list("main")).skills.map((s) => s.name), ["release-notes"], "another profile's own skills are not listed");
 
-		assert.equal((await panel("PUT", "/bots/ops/skills/release-notes", { enabled: true })).status, 200);
-		assert.equal((await panel("PUT", "/bots/ops/skills/proxmox-health", { enabled: false })).status, 200);
+		assert.equal((await panel("PUT", "/profiles/ops/skills/release-notes", { enabled: true })).status, 200);
+		assert.equal((await panel("PUT", "/profiles/ops/skills/proxmox-health", { enabled: false })).status, 200);
 		ops = await list("ops");
 		assert.deepEqual(ops.skills.map((s) => [s.name, s.active]), [["proxmox-health", false], ["release-notes", true]]);
-		assert.deepEqual(core.bots.overrides("ops"), { disabledSkills: ["proxmox-health"], enabledSkills: ["release-notes"] });
-		assert.equal((await panel("PUT", "/bots/ops/skills/nope", { enabled: true })).status, 404);
-		assert.equal((await panel("PUT", "/bots/ops/skills/release-notes", {})).status, 400);
-		assert.equal((await panel("GET", "/bots/ghost/skills")).status, 404);
+		assert.deepEqual(core.profiles.overrides("ops"), { disabledSkills: ["proxmox-health"], enabledSkills: ["release-notes"] });
+		assert.equal((await panel("PUT", "/profiles/ops/skills/nope", { enabled: true })).status, 404);
+		assert.equal((await panel("PUT", "/profiles/ops/skills/release-notes", {})).status, 400);
+		assert.equal((await panel("GET", "/profiles/ghost/skills")).status, 404);
 
 		// "Every global skill" is skills: ["*"] in config.yaml; a skill switched off stays off.
 		skill(join(dir, "skills"), "backup-check");
 		core.skills.invalidate();
-		assert.equal((await panel("PATCH", "/bots/main/skills", {})).status, 405);
-		assert.equal((await panel("PATCH", "/bots/main", { skills: ["*"] })).status, 200);
+		assert.equal((await panel("PATCH", "/profiles/main/skills", {})).status, 405);
+		assert.equal((await panel("PATCH", "/profiles/main", { skills: ["*"] })).status, 200);
 		assert.match(readFileSync(path, "utf8"), /name: main[\s\S]*skills:\s+- "\*"\n\s+- name: ops/);
-		assert.equal((await panel("PUT", "/bots/main/skills/backup-check", { enabled: false })).status, 200);
+		assert.equal((await panel("PUT", "/profiles/main/skills/backup-check", { enabled: false })).status, 200);
 		const main = await list("main");
 		assert.equal(main.allGlobal, true);
 		assert.deepEqual(main.skills.map((s) => [s.name, s.active]), [["backup-check", false], ["release-notes", true]]);
-		assert.equal((await panel("PATCH", "/bots/main", { skills: null })).status, 200);
+		assert.equal((await panel("PATCH", "/profiles/main", { skills: null })).status, 200);
 		assert.deepEqual((await list("main")).skills.map((s) => s.active), [false, false]);
 	} finally {
 		await server.close();
@@ -223,7 +223,7 @@ test("the login cookie is Secure only when a proxy says the browser used HTTPS",
 test("sessions, memory and approvals from the panel", async () => {
 	const { core, server, panel, faux, cleanup } = await setup();
 	try {
-		// Memory: a bot's own and a shared space.
+		// Memory: a profile's own and a shared space.
 		const added = await panel("POST", "/memory", { owner: "main", body: "The Wi-Fi password is on the fridge.", pinned: true });
 		assert.equal(added.status, 200, added.json.detail);
 		await panel("POST", "/memory", { owner: "shared:household", body: "Trash goes out on Tuesday." });
@@ -234,7 +234,7 @@ test("sessions, memory and approvals from the panel", async () => {
 		const id = (added.json as { id: number }).id;
 		assert.equal((await panel("PATCH", `/memory/${id}`, { owner: "main", pinned: false, body: "The Wi-Fi password is in the drawer." })).status, 200);
 		assert.equal(core.memory.get(id)!.body, "The Wi-Fi password is in the drawer.");
-		assert.equal((await panel("PATCH", `/memory/${id}`, { owner: "ops", pinned: true })).status, 403, "another bot's memory");
+		assert.equal((await panel("PATCH", `/memory/${id}`, { owner: "ops", pinned: true })).status, 403, "another profile's memory");
 		assert.deepEqual((await panel("DELETE", `/memory/${id}?owner=main`)).json, { deleted: true });
 
 		// A run that waits for an approval: listed in Status, answered from the panel, then the chat is listed.
@@ -251,13 +251,13 @@ test("sessions, memory and approvals from the panel", async () => {
 		await ev.until((e) => e.type === "run.finished", 10000);
 
 		// Scheduled jobs: their options ride on the line; paused and deleted from the panel.
-		const job = core.scheduler.create({ name: "Watch disks", bot: "ops", prompt: "check", schedule: "every 1h", timezone: "UTC", context: "continue", deliver: "chat", notify: "on_change" });
+		const job = core.scheduler.create({ name: "Watch disks", profile: "ops", prompt: "check", schedule: "every 1h", timezone: "UTC", context: "continue", deliver: "chat", notify: "on_change" });
 		const jobsNow = async () => (await panel("GET", "/status")).json.jobs as Record<string, unknown>[];
 		assert.deepEqual(
 			(({ schedule, timezone, context, deliver, notify, enabled }) => ({ schedule, timezone, context, deliver, notify, enabled }))((await jobsNow())[0]!),
 			{ schedule: "every 1h", timezone: "UTC", context: "continue", deliver: "chat", notify: "on_change", enabled: true },
 		);
-		// A task's own mode: set, cleared back to its bot's, and a bad value refused.
+		// A task's own mode: set, cleared back to its profile's, and a bad value refused.
 		assert.equal((await jobsNow())[0]!.mode, null);
 		assert.deepEqual((await panel("PATCH", `/jobs/${job.id}`, { mode: "ask" })).json, { mode: "ask" });
 		assert.equal((await jobsNow())[0]!.mode, "ask");
@@ -271,7 +271,7 @@ test("sessions, memory and approvals from the panel", async () => {
 		assert.deepEqual(await jobsNow(), []);
 		assert.equal((await panel("DELETE", `/jobs/${job.id}`)).status, 404);
 
-		const list = await panel("GET", "/sessions?bot=ops");
+		const list = await panel("GET", "/sessions?profile=ops");
 		const rows = list.json.sessions as { id: string; title: string; running: boolean; usage: { total: number; calls: number } | null }[];
 		assert.equal(rows.length, 1);
 		assert.equal(rows[0]!.running, false);
@@ -283,13 +283,13 @@ test("sessions, memory and approvals from the panel", async () => {
 		faux.setResponses([fauxAssistantMessage([fauxText("Hello.")])]);
 		await core.sessions.submit(s2.id, "hi");
 		await ev2.until((e) => e.type === "run.finished", 10000);
-		const both = (await panel("GET", "/sessions?bot=ops")).json.sessions as { id: string; recap: string | null }[];
+		const both = (await panel("GET", "/sessions?profile=ops")).json.sessions as { id: string; recap: string | null }[];
 		assert.match(both.find((r) => r.id === s2.id)!.recap ?? "", /Recent chats:[\s\S]*Reboot the server/);
 		assert.equal(both.find((r) => r.id === s.id)!.recap, null, "the first chat had none to see");
 		await core.sessions.delete(s2.id);
 		assert.equal((await panel("PATCH", `/sessions/${s.id}`, { title: "Reboot attempt", archived: true })).status, 200);
 		assert.equal(core.sessions.get(s.id)!.title, "Reboot attempt");
-		assert.equal(((await panel("GET", "/sessions?bot=ops")).json.sessions as unknown[]).length, 0, "archived are hidden by default");
+		assert.equal(((await panel("GET", "/sessions?profile=ops")).json.sessions as unknown[]).length, 0, "archived are hidden by default");
 		assert.deepEqual((await panel("POST", `/sessions/${s.id}/stop`)).json, { stopped: false });
 		assert.deepEqual((await panel("DELETE", `/sessions/${s.id}`)).json, { deleted: true });
 		assert.equal((await panel("PATCH", `/sessions/nope`, { title: "x" })).status, 404);
@@ -309,20 +309,20 @@ test("panel: keys are write-only, review settings and the review log", async () 
 		assert.equal(JSON.stringify(listed.json).includes("sk-or-panel"), false, "no value comes back");
 		assert.ok((listed.json.secrets as { name: string; set: boolean }[]).some((s) => s.name === "OPENROUTER_API_KEY" && s.set));
 		assert.deepEqual((await panel("POST", "/secrets/OPENROUTER_API_KEY/hint")).json, { hint: "…cdef" });
-		// Bots that may use a key: given from Keys, listed on the key, never the review key or another of nHermes's own.
+		// Profiles that may use a key: given from Keys, listed on the key, never the review key or another of nHermes's own.
 		assert.equal((await panel("PUT", "/secrets/PANEL_SITE_KEY_T", { value: "site-key-0123456789" })).status, 200);
-		assert.deepEqual((await panel("PUT", "/secrets/PANEL_SITE_KEY_T/bots", { bots: ["ops"] })).json, { bots: ["ops"] });
-		const keys = (await panel("GET", "/secrets")).json as { secrets: { name: string; bots: string[]; forBots: boolean }[]; bots: { name: string }[] };
+		assert.deepEqual((await panel("PUT", "/secrets/PANEL_SITE_KEY_T/profiles", { profiles: ["ops"] })).json, { profiles: ["ops"] });
+		const keys = (await panel("GET", "/secrets")).json as { secrets: { name: string; profiles: string[]; forProfiles: boolean }[]; profiles: { name: string }[] };
 		const site = keys.secrets.find((k) => k.name === "PANEL_SITE_KEY_T")!;
-		assert.deepEqual([site.bots, site.forBots], [["ops"], true]);
-		assert.equal(keys.secrets.find((k) => k.name === "OPENROUTER_API_KEY")!.forBots, false);
-		assert.ok(keys.bots.some((b) => b.name === "ops"));
-		const refused = await panel("PUT", "/secrets/OPENROUTER_API_KEY/bots", { bots: ["ops"] });
+		assert.deepEqual([site.profiles, site.forProfiles], [["ops"], true]);
+		assert.equal(keys.secrets.find((k) => k.name === "OPENROUTER_API_KEY")!.forProfiles, false);
+		assert.ok(keys.profiles.some((b) => b.name === "ops"));
+		const refused = await panel("PUT", "/secrets/OPENROUTER_API_KEY/profiles", { profiles: ["ops"] });
 		assert.equal(refused.status, 400);
 		assert.match(String(refused.json.detail), /nHermes's own keys/);
-		assert.equal((await panel("PATCH", "/bots/ops", { secrets: ["PANEL_SITE_KEY_T", "OPENROUTER_API_KEY"] })).status, 400);
-		assert.equal((await panel("PUT", "/secrets/PANEL_SITE_KEY_T/bots", { bots: [] })).status, 200);
-		assert.equal(core.config.bots.find((b) => b.name === "ops")!.secrets, undefined);
+		assert.equal((await panel("PATCH", "/profiles/ops", { secrets: ["PANEL_SITE_KEY_T", "OPENROUTER_API_KEY"] })).status, 400);
+		assert.equal((await panel("PUT", "/secrets/PANEL_SITE_KEY_T/profiles", { profiles: [] })).status, 200);
+		assert.equal(core.config.profiles.find((b) => b.name === "ops")!.secrets, undefined);
 		const state = (await panel("GET", "/state")).json as { review: { active: boolean; keySet: boolean; allowThreshold: number } };
 		assert.deepEqual([state.review.keySet, state.review.active, state.review.allowThreshold], [true, true, 0.8]);
 		assert.equal((await panel("PATCH", "/gateway", { review: { allowThreshold: 0.9 } })).status, 200);

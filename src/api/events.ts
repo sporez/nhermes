@@ -55,7 +55,7 @@ type Feed = { off: () => void; followers: Set<(e: ApiEvent) => void>; recent: Ap
 /**
  * One hub subscription per followed local chat, turned into wire events once and fanned out to its sockets.
  * The latest events are kept for a while after the last follower leaves, so a client that reconnects gets
- * only what it missed (`events.replay`). A chat with a member's bot is followed through src/federation/chats.ts.
+ * only what it missed (`events.replay`). A chat with a member's profile is followed through src/federation/chats.ts.
  */
 export class ChatFeeds {
 	private readonly core: Core;
@@ -118,9 +118,9 @@ export class ChatFeeds {
 export function globalFeed(core: Core) {
 	return (send: (e: ApiEvent) => void, caller: Caller, follows: (sessionId: string) => boolean): (() => void) => {
 		const emit = (event: string, data: Record<string, unknown>) => send({ event, at: Date.now(), data });
-		const sessionChanged = (id: string, bot: string) => {
+		const sessionChanged = (id: string, profile: string) => {
 			const row = core.sessions.get(id);
-			if (!row) return emit("session.deleted", { id, botId: bot });
+			if (!row) return emit("session.deleted", { id, profileId: profile });
 			// A member gets its chats' changes either way: the gateway that relays an ephemeral chat lists it nowhere.
 			if (!memberOwns(row, caller) || (row.ephemeral && caller.kind === "owner" && !follows(id))) return;
 			sessionJson(core, row).then(
@@ -136,15 +136,15 @@ export function globalFeed(core: Core) {
 				if (caller.kind === "owner" || memberOwns(core.sessions.get(sid), caller)) emit("approval.resolved", { id: e.requestId, sessionId: sid, choice: e.choice, reason: e.reason });
 			} else if (e.type === "run.started" || e.type === "run.finished" || e.type === "title") {
 				const row = core.sessions.get(sid);
-				if (row) sessionChanged(sid, row.bot);
+				if (row) sessionChanged(sid, row.profile);
 			}
 		});
 		const offGlobal = core.hub.onGlobal((e) => {
 			if (e.type === "sessions.changed") {
-				if (e.sessionId) sessionChanged(e.sessionId, e.bot);
-				else if (caller.kind === "owner") emit("sessions.changed", { botId: e.bot });
+				if (e.sessionId) sessionChanged(e.sessionId, e.profile);
+				else if (caller.kind === "owner") emit("sessions.changed", { profileId: e.profile });
 			} else if (e.type === "cron.changed" && caller.kind === "owner") emit("jobs.changed", {});
-			else if (e.type === "bots.changed" && caller.kind === "owner") emit("bots.changed", {});
+			else if (e.type === "profiles.changed" && caller.kind === "owner") emit("profiles.changed", {});
 			else if (e.type === "projects.changed" && caller.kind === "owner") emit("projects.changed", {});
 			else if (e.type === "logins.changed" && caller.kind === "owner") emit("logins.changed", { provider: e.provider });
 			else if (e.type === "mcp.changed" && caller.kind === "owner") emit("mcp.changed", { name: e.name });

@@ -1,11 +1,11 @@
-// Agent-to-agent delegation. `delegate` asks another bot to do a task in a child conversation that is
-// configured as that bot (its model, tools, instructions) and listed as one of its sessions.
+// Agent-to-agent delegation. `delegate` asks another profile to do a task in a child conversation that is
+// configured as that profile (its model, tools, instructions) and listed as one of its sessions.
 //  - wait: true  → the child is owned by this tool call (Pi Durable foreground subagent pattern); the
 //                  answer is the tool result. Replay-safe: a rerun after a crash finds the same child and
 //                  the same submission (request id), so the task is not sent twice.
 //  - wait: false → the child is owned by a background anchor task; a durable reporter task waits for the
 //                  answer and posts it back into the caller's conversation as a follow-up message.
-//                  For a bot on another machine the reporter talks to that machine (remoteReporter).
+//                  For a profile on another machine the reporter talks to that machine (remoteReporter).
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import {
@@ -21,7 +21,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { ApprovalMode } from "../config.ts";
 import { type Approvals, fromMachine } from "../core/approvals.ts";
-import type { Bot, Bots } from "../core/bots.ts";
+import type { Profile, Profiles } from "../core/profiles.ts";
 import { withCardNotes } from "../core/cards.ts";
 import { type ChatScope, chatScope, type Sessions, type SessionRow } from "../core/sessions.ts";
 import { type MessageFrom, userEntry } from "../core/turns.ts";
@@ -31,8 +31,8 @@ import { createPeerSession, type PeerTarget, runOnPeer } from "../remote/peer.ts
 
 export type DelegateDeps = {
 	sessions: () => Sessions;
-	bots: () => Bots;
-	agentFor: (bot: Bot, scope?: ChatScope) => AgentChange;
+	profiles: () => Profiles;
+	agentFor: (profile: Profile, scope?: ChatScope) => AgentChange;
 	maxDepth: number;
 	approvals: () => Approvals;
 	/** The root chat a session's approvals are asked in. */
@@ -51,40 +51,40 @@ function quickOf(row: SessionRow): Quick {
 	return { ...(row.ephemeral ? { ephemeral: true } : {}), ...(row.context ? {} : { context: false }) };
 }
 
-/** Where a network member's bot is reached: its machine, over the pair secret's encrypted link. */
-function peerTarget(deps: DelegateDeps, target: Bot, mode?: ApprovalMode, quick: Quick = {}): PeerTarget {
+/** Where a network member's profile is reached: its machine, over the pair secret's encrypted link. */
+function peerTarget(deps: DelegateDeps, target: Profile, mode?: ApprovalMode, quick: Quick = {}): PeerTarget {
 	if (!target.remote) throw new Error(`${target.name} is not on another machine`);
 	const t = deps.members().target(target.remote.nodeId);
 	if (!t) throw new Error(`${target.remote.node} is no longer a member of the network`);
-	return { ...t, profile: target.remote.bot, ...(mode ? { mode } : {}), ...quick };
+	return { ...t, profile: target.remote.profile, ...(mode ? { mode } : {}), ...quick };
 }
 
 function textOf(message: AssistantMessage | undefined): string {
 	return withCardNotes((message?.content ?? []).flatMap((c) => (c.type === "text" ? [c.text] : [])).join(""), message?.content);
 }
 
-/** What a delegated task came to: the bot's answer, or why it could not finish. */
+/** What a delegated task came to: the profile's answer, or why it could not finish. */
 type Report = { text: string; failed?: true };
 
 /**
- * The message that posts a report into the caller's chat. The model reads a bracketed line naming the bot and
+ * The message that posts a report into the caller's chat. The model reads a bracketed line naming the profile and
  * the task before the text (tools/memory.ts and agent/extensions.ts recognise it as not the owner's); the chat shows
- * the text alone, marked as the bot's (`user.from`).
+ * the text alone, marked as the profile's (`user.from`).
  */
-function reportInput(bot: string, task: string, call: string | undefined, report: Report | string, requestId: string) {
+function reportInput(profile: string, task: string, call: string | undefined, report: Report | string, requestId: string) {
 	// A report decided before reports carried their outcome is the whole message already.
 	const r: Report = typeof report === "string" ? { text: report } : report;
-	const header = typeof report === "string" ? "" : r.failed ? `[${bot} could not finish the delegated task: "${task.slice(0, 200)}"]\n\n` : `[Result from bot "${bot}" for the task you delegated: "${task.slice(0, 200)}"]\n\n`;
-	const from: MessageFrom = { kind: "delegate", bot, task: task.slice(0, 1000), ...(call ? { call } : {}), ...(r.failed ? { failed: true as const } : {}) };
+	const header = typeof report === "string" ? "" : r.failed ? `[${profile} could not finish the delegated task: "${task.slice(0, 200)}"]\n\n` : `[Result from profile "${profile}" for the task you delegated: "${task.slice(0, 200)}"]\n\n`;
+	const from: MessageFrom = { kind: "delegate", profile, task: task.slice(0, 1000), ...(call ? { call } : {}), ...(r.failed ? { failed: true as const } : {}) };
 	return { type: "input", content: header + r.text, whenBusy: "followUp", requestId, entry: userEntry({ from, header }) } as const;
 }
 
 const failure = (error: unknown): Report => ({ text: error instanceof Error ? error.message : String(error), failed: true });
 
-/** A background task ended without an answer (Stop, or its bot's chat was stopped): the caller's chat says so. */
-async function noteStopped(deps: DelegateDeps, conversationId: number, input: { bot: string; call?: string }): Promise<void> {
+/** A background task ended without an answer (Stop, or its profile's chat was stopped): the caller's chat says so. */
+async function noteStopped(deps: DelegateDeps, conversationId: number, input: { profile: string; call?: string }): Promise<void> {
 	if (!input.call) return;
-	const name = deps.bots().get(input.bot)?.displayName ?? input.bot;
+	const name = deps.profiles().get(input.profile)?.displayName ?? input.profile;
 	await deps.stopped(conversationId, `Stopped the task handed to ${name}.`, input.call).catch(() => undefined);
 }
 
@@ -109,7 +109,7 @@ const Anchor = defineTask<null, { phase: "done" }, null>({
 });
 
 /** `call`: the `delegate` call that handed the task over (absent for tasks handed over before reports named it). */
-type ReporterInput = { bot: string; childId: number; task: string; call?: string };
+type ReporterInput = { profile: string; childId: number; task: string; call?: string };
 type ReporterState = { phase: "deliver" } | { phase: "report"; report?: Report | string };
 
 const reporter = (deps: DelegateDeps) => defineTask<ReporterInput, ReporterState, null>({
@@ -133,7 +133,7 @@ const reporter = (deps: DelegateDeps) => defineTask<ReporterInput, ReporterState
 			const report = task.state.checkpoint.report;
 			if (report !== undefined) {
 				const caller = (await runtime.conversation(runtime.conversationId, ctx))!;
-				await caller.submit(reportInput(task.input.bot, task.input.task, task.input.call, report, `delegate-report:${task.id}`), ctx);
+				await caller.submit(reportInput(task.input.profile, task.input.task, task.input.call, report, `delegate-report:${task.id}`), ctx);
 			} else {
 				await noteStopped(deps, runtime.conversationId as number, task.input);
 			}
@@ -147,11 +147,11 @@ const reporter = (deps: DelegateDeps) => defineTask<ReporterInput, ReporterState
 });
 
 /** `mode`: the mode the work ran in here when it was handed over, which travels with it. */
-type RemoteInput = { bot: string; task: string; key: string; attention: string; call?: string; mode?: ApprovalMode } & Quick;
+type RemoteInput = { profile: string; task: string; key: string; attention: string; call?: string; mode?: ApprovalMode } & Quick;
 type RemoteState = { phase: "start" } | { phase: "wait"; sessionId: string } | { phase: "report"; report: Report | string };
 
 /**
- * wait: false for a bot on another machine. A background task (owned by the caller's conversation)
+ * wait: false for a profile on another machine. A background task (owned by the caller's conversation)
  * starts a chat there, records its id, then submits the task under a fixed key and waits for the answer,
  * reconnecting as needed; after a restart it resumes that same chat and the key keeps the task from being
  * sent twice. The answer, or why there is none, is posted back into the caller's chat.
@@ -165,8 +165,8 @@ function remoteReporter(deps: DelegateDeps) {
 			start: async (task, runtime, ctx) => {
 				let next: RemoteState;
 				try {
-					const target = deps.bots().get(task.input.bot);
-					if (!target?.isPeer) throw new Error(`${task.input.bot} is no longer in the network`);
+					const target = deps.profiles().get(task.input.profile);
+					if (!target?.isPeer) throw new Error(`${task.input.profile} is no longer in the network`);
 					next = { phase: "wait", sessionId: await createPeerSession(peerTarget(deps, target, task.input.mode, { ephemeral: task.input.ephemeral, context: task.input.context })) };
 				} catch (error) {
 					next = { phase: "report", report: failure(error) };
@@ -174,12 +174,12 @@ function remoteReporter(deps: DelegateDeps) {
 				await runtime.commit(() => ({ status: "running", checkpoint: next }), ctx);
 			},
 			wait: async (task, runtime, ctx) => {
-				const { bot, attention } = task.input;
+				const { profile, attention } = task.input;
 				const checkpoint = task.state.checkpoint as Extract<RemoteState, { phase: "wait" }>;
 				let report: Report;
 				try {
-					const target = deps.bots().get(bot);
-					if (!target?.isPeer) throw new Error(`${bot} is no longer in the network`);
+					const target = deps.profiles().get(profile);
+					if (!target?.isPeer) throw new Error(`${profile} is no longer in the network`);
 					const machine = target.remote?.node ?? "another machine";
 					const r = await runOnPeer(peerTarget(deps, target, task.input.mode, { ephemeral: task.input.ephemeral, context: task.input.context }), task.input.task, {
 						key: task.input.key,
@@ -189,7 +189,7 @@ function remoteReporter(deps: DelegateDeps) {
 								p,
 								{
 									sessionId: attention,
-									bot,
+									profile,
 									description: `${fromMachine(machine, p.description)} (asked by ${target.displayName} on another machine, for a task running in the background)`,
 								},
 								ctx.abortSignal ?? new AbortController().signal,
@@ -208,7 +208,7 @@ function remoteReporter(deps: DelegateDeps) {
 			report: async (task, runtime, ctx) => {
 				const checkpoint = task.state.checkpoint as Extract<RemoteState, { phase: "report" }>;
 				const caller = (await runtime.conversation(runtime.conversationId, ctx))!;
-				await caller.submit(reportInput(task.input.bot, task.input.task, task.input.call, checkpoint.report, `delegate-report:${task.id}`), ctx);
+				await caller.submit(reportInput(task.input.profile, task.input.task, task.input.call, checkpoint.report, `delegate-report:${task.id}`), ctx);
 				await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: null } }), ctx);
 			},
 		},
@@ -216,10 +216,10 @@ function remoteReporter(deps: DelegateDeps) {
 			// Stopped while the other machine works on it: stop it there too. Best effort and not awaited, so an
 			// offline machine does not hold up the owner's Stop.
 			const checkpoint = task.state.checkpoint;
-			const target = deps.bots().get(task.input.bot);
+			const target = deps.profiles().get(task.input.profile);
 			if (checkpoint.phase === "wait" && target?.isPeer) {
 				void (async () => {
-					const c = await ApiClient.open(peerTarget(deps, target), task.input.bot);
+					const c = await ApiClient.open(peerTarget(deps, target), task.input.profile);
 					try {
 						await c.call("sessions.interrupt", { id: checkpoint.sessionId }, 10_000);
 					} finally {
@@ -239,31 +239,31 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 	const tool = defineTool({
 		name: "delegate",
 		description:
-			"Ask another bot to do a task and get its result. The other bot works with its own tools, model and memory. " +
+			"Ask another profile to do a task and get its result. The other profile works with its own tools, model and memory. " +
 			"wait: true (default) returns its answer as this tool's result; wait: false returns at once and its answer " +
 			"arrives later as a new message in this chat.",
 		parameters: Type.Object({
-			bot: Type.String({ description: "Name of the bot to ask (see the bots list in your instructions)" }),
-			task: Type.String({ description: "A self-contained description of the task, with everything the other bot needs" }),
+			profile: Type.String({ description: "Name of the profile to ask (see the profiles list in your instructions)" }),
+			task: Type.String({ description: "A self-contained description of the task, with everything the other profile needs" }),
 			wait: Type.Optional(Type.Boolean()),
 		}),
 		replay: "safe",
 		execute: async (args, api, ctx) => {
 			const sessions = deps.sessions();
 			const caller = sessions.byConversation(api.conversationId as number);
-			// A private bot answers as if it did not exist, so its name is not revealed.
-			const target = deps.bots().get(args.bot);
+			// A private profile answers as if it did not exist, so its name is not revealed.
+			const target = deps.profiles().get(args.profile);
 			if (!caller) throw new Error("this conversation is not a known session");
-			if (!target || (target.audience === "me" && target.name !== caller.bot)) {
-				const known = deps.bots().list().filter((b) => b.audience !== "me").map((b) => b.name);
-				throw new Error(`there is no bot named "${args.bot}"; known bots: ${known.join(", ")}`);
+			if (!target || (target.audience === "me" && target.name !== caller.profile)) {
+				const known = deps.profiles().list().filter((b) => b.audience !== "me").map((b) => b.name);
+				throw new Error(`there is no profile named "${args.profile}"; known profiles: ${known.join(", ")}`);
 			}
-			if (target.name === caller.bot) throw new Error("delegate to a different bot; you can do your own work directly");
+			if (target.name === caller.profile) throw new Error("delegate to a different profile; you can do your own work directly");
 			if (depth(sessions, caller.id) >= deps.maxDepth) throw new Error(`delegation depth limit (${deps.maxDepth}) reached`);
 			if (target.isPeer && args.wait === false) {
 				const attention = deps.attentionSession(caller.id);
 				await api.commit(async (tx) => {
-					await tx.createTask(RemoteReporter, { bot: target.name, task: args.task, key: `delegate:${api.taskId}`, attention, call: api.callId, mode: deps.workMode(caller.id), ...quickOf(caller) }, { ownership: { kind: "conversation" }, background: true });
+					await tx.createTask(RemoteReporter, { profile: target.name, task: args.task, key: `delegate:${api.taskId}`, attention, call: api.callId, mode: deps.workMode(caller.id), ...quickOf(caller) }, { ownership: { kind: "conversation" }, background: true });
 				}, ctx);
 				await api.details({ peer: target.name, background: true }, ctx);
 				return { output: [{ type: "text", text: `Delegated to ${target.name} on another machine. Its answer will arrive as a new message.` }] };
@@ -277,14 +277,14 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 				const r = await runOnPeer(where, args.task, {
 					key: `delegate:${api.taskId}`,
 					sessionId: remembered,
-					failFast: target.remote ? `${target.remote.node} is offline (its bots cannot be reached right now)` : undefined,
+					failFast: target.remote ? `${target.remote.node} is offline (its profiles cannot be reached right now)` : undefined,
 					onSession: async (id) => void (await api.memo("peer-session", id, ctx)),
 					onApproval: (p) =>
 						deps.approvals().relay(
 							p,
 							{
 								sessionId: attention,
-								bot: target.name,
+								profile: target.name,
 								description: `${fromMachine(machine, p.description)} (asked by ${target.displayName} on another machine)`,
 							},
 							ctx.abortSignal ?? new AbortController().signal,
@@ -298,7 +298,7 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 			const scope = chatScope(caller);
 			const change = deps.agentFor(target, { ...scope, project: false });
 			const childRow = { kind: "delegate", parentId: caller.id, source: "delegate", ephemeral: scope.ephemeral, context: scope.context } as const;
-			const title = `From ${caller.bot}: ${args.task.replace(/\s+/g, " ").slice(0, 60)}`;
+			const title = `From ${caller.profile}: ${args.task.replace(/\s+/g, " ").slice(0, 60)}`;
 
 			if (args.wait === false) {
 				const childId = await api.commit(async (tx) => {
@@ -306,12 +306,12 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 					const anchor = await tx.createTask(Anchor, null, background);
 					const child = await tx.createConversation({ ownership: { kind: "task", taskId: anchor } });
 					await configure(tx, child.id, change);
-					await tx.createTask(Reporter, { bot: target.name, childId: child.id as number, task: args.task, call: api.callId }, background);
+					await tx.createTask(Reporter, { profile: target.name, childId: child.id as number, task: args.task, call: api.callId }, background);
 					return child.id as number;
 				}, ctx);
 				const row = sessions.register(childId, target.name, { ...childRow, title });
 				await sessions.live(row.id);
-				await api.details({ sessionId: row.id, bot: target.name }, ctx);
+				await api.details({ sessionId: row.id, profile: target.name }, ctx);
 				return { output: [{ type: "text", text: `Delegated to ${target.name} (session ${row.id}). Its answer will arrive as a new message.` }] };
 			}
 
@@ -324,7 +324,7 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 			}, ctx);
 			const row = sessions.register(childId, target.name, { ...childRow, title });
 			await sessions.live(row.id);
-			await api.details({ sessionId: row.id, bot: target.name }, ctx);
+			await api.details({ sessionId: row.id, profile: target.name }, ctx);
 			const child = (await api.conversation(childId as ConversationId, ctx))!;
 			const sub = await child.submit({ type: "input", content: args.task, requestId: `delegate:${api.taskId}` }, ctx);
 			const settled = await sub.wait(ctx);
