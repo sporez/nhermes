@@ -1,6 +1,8 @@
 // The client API's errors (docs/API.md "Errors"): a stable string code with its HTTP status, and a message
 // a person can read. Core services throw their own error classes; `apiError` turns them into these, in one
 // place, so every route and socket answers the same way.
+import { BotError } from "../bots/bots.ts";
+import { OpportunityError } from "../bots/store.ts";
 import { AttachmentError } from "../core/attachments.ts";
 import { UnknownProfile } from "../core/profiles.ts";
 import { LoginError } from "../core/logins.ts";
@@ -93,6 +95,8 @@ export function apiError(error: unknown): ApiError | undefined {
 	if (error instanceof RemoteError) return new ApiError(error.code in ERROR_STATUS ? (error.code as ErrorCode) : "member_offline", error.message);
 	if (error instanceof DeviceError) return new ApiError("invalid_params", error.message);
 	if (error instanceof AttachmentError) return new ApiError(ATTACHMENT_CODES[error.code] ?? "invalid_params", error.message);
+	if (error instanceof BotError) return new ApiError(error.kind === "invalid" ? "invalid_params" : error.kind, error.message);
+	if (error instanceof OpportunityError) return new ApiError(/^No /.test(error.message) ? "not_found" : "conflict", error.message);
 	if (error instanceof RoomError) return new ApiError(ROOM_CODES[error.code] ?? "invalid_params", error.message);
 	return undefined;
 }

@@ -9,6 +9,7 @@ import { memberOwns } from "./lookup.ts";
 import { identifyAttachments } from "./ops/attachments.ts";
 import type { Caller } from "./ops.ts";
 import { approvalJson, itemJson, sessionJson, turnJson, usageJson } from "./shapes/chat.ts";
+import { botJson } from "./shapes/bots.ts";
 import { roomEventJson, roomJson } from "./shapes/rooms.ts";
 import { spaceJson } from "./shapes/spaces.ts";
 import type { ApiEvent } from "./socket.ts";
@@ -149,7 +150,11 @@ export function globalFeed(core: Core) {
 			else if (e.type === "logins.changed" && caller.kind === "owner") emit("logins.changed", { provider: e.provider });
 			else if (e.type === "mcp.changed" && caller.kind === "owner") emit("mcp.changed", { name: e.name });
 			else if (e.type === "pi.changed" && caller.kind === "owner") emit("pi.changed", {});
-			else if (e.type === "rooms.changed" && caller.kind === "owner") {
+			else if (e.type === "bot.changed" && caller.kind === "owner") {
+				const row = e.deleted ? undefined : core.bots.store.get(e.botId);
+				if (!row) emit("bot.deleted", { id: e.botId });
+				else emit("bot.updated", { bot: botJson(core.bots.view(e.botId)) });
+			} else if (e.type === "rooms.changed" && caller.kind === "owner") {
 				if (e.events.length === 0 || e.events.some((x) => x.kind === "room.disbanded")) {
 					const room = core.rooms.get(e.roomId);
 					if (room) emit("room.updated", { room: roomJson(room) });

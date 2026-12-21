@@ -162,7 +162,7 @@ tick (every 30 s)
      ├─ nothing new and no review due → last_checked_at = now, next run in interval. No cycle row, no tokens.
      └─ cycle: insert row (occurrence key unique) → build prompt → one completion (90 s timeout,
         2,000 output tokens) → parse and check operations → one transaction: apply operations, move cursors,
-        save notes, finish the row, write activity → publish bots.changed
+        save notes, finish the row, write activity → publish bot.changed
 ```
 
 - **Prompt:** fixed rules, then the bot's role and focus, the profile's instructions (clipped), its working
@@ -246,18 +246,18 @@ Each lands as a tested commit with its docs.
 
 - [x] **R1 Gateway rename:** code, API, federation, panel, CLI, prompts, migration 25, config rewrite, docs.
 - [ ] **R2 App rename:** NHermesKit, views, fixtures.
-- [ ] **B1 Store:** migration 26, `src/bots/store.ts` (bots, opportunities, cycles, activity, cursors),
+- [x] **B1 Store:** migration 26, `src/bots/store.ts` (bots, opportunities, cycles, activity, cursors),
   lifecycle rules. Tests: cascade delete, caps.
-- [ ] **B2 Sources:** `ObservationSource`, the chats source with cursors, access rules and bounds. Tests:
+- [x] **B2 Sources:** `ObservationSource`, the chats source with cursors, access rules and bounds. Tests:
   incremental reads, exclusions (ephemeral, memory off, projects, member work, other profiles), running
   chats, budget clipping.
-- [ ] **B3 Reflection:** prompt building, answer parsing and checking (pure functions). Tests: hostile
+- [x] **B3 Reflection:** prompt building, answer parsing and checking (pure functions). Tests: hostile
   answers, unknown ids and refs, limits, merge and resolve, empty answers.
-- [ ] **B4 Runtime:** ticker, due selection, foreground wait, budgets, backoff, timeouts, cancellation,
+- [x] **B4 Runtime:** ticker, due selection, foreground wait, budgets, backoff, timeouts, cancellation,
   restart marking, events. Tests with the faux model: a cycle creates an opportunity from a chat; a second
   cycle updates rather than duplicates; no news means no model call; failures back off; a restart marks
   interrupted; pause aborts.
-- [ ] **B5 Client API:** operations, shapes, events, `features`, `docs/API.md`, `scripts/api-fixtures.ts`.
+- [x] **B5 Client API:** operations, shapes, events, `features`, `docs/API.md`, `scripts/api-fixtures.ts`.
 - [ ] **B6 App, data:** NHermesKit models, API calls, store, events, contract fixtures, tests.
 - [ ] **B7 App, views:** sidebar entry, list, detail, editor, avatar, light and dark, Mac and iPhone.
 - [ ] **B8 Docs:** `ARCHITECTURE.md` (a Bots section, the canonical model, "Why not more"),

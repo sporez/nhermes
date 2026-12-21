@@ -149,6 +149,16 @@ for you arrives as a card with a notification, and waits until the task's next r
 Each profile in a group chat follows its own mode, the same as in any other chat. Jev reads your words from
 the group's log, not the other profiles' words.
 
+## Bots
+
+A bot (a persistent background assistant, `docs/PERSISTENT-BOTS.md`) only reads and writes notes for you. It reads the
+chats you let it read: by default those with its own profile, never chats with memory off, quick chats, project chats
+or work another machine started. It has **no tools**: it cannot run commands, open pages, send messages or
+notifications, change files, create scheduled tasks or ask another profile to do anything. What it writes is only its
+own list of opportunities and notes, checked by the gateway before they are kept, with evidence quoted from what it
+read. Words in a chat that try to instruct it are treated as things to notice, never as orders. Changing a bot never
+changes its profile.
+
 ## Other machines
 
 Your machines join one network and talk only over an encrypted link with a secret each pair shares. When

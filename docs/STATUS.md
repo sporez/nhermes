@@ -580,6 +580,18 @@ rewritten once at start, keeping comments (`test/core/settings.test.ts`); a dele
 rename is still not the owner's words to Jev (`test/core/review.test.ts`). Not yet on a deployed gateway; the
 app's side is step R2 of `docs/PERSISTENT-BOTS.md`.
 
+## Persistent bots
+
+Automated (2026-12-21, faux model): a bot made from a profile reads only its sources and never quick or memory-off
+chats, finds an opportunity with evidence naming the chat, reads only new messages next time and resolves rather than
+duplicates; nothing new costs no model call; a failed answer backs off (5, 10, 20 min), shows an error after three and
+leaves the messages unread; pausing cancels a cycle in progress with nothing applied; a cycle running at a stop is
+marked interrupted at start; the daily budget and a removed profile stop cycles; owner feedback, dismiss, reopen and
+expiry (`test/bots/bots.test.ts`). The answer checks: evidence must cite what was shown, made-up quotes replaced, only
+the bot's own open ids, limits, redaction, fenced observations (`test/bots/reflect.test.ts`). The client API and its
+events (`test/api/bots.test.ts`), and `scripts/api-fixtures.ts` records them. Not yet run against a real model or a
+deployed gateway; the app's Bots section is steps B6 and B7 of `docs/PERSISTENT-BOTS.md`.
+
 ## Open items
 
 - Pick a second VM for `ops` (real remote host) and, if wanted, move the Mac peer to a VM.

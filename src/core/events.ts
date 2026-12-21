@@ -94,6 +94,8 @@ export type GlobalEvent =
 	| { type: "mcp.changed"; name: string }
 	/** A new Pi release was found, one was dismissed, or an update of Pi started or ended (src/core/pi-updates.ts). */
 	| { type: "pi.changed" }
+	/** A persistent bot's settings, state, opportunities or history changed, or it was deleted (src/bots/bots.ts). */
+	| { type: "bot.changed"; botId: string; deleted?: boolean }
 	/** A group chat was created, or filed events in its log (src/core/rooms.ts). */
 	| { type: "rooms.changed"; roomId: string; events: RoomEvent[] };
 

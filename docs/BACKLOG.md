@@ -68,8 +68,8 @@ Status per phase: see `docs/STATUS.md`.
   `docs/SECURITY.md` (done 2026-12-16; not yet on a deployed gateway).
 - [ ] **14. Persistent bots**: what was called a bot is a profile; a bot is now a persistent background
   assistant made from a profile that reads permitted chats on a heartbeat and keeps a registry of opportunities,
-  read-only, with its own section in the app. Plan: `docs/PERSISTENT-BOTS.md` (R1, the gateway rename, done
-  2026-12-21).
+  read-only, with its own section in the app. Plan: `docs/PERSISTENT-BOTS.md` (R1, the gateway rename, and the
+  gateway side B1-B5 done 2026-12-21).
 
 - [x] **Projects in the native app.** Organize a profile's existing chats across profiles and machines,
   share instructions, files and notes, and let profiles find and cite related conversations. See

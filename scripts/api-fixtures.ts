@@ -33,6 +33,9 @@
 // of it, with its tools), `mcp-shared-set-for-profile.json`, `mcp-shared-refused.json` (a change made on eta: `conflict`
 // with `details.home`), `mcp-shared-from-home.json` (zeta reading eta's list through eta's profile) and
 // `mcp-shared-offline.json` (the entry while its home does not answer).
+// Persistent bots: `bot-create.json`, `bot-reflect.json` (a cycle starting), `event-bot-updated.json` (it found one),
+// `bot-opportunities.json` (with evidence naming the chat), `bot-opportunity-update.json` (marked useful), `bot-cycles.json`,
+// `bot-activity.json`, `bot-resumed.json` and `bots.json`.
 // Projects: `projects.json` (instructions and a shared note), `session-project.json` (assigned chat).
 // Quick chats: `session-quick.json` (not kept, memory off), `session-kept.json` (that chat kept) and
 // `sessions-quick.json` (the list filtered by `source: "quick"`).
@@ -566,6 +569,37 @@ try {
 	await zeta.server.close();
 	await eta.core.roster.sync();
 	save("mcp-shared-offline.json", await eta.api("GET /mcp/servers/cal-zeta"));
+
+	// Persistent bots: one made from main reads a chat and keeps an opportunity. Made paused so the heartbeat cannot take
+	// the scripted answer first; "reflect now" runs while paused.
+	const botSocket = await ApiSocketClient.connect(a.server.port);
+	const trip = await a.api<{ session: { id: string } }>("POST /sessions", { profileId: "main" });
+	a.faux.setResponses([fauxAssistantMessage([fauxText("Your passport expires in March.")])]);
+	await a.api(`POST /sessions/${trip.session.id}/submit`, { content: [{ type: "text", text: "When does my passport expire? I need it for the June trip." }], requestId: "fixture-trip" });
+	await botSocket.waitEvent((e) => e.event === "session.updated" && (e.data.session as { id: string; running?: boolean }).id === trip.session.id && (e.data.session as { running?: boolean }).running === false);
+	// A bot reads a chat once its run is over.
+	await a.core.engine.waitForIdle(a.core.sessions.require(trip.session.id).conversation_id);
+	for (let i = 0; i < 200 && a.core.sessions.isRunning(trip.session.id); i++) await new Promise((r) => setTimeout(r, 10));
+	const tripRow = (await a.core.sessions.rows(trip.session.id)).find((r) => r.role === "user")!;
+	const made = await a.api<{ bot: { id: string } }>("POST /bots", { profileId: "main", name: "Pip", role: "Personal assistant", focus: "Travel, documents and deadlines", intervalMinutes: 60, enabled: false, appearance: { hue: 200, shape: 1, eyes: "round" } });
+	save("bot-create.json", made);
+	a.faux.setResponses([fauxAssistantMessage([fauxText(JSON.stringify({
+		summary: "The owner travels in June; the passport expires in March.",
+		notes: "Watching the June trip and the passport.",
+		operations: [{ op: "create", title: "Renew the passport before the June trip", description: "The passport expires in March, before the trip.", relevance: "Without it the trip cannot happen.", nextAction: "Book a renewal appointment this month.", priority: "high", evidence: [{ ref: `chat:${trip.session.id}#${tripRow.row_id}`, quote: "I need it for the June trip" }], reviewInDays: 7 }],
+	}))])]);
+	save("bot-reflect.json", await a.api(`POST /bots/${made.bot.id}/reflect`));
+	await a.core.bots.idle();
+	save("event-bot-updated.json", await botSocket.waitEvent((e) => e.event === "bot.updated" && (e.data.bot as { openOpportunities: number }).openOpportunities === 1));
+	const opportunities = await a.api<{ items: { id: string }[] }>(`GET /bots/${made.bot.id}/opportunities`);
+	save("bot-opportunities.json", opportunities);
+	save("bot-opportunity-update.json", await a.api(`PATCH /bots/${made.bot.id}/opportunities/${opportunities.items[0]!.id}`, { feedback: "useful", note: "Good catch" }));
+	save("bot-cycles.json", await a.api(`GET /bots/${made.bot.id}/cycles`));
+	save("bot-activity.json", await a.api(`GET /bots/${made.bot.id}/activity`));
+	save("bot-resumed.json", await a.api(`PATCH /bots/${made.bot.id}`, { enabled: true }));
+	save("bots.json", await a.api("GET /bots"));
+	await a.api(`PATCH /bots/${made.bot.id}`, { enabled: false });
+	await botSocket.close();
 
 	await upkeep();
 

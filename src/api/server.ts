@@ -22,6 +22,7 @@ import { modelOps } from "./ops/models.ts";
 import { networkOps } from "./ops/network.ts";
 import { projectOps } from "./ops/projects.ts";
 import { roomOps } from "./ops/rooms.ts";
+import { botOps } from "./ops/bots.ts";
 import { projectContextOps } from "./ops/project-context.ts";
 import { sessionOps } from "./ops/sessions.ts";
 import { spaceOps } from "./ops/spaces.ts";
@@ -58,6 +59,7 @@ export class ClientApi {
 			...profileOps,
 			...manageOps,
 			...roomOps,
+			...botOps,
 			...deviceOps,
 			...loginOps,
 			...memoryOps,

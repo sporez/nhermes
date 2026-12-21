@@ -61,6 +61,7 @@ import { cardsFeature } from "./tools/cards.ts";
 import { scheduleFeature } from "./tools/schedule.ts";
 import { webFeature } from "./tools/web.ts";
 import { restoreWakeUps, wakeFeature } from "./tools/wake.ts";
+import { Bots } from "./bots/bots.ts";
 import { Browsers } from "./computer/browser.ts";
 import { browserFeature } from "./tools/browser.ts";
 import { desktopFeature } from "./tools/desktop.ts";
@@ -96,6 +97,8 @@ export type Core = {
 	memory: MemoryStore;
 	skills: Skills;
 	scheduler: Scheduler;
+	/** Persistent bots: background assistants made from profiles, and their heartbeat (docs/PERSISTENT-BOTS.md). */
+	bots: Bots;
 	/** Wake-ups profiles set in their chats (wake_me). */
 	wakeUps: WakeUps;
 	/** Group chats between this gateway's profiles. */
@@ -183,6 +186,8 @@ export type CoreOptions = {
 	/** MCP connection timings and HTTP call (tests). */
 	mcpTuning?: Partial<Tuning>;
 	mcpFetch?: typeof fetch;
+	/** How often persistent bots' heartbeat looks for due bots; 0 leaves it to the caller's tick() (tests). */
+	botTickMs?: number;
 	/** The clock wake_me sets times from (tests move it). */
 	wakeClock?: () => number;
 };
@@ -522,6 +527,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	sessions.startSweep();
 	rooms = new Rooms({ db, engine, sessions, profiles, hub, notifier, approvals, members, memberChats });
 	rooms.start();
+	const bots = new Bots({ db, profiles, sessions: late.sessions, memory, models, hub, timezone: config.timezone, modelExists: selfServices.modelExists, tickMs: options.botTickMs });
+	bots.start();
 	// In the background: a server that is down or slow never holds up the gateway.
 	mcp.start();
 	// Also in the background: sweeps leftovers from an earlier run.
@@ -548,6 +555,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		memory,
 		skills,
 		scheduler,
+		bots,
 		wakeUps,
 		rooms,
 		notifier,
@@ -587,6 +595,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			apns.close();
 			memberChats.close();
 			await scheduler!.stop();
+			await bots.stop();
 			await rooms!.stop();
 			await browsers.close();
 			await engine.close();

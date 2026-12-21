@@ -9,6 +9,7 @@ import { tempDir } from "../helpers.ts";
 function upgradeFrom(path: string, version: number, prepare: (db: AppDb) => void): AppDb {
 	const db = new AppDb(path);
 	// Recreate the older schema before replaying migrations that add columns.
+	if (version < 26) db.db.exec("DROP TABLE bot_activity; DROP TABLE opportunities; DROP TABLE bot_cycles; DROP TABLE bot_cursors; DROP TABLE bots;");
 	if (version < 25) db.db.exec(`
 		ALTER TABLE sessions RENAME COLUMN profile TO bot;
 		DROP INDEX sessions_profile_recent;

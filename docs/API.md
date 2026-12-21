@@ -165,6 +165,16 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `rooms.send` | `POST /rooms/:id/messages` | | `text`, `threadId?` (`main`), `eventId?` (the same id again is the same message). `{event}` |
 | `rooms.events` | `GET /rooms/:id/events` | | `afterSeq?` (0), `limit?` (100, at most 500). `{items: [RoomEvent], latestSeq, hasMore}` |
 | `rooms.disband` | `DELETE /rooms/:id` | | Stops the turn going and closes the room for good; its log and sessions stay. `{room}` |
+| `bots.list` | `GET /bots` | | `{items: [Bot]}`, oldest first. See Bots (feature `bots`) |
+| `bots.get` | `GET /bots/:id` | | `{bot}` |
+| `bots.create` | `POST /bots` | | `profileId`, `name`, `role?`, `focus?`, `model?` (`"provider/id"`; null follows the profile), `intervalMinutes?` (60; 5 to 10080), `sources?` (default: the profile's own chats), `dailyTokens?` (200000), `appearance?`, `enabled?`. `{bot}`. Its first look is at once |
+| `bots.update` | `PATCH /bots/:id` | | The same fields; `enabled: false` pauses (stopping a cycle going) and `true` resumes. `{bot}` |
+| `bots.delete` | `DELETE /bots/:id` | | `{}`. Its opportunities and history go with it; its profile is untouched |
+| `bots.reflect` | `POST /bots/:id/reflect` | | A cycle now, ignoring the interval and running chats (also while paused). `{bot}`; `conflict` when one is going, its profile is gone or its daily budget is used |
+| `bots.opportunities` | `GET /bots/:id/opportunities` | | `status?` (`open` default, `closed`, `all`), `limit?` (200). `{items: [Opportunity]}`: open ones by priority then latest change, closed ones latest first |
+| `bots.opportunity` | `PATCH /bots/:id/opportunities/:opportunityId` | | `status?` (`active`: confirm, or reopen a closed one; `resolved`; `dismissed`), `feedback?` (`useful`, `not_useful`, null), `note?`. `{opportunity}`. Calling one useful confirms it |
+| `bots.cycles` | `GET /bots/:id/cycles` | | `limit?` (50), `cursor?`. `{items: [Cycle], nextCursor}`, newest first |
+| `bots.activity` | `GET /bots/:id/activity` | | `limit?` (100), `cursor?`. `{items: [Activity], nextCursor}`, newest first |
 | `profiles.create` | `POST /profiles` | | `name`, `node?`, `cloneFrom?`, editor fields (see Profile settings). Clone copies settings and instructions, not name, default, display name, workspace, or SOUL file. `node`: a network member's name, to make the profile on that machine (with the fields members may set; no `cloneFrom`; needs its edit switch, as `profiles.update` does). `{profile}`; `null` for a profile not shared with the network on a member, which is not shared here |
 | `profiles.update` | `PATCH /profiles/:id` | | Editor fields; `null` removes a setting. A member's profile takes only the fields its machine lets members change, and is changed there. `{profile}` |
 | `profiles.delete` | `DELETE /profiles/:id` | | `{deleted: true}`; the default profile answers `conflict`. Its chats, memory and workspace stay |
@@ -727,6 +737,8 @@ Every owner socket also gets, without subscribing:
 | `mcp.changed` | `{name}`: an MCP server on this gateway signed in or out, a sign-in opened, showed its link, asked for the pasted address or ended, a renewal was refused, or its connection state changed; read the server again (`mcp.get`, `mcp.list`). Owner only. Not sent for a member's servers: read them again when a sign-in you ran there ends (feature `mcp.oauth`). For a server shared with this machine, `name` is its local name (`<server>-<home>`): its list, tools or state changed (feature `mcp.shared`) |
 | `pi.changed` | `{}`: a newer Pi was found, a release was dismissed, or a Pi update started or ended; read `pi.status` again (feature `pi.updates`) |
 | `room.updated` | `{room}`: a group chat was created or disbanded |
+| `bot.updated` | `{bot}`: a persistent bot was made, its settings or state changed, or its opportunities or history did; read its open views again |
+| `bot.deleted` | `{id}` |
 | `room.event` | `{roomId, event}`: a group chat filed an event in its log |
 
 A member's socket gets the approval events of the chats it started, and their `session.updated`.
@@ -777,6 +789,48 @@ messageEventId, passed}`), `turn.failed` (`{turnId, error}`), `room.activity` (`
 "bounded" | …, threadId, discussionEventId, memberId?}`, for example a profile waiting for an approval in its own
 room session), `room.disbanded`. Each new event is pushed to owner sockets as `room.event`; `rooms.events`
 reads the log from any `seq`.
+
+## Bots
+
+A bot is a persistent background assistant made from a profile (`docs/PERSISTENT-BOTS.md`). On a heartbeat it reads
+what is new in the chats it may read and keeps a list of **opportunities**: things it thinks it could help with. It
+never acts: it has no tools and cannot send, change or run anything. It inherits its profile's model (unless it has
+its own), instructions and memory, read only; editing a bot never changes its profile. Bots are per gateway.
+
+```json
+{"id": "pip-1b5d46", "name": "Pip", "role": "Personal assistant", "focus": "Travel, documents and deadlines",
+ "profileId": "main", "model": null, "effectiveModel": "faux/faux-1", "intervalMinutes": 60, "enabled": true,
+ "state": "sleeping", "statusText": "Next look at 14:10.", "sources": [{"kind": "chats", "profileIds": ["main"]}],
+ "dailyTokens": 200000, "appearance": {"hue": 200, "shape": 1, "eyes": "round"}, "notes": "Watching the June trip.",
+ "openOpportunities": 1, "lastActivityAt": 1797876708130, "lastCycleAt": 1797876708130, "lastCheckedAt": 1797876708130,
+ "nextRunAt": 1797880308130, "lastError": null, "failures": 0,
+ "usage24h": {"inputTokens": 2038, "outputTokens": 124, "costUsd": 0, "cycles": 1}, "createdAt": 1797876707000, "updatedAt": 1797876707000}
+```
+
+- `state`: `paused`, `sleeping` (waiting for its next look), `observing` (reading new messages), `reflecting` (its model
+  is thinking about them) or `error` (its profile was removed, or three cycles in a row failed); `statusText` says it
+  in words, including a reached daily budget or a wait for running chats. `nextRunAt` is null while paused.
+- `sources`: today only `{kind: "chats", profileIds}`: the owner's chats with those profiles of this gateway, as Recent
+  chats chooses them (no scheduled tasks, delegated work, group chats, archived, quick or project chats, chats with a
+  member's profile or work a member started), never a chat with memory off. Each message is read once, from a week
+  before the bot was made.
+- `appearance`: `hue` 0-359, `shape` 0-3, `eyes` `round`, `sleepy` or `bright`; picked at random when made.
+- `notes`: the bot's own working notes, rewritten by its cycles. Shown as they are; they are not the model's reasoning.
+- No model call happens when nothing is new; a cycle uses one bounded completion; `dailyTokens` caps the tokens per
+  rolling 24 hours.
+
+An opportunity: `{id, botId, title, description, relevance, nextAction, priority: low|medium|high, status, evidence:
+[{ref, sessionId, title, quote, at}], reviewAt, expiresAt, feedback: {rating, note, at} | null, mergedInto,
+closedReason, createdAt, updatedAt, closedAt}`. `status` is `discovered`, then `active` (confirmed by more evidence or
+by the owner), then `resolved`, `dismissed` or `expired`; one merged into another is `resolved` with `mergedInto`.
+Evidence quotes a message the bot read; `sessionId` opens that chat (null for a source that is not a chat). Only the
+owner dismisses or reopens.
+
+A cycle: `{id, trigger: schedule|manual, status: running|ok|failed|cancelled|interrupted, startedAt, finishedAt,
+observations, chats, created, updated, closed, ignored, summary, model, usage: {inputTokens, outputTokens, costUsd},
+error}`. `ignored` counts parts of the model's answer that were not accepted. An activity line: `{id, at, kind, text,
+opportunityId, cycleId}`, `kind` one of `created`, `cycle`, `nothing`, `opportunity.created`, `opportunity.updated`,
+`opportunity.closed`, `feedback`, `paused`, `resumed`, `settings`, `error`.
 
 ## Profile settings
 

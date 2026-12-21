@@ -436,11 +436,19 @@ Every machine runs the same gateway; together they form one network of equals (`
 | Path | Contents |
 |---|---|
 | `durable.sqlite` | Pi Durable: conversations, runs, tool tasks (owned by Pi Durable) |
-| `app.sqlite` | sessions catalogue, memory (FTS5), jobs and run history, approval rules, audit log |
+| `app.sqlite` | sessions catalogue, memory (FTS5), jobs and run history, approval rules, audit log, persistent bots and their opportunities and history |
 | `workspaces/<profile>/` | each local profile's working directory; `uploads/` in it holds what was sent from a client, each upload with its id (kept until removed by hand) |
 | `browser/<profile>/` | browser profile (cookies, logins) and screenshots — treat as sensitive |
 | `ssh/known_hosts` | pinned host keys for remote profiles |
 | `pi-update/` | Pi updates: the Pi installed here ahead of the code (`override.json`), an update between its install and its first start (`upgrade.json`), the store as it was before that start (`durable-before/`), the last try's output (`last-try.log`) and, while one is tried, the test copy |
+
+## Persistent bots
+
+Bots (`docs/PERSISTENT-BOTS.md`) are made, changed, paused and deleted in the nHermes app's Bots section (or through the
+client API, `docs/API.md` "Bots"); there is nothing to configure in config.yaml. A bot uses its profile's model unless
+it has its own, and spends tokens only when its chats have something new: at most one bounded request per heartbeat,
+within its daily token budget (default 200,000), which the app shows with its usage. Its log lines are under the
+`bots` scope (a fixed reason when a cycle fails, never the provider's text). Pause a bot to stop it at once.
 
 ## Backup, restore, upgrade
 

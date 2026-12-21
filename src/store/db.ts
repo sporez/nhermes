@@ -405,6 +405,94 @@ const MIGRATIONS: readonly string[] = [
 	ALTER TABLE attachments RENAME COLUMN bot TO profile;
 	ALTER TABLE projects RENAME COLUMN default_bot_id TO default_profile_id;
 	`,
+	// 26: persistent bots (docs/PERSISTENT-BOTS.md): background assistants made from a profile, what they have read
+	// (cursors), each reflection cycle, the opportunities they keep and their activity. All deleted with their bot.
+	`
+	CREATE TABLE bots (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		role TEXT NOT NULL,
+		focus TEXT NOT NULL,
+		profile TEXT NOT NULL,
+		model TEXT,
+		interval_s INTEGER NOT NULL,
+		enabled INTEGER NOT NULL,
+		sources TEXT NOT NULL,
+		daily_tokens INTEGER NOT NULL,
+		appearance TEXT NOT NULL,
+		notes TEXT NOT NULL DEFAULT '',
+		next_run_at REAL,
+		waiting_since REAL,
+		last_cycle_at REAL,
+		last_checked_at REAL,
+		failures INTEGER NOT NULL DEFAULT 0,
+		last_error TEXT NOT NULL DEFAULT '',
+		created_at REAL NOT NULL,
+		updated_at REAL NOT NULL
+	);
+	CREATE TABLE bot_cursors (
+		bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+		source TEXT NOT NULL,
+		key TEXT NOT NULL,
+		cursor TEXT NOT NULL,
+		updated_at REAL NOT NULL,
+		PRIMARY KEY (bot_id, source, key)
+	);
+	CREATE TABLE bot_cycles (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+		occurrence TEXT NOT NULL UNIQUE,
+		trigger TEXT NOT NULL,
+		status TEXT NOT NULL,
+		started_at REAL NOT NULL,
+		finished_at REAL,
+		observations INTEGER NOT NULL DEFAULT 0,
+		chats INTEGER NOT NULL DEFAULT 0,
+		created INTEGER NOT NULL DEFAULT 0,
+		updated INTEGER NOT NULL DEFAULT 0,
+		closed INTEGER NOT NULL DEFAULT 0,
+		ignored INTEGER NOT NULL DEFAULT 0,
+		summary TEXT NOT NULL DEFAULT '',
+		model TEXT NOT NULL DEFAULT '',
+		input_tokens INTEGER NOT NULL DEFAULT 0,
+		output_tokens INTEGER NOT NULL DEFAULT 0,
+		cost_usd REAL NOT NULL DEFAULT 0,
+		error TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX bot_cycles_bot ON bot_cycles(bot_id, started_at DESC);
+	CREATE TABLE opportunities (
+		id TEXT PRIMARY KEY,
+		bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+		title TEXT NOT NULL,
+		description TEXT NOT NULL,
+		relevance TEXT NOT NULL,
+		next_action TEXT NOT NULL,
+		priority TEXT NOT NULL,
+		status TEXT NOT NULL,
+		evidence TEXT NOT NULL,
+		review_at REAL,
+		expires_at REAL,
+		feedback TEXT,
+		feedback_note TEXT NOT NULL DEFAULT '',
+		feedback_at REAL,
+		merged_into TEXT,
+		closed_reason TEXT NOT NULL DEFAULT '',
+		created_at REAL NOT NULL,
+		updated_at REAL NOT NULL,
+		closed_at REAL
+	);
+	CREATE INDEX opportunities_bot ON opportunities(bot_id, status, updated_at DESC);
+	CREATE TABLE bot_activity (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+		at REAL NOT NULL,
+		kind TEXT NOT NULL,
+		text TEXT NOT NULL,
+		opportunity_id TEXT,
+		cycle_id INTEGER
+	);
+	CREATE INDEX bot_activity_bot ON bot_activity(bot_id, id DESC);
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;
