@@ -45,8 +45,10 @@ export const LIMITS = {
 	maxDailyTokens: 5_000_000,
 	/** A due cycle waits this long at most for running chats to finish. */
 	foregroundWaitS: 15 * 60,
-	completionTimeoutMs: 90_000,
-	maxOutputTokens: 2000,
+	/** Reasoning models are asked to think little; a background cycle can still wait longer than a chat would. */
+	completionTimeoutMs: 180_000,
+	/** Includes a reasoning model's thinking. */
+	maxOutputTokens: 4000,
 	/** Cycles running at once on this gateway. */
 	concurrent: 1,
 	/** After this many failures in a row the bot shows its error. */
@@ -536,7 +538,7 @@ export class Bots {
 			const words = searchWords(collected.observations.map((o) => o.text));
 			const memories = words ? this.d.memory.search(profile, words, { limit: 6 }).map((m) => ({ title: m.title, body: m.body })) : [];
 			const input = { bot: { name: row.name, role: row.role, focus: row.focus }, profile: { name: profile.name, displayName: profile.displayName, instructions: profile.instructions }, notes: row.notes, open, closed, due, memories, observations: collected.observations, clipped: collected.clipped, now: start, timezone: this.d.timezone };
-			const response = await this.d.models.completeSimple(model, { systemPrompt: systemPrompt(input), messages: [{ role: "user", content: userPrompt(input), timestamp: Date.now() }] }, { signal: timeout, maxTokens: LIMITS.maxOutputTokens, maxRetries: 0 });
+			const response = await this.d.models.completeSimple(model, { systemPrompt: systemPrompt(input), messages: [{ role: "user", content: userPrompt(input), timestamp: Date.now() }] }, { signal: timeout, maxTokens: LIMITS.maxOutputTokens, maxRetries: 0, ...(model.reasoning ? { reasoning: "low" as const } : {}) });
 			const usage: Usage = { input: (response.usage?.input ?? 0) + (response.usage?.cacheWrite ?? 0) + (response.usage?.cacheRead ?? 0), output: response.usage?.output ?? 0, cost: response.usage?.cost?.total ?? 0 };
 			if (signal.aborted) throw signal.reason;
 			if (response.stopReason !== "stop") {

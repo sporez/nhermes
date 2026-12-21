@@ -8,7 +8,7 @@ import type { Core } from "../../src/app.ts";
 import { collect, fauxModels, tempDir, testConfig, testCore } from "../helpers.ts";
 
 const reply = (text: string) => fauxAssistantMessage([fauxText(text)]);
-type Seen = { system: string; user: string };
+type Seen = { system: string; user: string; reasoning?: string };
 
 async function setup(dir: string, extra: Parameters<typeof testCore>[1] = {}) {
 	const { models, faux } = fauxModels();
@@ -28,9 +28,9 @@ async function chat(core: Core, faux: FauxProviderHandle, profile: string, text:
 
 /** Queues the bot's answer and records the prompt it was given. */
 function answer(faux: FauxProviderHandle, seen: Seen[], body: (user: string) => object) {
-	faux.setResponses([(context) => {
+	faux.setResponses([(context, options) => {
 		const user = JSON.stringify(context.messages);
-		seen.push({ system: JSON.stringify(context), user });
+		seen.push({ system: JSON.stringify(context), user, ...(options?.reasoning ? { reasoning: options.reasoning } : {}) });
 		return reply(JSON.stringify(body(user)));
 	}]);
 }
@@ -69,6 +69,7 @@ test("a bot finds an opportunity in a chat it may read, then updates it instead 
 		assert.match(seen[0]!.user, /NAS backup failed again/);
 		assert.doesNotMatch(seen[0]!.user, /cook tonight|Secret ephemeral|Memory-off/, "only its sources, and never quick or memory-off chats");
 		assert.match(seen[0]!.system, /you have no tools/);
+		assert.equal(seen[0]!.reasoning, "low", "a reasoning model is asked to think little");
 		let open = core.bots.store.opportunities(bot.row.id, "open");
 		assert.equal(open.length, 1);
 		assert.equal(open[0]!.status, "discovered");

@@ -589,8 +589,8 @@ leaves the messages unread; pausing cancels a cycle in progress with nothing app
 marked interrupted at start; the daily budget and a removed profile stop cycles; owner feedback, dismiss, reopen and
 expiry (`test/bots/bots.test.ts`). The answer checks: evidence must cite what was shown, made-up quotes replaced, only
 the bot's own open ids, limits, redaction, fenced observations (`test/bots/reflect.test.ts`). The client API and its
-events (`test/api/bots.test.ts`), and `scripts/api-fixtures.ts` records them. Not yet run against a real model or a
-deployed gateway; the app's Bots section is steps B6 and B7 of `docs/PERSISTENT-BOTS.md`.
+events (`test/api/bots.test.ts`), and `scripts/api-fixtures.ts` records them. Live (2026-12-21, the owner's main gateway, `xai/grok-4.7`): the first cycle read 81 messages in 8 chats and
+timed out at 90 s, so a cycle now asks a reasoning model for low reasoning and waits up to 180 s; the app's Bots section is steps B6 and B7 of `docs/PERSISTENT-BOTS.md`.
 
 ## Open items
 

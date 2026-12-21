@@ -427,7 +427,7 @@ profile's model, instructions and memory scope are read live at each cycle; edit
   profiles by `Sessions.ownerChats` (the Recent chats rules), never chats with memory off or a chat that is running,
   each message once, at most 8 chats and about 16,000 characters per cycle. Cursors move only with a cycle's result.
 - **A cycle**: nothing new and no review due means no model call and no cycle row. Otherwise one `completeSimple`
-  through Pi's model runtime, tool-free, 90 s, 2,000 output tokens, with the bot's rules, its open opportunities,
+  through Pi's model runtime, tool-free, 180 s, 4,000 output tokens (a reasoning model is asked for low reasoning), with the bot's rules, its open opportunities,
   recent feedback and closed titles, a few memories found by FTS, and the observations as JSON strings inside fences.
 - **Checking the answer** (`reflect.ts`): JSON with at most 5 creates and 20 operations (`create`, `update`, `merge`,
   `resolve`, `expire`) on the bot's own open opportunities; evidence must cite a message shown in this cycle, and a
