@@ -592,7 +592,8 @@ the bot's own open ids, limits, redaction, fenced observations (`test/bots/refle
 events (`test/api/bots.test.ts`), and `scripts/api-fixtures.ts` records them. Live (2026-12-21, the owner's main gateway, `xai/grok-4.7`): the first cycle read 81 messages in 8 chats and
 timed out at 90 s; with low reasoning and 180 s, three bots on that gateway (from the
 profiles main, ops and ha) each found a real open follow-up in their first cycles, with evidence quoted from the chats, at
-about 5,000-10,000 input and 1,000 output tokens a cycle; a later cycle that saw the same subject again left it as it was; in the nHermes app (2026-12-21) the Bots section lists those three bots and their
+about 5,000-10,000 input and 1,000 output tokens a cycle; a later cycle that saw the same subject again left it as it was; at the profile's own `high` thinking,
+with no output or time limit of ours, the same 81 messages took 65 s and 3,510 output tokens; in the nHermes app (2026-12-21) the Bots section lists those three bots and their
 opportunities from that gateway; the app's views were checked against its test gateway on the Mac and the iPhone
 simulator, but Reflect Now, Pause, feedback and opening a quoted chat were not yet tried by hand.
 
