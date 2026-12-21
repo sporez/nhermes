@@ -407,3 +407,17 @@ test("each new bot gets a colour far from the others'", async () => {
 		await cleanup();
 	}
 });
+
+test("a bot on a subscription gets room for every look of the day; one on a key a smaller budget", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { core } = await setup(dir);
+	try {
+		assert.equal(core.bots.create({ profile: "main", name: "Key" }).row.daily_tokens, 1_000_000);
+		(core.models as unknown as { isUsingOAuth: (p: string) => boolean }).isUsingOAuth = (p) => p === "faux";
+		assert.equal(core.bots.create({ profile: "main", name: "Signed in" }).row.daily_tokens, 5_000_000);
+		assert.equal(core.bots.create({ profile: "main", name: "Chosen", dailyTokens: 50_000 }).row.daily_tokens, 50_000);
+	} finally {
+		await core.close();
+		await cleanup();
+	}
+});

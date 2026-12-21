@@ -310,6 +310,11 @@ export class Logins {
 		return out;
 	}
 
+	/** Whether a provider is used through a sign-in (a subscription) rather than a key billed by the token. */
+	usesSignIn(providerId: string): boolean {
+		return this.status(providerId).kind === "oauth";
+	}
+
 	/** Stored or ambient credentials only; never refreshes a token. */
 	private status(providerId: string): LoginStatus {
 		const src = this.models as unknown as StatusSource;

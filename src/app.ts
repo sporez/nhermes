@@ -534,7 +534,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	if (folded.length > 0) log.info("moved profile overrides into config.yaml", { profiles: folded });
 
 	// Before any run resumes, so a bot's conversation finds its prompt and tools.
-	bots = new Bots({ db, profiles, sessions: late.sessions, engine, chatIndex, tools: botFeature.bots ?? [], models, hub, timezone: config.timezone, modelExists: selfServices.modelExists, tickMs: options.botTickMs });
+	bots = new Bots({ db, profiles, sessions: late.sessions, engine, chatIndex, tools: botFeature.bots ?? [], models, hub, timezone: config.timezone, modelExists: selfServices.modelExists, usesSignIn: (p) => logins.usesSignIn(p), tickMs: options.botTickMs });
 	sessions.setBotAgent((row) => bots?.agent(row));
 	push.start();
 	engine.resume();

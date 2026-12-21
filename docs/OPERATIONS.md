@@ -447,7 +447,7 @@ Every machine runs the same gateway; together they form one network of equals (`
 Bots (`docs/PERSISTENT-BOTS.md`) are made, changed, paused and deleted in the nHermes app's Bots section (or through the
 client API, `docs/API.md` "Bots"); there is nothing to configure in config.yaml. Talk to a bot in its chat: what you
 tell it to watch or stop is kept in its notes. A bot uses its profile's model unless it has its own, and its background
-looks spend tokens only when its chats have something new, within its daily token budget (default 1,000,000), which the app
+looks spend tokens only when its chats have something new, within its daily token budget (default 5,000,000 on a provider you signed in to, 1,000,000 on one that takes a key), which the app
 shows with its usage. Its chat is not limited. A bot can write to you first; its settings have a switch for that. Its log lines are under the
 `bots` scope (a fixed reason when a cycle fails, never the provider's text). Pause a bot to stop it at once.
 

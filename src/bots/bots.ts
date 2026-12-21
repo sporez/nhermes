@@ -47,7 +47,9 @@ export const LIMITS = {
 	minIntervalS: 5 * 60,
 	maxIntervalS: 7 * 86400,
 	defaultIntervalS: 3600,
-	defaultDailyTokens: 1_000_000,
+	/** A guard against a bot that runs away, not a ration: a heavy look takes about 100,000 tokens, and there are 24 a day.
+	 * On a subscription that costs nothing more, so the default leaves room for all of them; a key is billed by the token. */
+	defaultDailyTokens: { subscription: 5_000_000, key: 1_000_000 },
 	minDailyTokens: 10_000,
 	maxDailyTokens: 20_000_000,
 	/** A due look waits this long at most for running chats to finish. */
@@ -125,6 +127,8 @@ export type BotsDeps = {
 	hub: Hub;
 	timezone: string;
 	modelExists: (ref: string) => boolean;
+	/** Whether a provider is used through a sign-in (a subscription) rather than a key. */
+	usesSignIn: (provider: string) => boolean;
 	/** How often due bots are looked for (tests drive `tick()` themselves). */
 	tickMs?: number;
 	now?: () => number;
@@ -264,6 +268,7 @@ export class Bots {
 	create(input: BotInput): BotView {
 		const profile = this.localProfile(this.text(input.profile, "profileId", 80, true)!);
 		const name = this.text(input.name, "name", LIMITS.name, true)!;
+		const model = this.checkModel(input.model) ?? null;
 		const at = this.now();
 		const id = this.store.newId(name);
 		// A look of its own: the hue farthest from the other bots' (ties broken by the id), and a shape and eyes drawn
@@ -276,11 +281,11 @@ export class Bots {
 			role: this.text(input.role, "role", LIMITS.role) ?? "",
 			focus: this.text(input.focus, "focus", LIMITS.focus) ?? "",
 			profile: profile.name,
-			model: this.checkModel(input.model) ?? null,
+			model,
 			interval_s: this.interval(input.intervalMinutes) ?? LIMITS.defaultIntervalS,
 			enabled: input.enabled === false ? 0 : 1,
 			sources: JSON.stringify(input.sources ? this.checkSources(input.sources) : [{ kind: "chats", profiles: [profile.name] }]),
-			daily_tokens: this.budget(input.dailyTokens) ?? LIMITS.defaultDailyTokens,
+			daily_tokens: this.budget(input.dailyTokens) ?? LIMITS.defaultDailyTokens[this.d.usesSignIn(model ? splitModel(model).provider : profile.model.provider) ? "subscription" : "key"],
 			appearance: JSON.stringify(this.appearance(input.appearance, { hue, shape: (seed >>> 8) % 4, eyes: EYES[(seed >>> 16) % EYES.length]! })),
 			notes: "",
 			// Its first look is at once.

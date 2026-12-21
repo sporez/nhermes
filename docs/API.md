@@ -167,7 +167,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `rooms.disband` | `DELETE /rooms/:id` | | Stops the turn going and closes the room for good; its log and sessions stay. `{room}` |
 | `bots.list` | `GET /bots` | | `{items: [Bot]}`, oldest first. See Bots (feature `bots`) |
 | `bots.get` | `GET /bots/:id` | | `{bot}` |
-| `bots.create` | `POST /bots` | | `profileId`, `name`, `role?`, `focus?`, `model?` (`"provider/id"`; null follows the profile), `intervalMinutes?` (60; 5 to 10080), `sources?` (default: the profile's own chats), `dailyTokens?` (1000000), `appearance?`, `reachOut?` (true), `enabled?`. `{bot}`. Its first look is at once |
+| `bots.create` | `POST /bots` | | `profileId`, `name`, `role?`, `focus?`, `model?` (`"provider/id"`; null follows the profile), `intervalMinutes?` (60; 5 to 10080), `sources?` (default: the profile's own chats), `dailyTokens?` (5000000 when its model's provider is signed in to, 1000000 when it takes a key), `appearance?`, `reachOut?` (true), `enabled?`. `{bot}`. Its first look is at once |
 | `bots.update` | `PATCH /bots/:id` | | The same fields; `enabled: false` pauses (stopping a cycle going) and `true` resumes. `{bot}` |
 | `bots.chat` | `POST /bots/:id/chat` | | The bot's one ongoing chat, made if there is none: `{session}`. From there it is an ordinary chat (`sessions.subscribe`, `sessions.submit`, `sessions.turns`, …) (feature `bots.chat`) |
 | `bots.seen` | `POST /bots/:id/seen` | | The owner has the bot's chat open: `unread` becomes 0. `{bot}` |
