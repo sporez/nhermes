@@ -95,7 +95,7 @@ Each lands as a tested commit with its docs.
 - [x] **T2 Looks with tools:** Durable runs, news lists, the bot's tools, the guard, budgets between steps, restarts.
 - [x] **T3 The chat:** one thread per bot, its prompt, cards, hand-offs, notes from what the owner says.
 - [x] **T4 Writing first:** `tell_owner`, limits, seen and unread, notifications in the bot's name.
-- [ ] **T5 App:** the chat as a bot's main view, the details behind it, cards, unread, notifications.
+- [x] **T5 App:** the chat as a bot's main view, the details behind it, cards, unread, notifications.
 
 ## Later
 
