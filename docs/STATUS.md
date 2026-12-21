@@ -599,7 +599,9 @@ left undone, left out a purchase already settled elsewhere and an instruction pl
 the chat; there it offered a hand-off when asked to act, and closed and noted what it was told to stop raising. The
 nHermes app (2026-12-21), by hand on its test gateway in an iPhone simulator, light and dark: making a bot opens its chat,
 a bot writing first shows an unread badge that clears when opened, both cards and their buttons, a hand-off as an unsent
-draft, Discuss, opening a quoted chat, Look Now, Pause, Resume, the "can message you first" switch, and deleting.
+draft, Discuss, opening a quoted chat, Look Now, Pause, Resume, the "can message you first" switch, and deleting. On the
+owner's gateways the same day: 1,420 messages of 117 chats indexed at the update, no model call without news, and one look
+over a week of real chats (12 chats, 32 steps, 104 s, 88,000 input tokens, $0.30) that found nothing worth adding.
 
 ## Open items
 
