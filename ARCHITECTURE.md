@@ -279,10 +279,17 @@ Conversation history stays in Pi Durable and is not copied into memory.
 question and the start of the last answer. Jobs, delegated tasks, archived chats, chats with a member's
 profile, project chats and work a member started are left out. The section is worked out at the chat's first prompt and kept
 in `sessions.recap`. Assigning a chat to a project invalidates cached lists containing it. Chats from
-before this feature keep `''`. `chat_search` (whole text of the latest 40 chats, titles and last answers
-of older ones) and `chat_read` (one chat in pages, latest first) reach the rest, limited to the same chats.
+before this feature keep `''`. `chat_search` (every message, through the search index) and `chat_read`
+(one chat in pages, latest first) reach the rest, limited to the same chats.
 In the panel: Recent chats in the profile editor, the section in its System prompt view, and each chat's
 saved list under Sessions.
+
+**Search index.** `core/chat-index.ts` keeps every message the owner or a profile wrote in `app.chat_messages` with an
+FTS5 index, by chat and position. It is derived: Durable stays the source of truth, a chat is indexed from where it
+stopped whenever it is newer than its index (at start, when a run ends, and before a search), and it can be rebuilt by
+emptying the two tables. Tool output and reasoning are left out, known secrets are redacted before storing, chats that
+are not kept are never indexed, and a trigger removes a deleted chat's messages. Who may see a chat is decided at each
+query with the Recent chats rules. It matches words (and their forms), not meaning.
 
 **Quick chats.** Two per-chat options on `app.sessions`, set when the chat is created. An ephemeral chat
 (`ephemeral`) is left out of every list and every other chat's recap and search, its profile gets no

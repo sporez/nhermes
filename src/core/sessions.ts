@@ -75,7 +75,7 @@ export const EPHEMERAL_IDLE_S = 24 * 3600;
 export type RemoteSessionHooks = { running: (id: string) => boolean; deleted: (row: SessionRow) => Promise<void> };
 
 /** A profile's chats with the owner (`Sessions.ownerChats`); its one parameter is the profile. */
-const OWNER_CHAT =
+export const OWNER_CHAT =
 	"profile = ? AND deleted = 0 AND archived = 0 AND ephemeral = 0 AND kind = 'chat' AND remote_node IS NULL AND project_id IS NULL AND project_relay = 0 AND message_count > 0 AND (source NOT LIKE 'member:%' OR source LIKE 'member:%:owner')";
 
 const SHARED_CHAT = "project_id = ? AND id != ? AND deleted = 0 AND archived = 0 AND ephemeral = 0 AND kind = 'chat' AND project_private = 0";

@@ -493,6 +493,35 @@ const MIGRATIONS: readonly string[] = [
 	);
 	CREATE INDEX bot_activity_bot ON bot_activity(bot_id, id DESC);
 	`,
+	// 27: the search index over the owner's chats (src/core/chat-index.ts), derived from the transcripts. A deleted chat
+	// leaves it at once, whatever deletes it.
+	`
+	CREATE TABLE chat_messages (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+		row INTEGER NOT NULL,
+		role TEXT NOT NULL,
+		at REAL NOT NULL,
+		text TEXT NOT NULL,
+		UNIQUE (session_id, row)
+	);
+	CREATE TABLE chat_index (
+		session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+		row INTEGER NOT NULL,
+		at REAL NOT NULL
+	);
+	CREATE VIRTUAL TABLE chat_messages_fts USING fts5(text, content='chat_messages', content_rowid='id', tokenize='porter unicode61');
+	CREATE TRIGGER chat_messages_ai AFTER INSERT ON chat_messages BEGIN
+		INSERT INTO chat_messages_fts(rowid, text) VALUES (new.id, new.text);
+	END;
+	CREATE TRIGGER chat_messages_ad AFTER DELETE ON chat_messages BEGIN
+		INSERT INTO chat_messages_fts(chat_messages_fts, rowid, text) VALUES ('delete', old.id, old.text);
+	END;
+	CREATE TRIGGER sessions_unindex AFTER UPDATE OF deleted ON sessions WHEN new.deleted = 1 BEGIN
+		DELETE FROM chat_messages WHERE session_id = new.id;
+		DELETE FROM chat_index WHERE session_id = new.id;
+	END;
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

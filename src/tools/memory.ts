@@ -16,8 +16,6 @@ import { formatItem, type MemoryStore } from "../memory/memory.ts";
 const PINNED_BUDGET = 2500;
 /** Characters kept of a recent chat's last question and last answer in the prompt. */
 const RECAP_SNIPPET = 200;
-/** Latest chats whose whole transcript chat_search reads (older ones match on title and last answer only). */
-const SEARCH_DEPTH = 40;
 /** Characters of transcript chat_read returns per page. */
 const READ_PAGE = 16_000;
 /** Characters kept of one message in chat_read. */
@@ -164,7 +162,7 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 
 	const search = defineTool({
 		name: "chat_search",
-		description: `Search your earlier chats with the owner by words. Reads the whole text of your latest ${SEARCH_DEPTH} chats, and titles and last answers of older ones. Returns chat ids for chat_read.`,
+		description: "Search every message of your earlier chats with the owner by words. Matches words, not meaning: try other words for the same thing. Returns chat ids for chat_read.",
 		parameters: Type.Object({ query: Type.String(), limit: Type.Optional(Type.Number()) }),
 		replay: "safe",
 		execute: async (args, api) => {
@@ -177,23 +175,14 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 			if (words.length === 0) return text("Give some words to search for.");
 			const limit = Math.min(Math.max(1, args.limit ?? 8), 20);
 			const hits = new Map<string, string>();
-			const seen = new Set<string>();
-			for (const c of sessions.ownerChats(profile.name, { limit: SEARCH_DEPTH, except: here })) {
-				seen.add(c.id);
-				const rows = (await sessions.rows(c.id)).filter((r) => (r.role === "user" || r.role === "assistant") && r.text.trim());
-				const all = `${c.title}\n${rows.map((r) => r.text).join("\n")}`.toLowerCase();
-				if (!words.every((w) => all.includes(w))) continue;
-				const where = rows.find((r) => r.text.toLowerCase().includes(words[0]!));
-				const at = where ? Math.max(0, where.text.toLowerCase().indexOf(words[0]!) - 80) : 0;
-				hits.set(c.id, `- ${heading(c)}: ${JSON.stringify(clip(where ? where.text.slice(at) : c.preview, 240))}`);
-				if (hits.size >= limit) break;
+			for (const m of await late.chatIndex().search({ profiles: [profile.name] }, args.query, { limit, perChat: 1, except: here })) {
+				const c = sessions.ownerChat(profile.name, m.session_id);
+				if (c) hits.set(c.id, `- ${heading(c)}: ${JSON.stringify(clip(m.snippet, 400))}`);
 			}
-			if (hits.size < limit) {
-				for (const c of sessions.ownerChats(profile.name, { limit: 200, except: here, search: words.join(" ") })) {
-					if (seen.has(c.id)) continue;
-					hits.set(c.id, `- ${heading(c)}: ${JSON.stringify(clip(c.preview, 240))}`);
-					if (hits.size >= limit) break;
-				}
+			// A chat whose title or last answer has the words, though no one message does.
+			for (const c of sessions.ownerChats(profile.name, { limit, except: here, search: words.join(" ") })) {
+				if (hits.size >= limit) break;
+				if (!hits.has(c.id)) hits.set(c.id, `- ${heading(c)}: ${JSON.stringify(clip(c.preview, 240))}`);
 			}
 			const allowed = [...hits].filter(([id]) => sessions.ownerChat(profile.name, id)).map(([, hit]) => hit);
 			return text(allowed.join("\n") || "No earlier chats match.");

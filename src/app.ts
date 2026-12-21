@@ -18,6 +18,7 @@ import { Rooms } from "./core/rooms.ts";
 import { Scheduler } from "./core/scheduler.ts";
 import { type ChatScope, Sessions } from "./core/sessions.ts";
 import { ChatTitles } from "./core/chat-titles.ts";
+import { ChatIndex } from "./core/chat-index.ts";
 import { gatewayFilesPattern } from "./core/policy.ts";
 import { JevReviewer, ReviewLog } from "./core/review.ts";
 import { Secrets } from "./core/secrets.ts";
@@ -95,6 +96,8 @@ export type Core = {
 	/** The owner's live views of spaces, here and on members (src/spaces/viewer.ts). */
 	viewer: SpaceViewer;
 	memory: MemoryStore;
+	/** Search over every message of the owner's chats. */
+	chatIndex: ChatIndex;
 	skills: Skills;
 	scheduler: Scheduler;
 	/** Persistent bots: background assistants made from profiles, and their heartbeat (docs/PERSISTENT-BOTS.md). */
@@ -193,7 +196,7 @@ export type CoreOptions = {
 };
 
 /** Services features may reach at call time (they are created after the engine opens). */
-export type LateServices = { sessions: () => Sessions; profiles: () => Profiles; attachments: () => Attachments; agentFor: (profile: Profile, scope?: ChatScope) => AgentChange; config: Config; db: AppDb; hub: Hub; spaces: () => Spaces; /** Ports this gateway's web server answers on (its panel is on them). */ ownPorts: () => number[] };
+export type LateServices = { sessions: () => Sessions; chatIndex: () => ChatIndex; profiles: () => Profiles; attachments: () => Attachments; agentFor: (profile: Profile, scope?: ChatScope) => AgentChange; config: Config; db: AppDb; hub: Hub; spaces: () => Spaces; /** Ports this gateway's web server answers on (its panel is on them). */ ownPorts: () => number[] };
 
 export async function loadModels(config: Config): Promise<Models> {
 	const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
@@ -325,7 +328,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	mcpTools = new McpTools({ servers: mcp, toolGroups, configs: () => config.mcp.servers, shared: { roster: mcpRoster, call: (entry, tool, args, opts) => callShared(members, entry, tool, args, opts) } });
 	mcpRoster.onChange(() => mcpTools?.republish());
 	mcp.onToolsChanged(() => mcpTools?.republish());
-	const late: LateServices = { sessions: () => sessions!, profiles: () => profiles, attachments: () => attachments, agentFor, config, db, hub, spaces: () => spaces, ownPorts };
+	const late: LateServices = { sessions: () => sessions!, chatIndex: () => chatIndex, profiles: () => profiles, attachments: () => attachments, agentFor, config, db, hub, spaces: () => spaces, ownPorts };
 
 	const delegation = delegateExtension({
 		sessions: late.sessions,
@@ -345,6 +348,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	});
 	toolGroups.set("delegate", delegation.tools);
 	const memory = new MemoryStore(db);
+	const chatIndex = new ChatIndex(db, () => sessions!);
 	const projects = new Projects(db, hub, late.sessions);
 	const projectContext = new ProjectContext(projects, late.sessions, () => memberChats);
 	const contextTools = projectTools(late, projectContext);
@@ -525,6 +529,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	if (reattached > 0) log.info("re-attached interrupted runs", { count: reattached });
 	// Ephemeral chats left idle (their app quit or crashed with them open) are deleted.
 	sessions.startSweep();
+	chatIndex.start(hub);
 	rooms = new Rooms({ db, engine, sessions, profiles, hub, notifier, approvals, members, memberChats });
 	rooms.start();
 	const bots = new Bots({ db, profiles, sessions: late.sessions, memory, models, hub, timezone: config.timezone, modelExists: selfServices.modelExists, tickMs: options.botTickMs });
@@ -553,6 +558,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		spaces,
 		viewer,
 		memory,
+		chatIndex,
 		skills,
 		scheduler,
 		bots,
@@ -591,6 +597,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			piUpdates.stop();
 			catalogs.stop();
 			titles.close();
+			chatIndex.stop();
 			push.stop();
 			apns.close();
 			memberChats.close();
