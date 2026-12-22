@@ -1,6 +1,7 @@
 // Notifications: a small interface with Pushover as the first transport. Messages are trimmed and never
 // carry secrets the logger knows about.
 import { logger, redact } from "../log.ts";
+import { plainText } from "./plain.ts";
 
 const log = logger("notify");
 
@@ -79,7 +80,7 @@ export class PushoverNotifier implements Notifier {
 			token: this.token,
 			user: this.user,
 			title: redact(n.title).slice(0, 250),
-			message: redact(n.message).slice(0, 1024) || "(empty)",
+			message: plainText(redact(n.message)).slice(0, 1024) || "(empty)",
 			priority: String(n.priority ?? 0),
 		});
 		if (n.url) body.set("url", n.url.slice(0, 512));

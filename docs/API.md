@@ -1322,7 +1322,8 @@ never comes back. A token Apple says is gone is removed.
 
 Chat alerts keep a short topic in the heading with the profile. Their body starts with the final answer,
 the question, the approval reason or the failure. The full command stays in the approval card. When
-naming is still pending, a shortened opening line provides context without delaying the notification.
+naming is still pending, a shortened opening line provides context without delaying the notification. Markdown
+is taken out of the body (a banner shows its text as it is).
 
 Each notification carries `aps` (alert, sound, `category`, `thread-id`: the chat, `interruption-level`) and
 `nh: {kind, gateway, sessionId?, profileId?, approvalId?, provider?, mcpServer?, node?}`. `kind`: `approval` (category

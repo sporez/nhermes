@@ -19,6 +19,7 @@ import type { Members } from "../federation/members.ts";
 import type { MemberChats } from "../federation/chats.ts";
 import { logger, redact } from "../log.ts";
 import type { Notifier } from "../notify/notifier.ts";
+import { plainText } from "../notify/plain.ts";
 import { createPeerSession, type PeerTarget, runOnPeer } from "../remote/peer.ts";
 import type { AppDb } from "../store/db.ts";
 import { type Approvals, fromMachine } from "./approvals.ts";
@@ -416,7 +417,7 @@ export class Rooms {
 		const last = replies[replies.length - 1];
 		if (!last) return;
 		const who = room.members.find((m) => m.member_id === last.payload.member_id);
-		const line = `${who?.display_name || who?.handle || "A profile"}: ${String(last.payload.text).replace(/\s+/g, " ")}`;
+		const line = `${who?.display_name || who?.handle || "A profile"}: ${plainText(redact(String(last.payload.text))).replace(/\s+/g, " ")}`;
 		const more = replies.length > 1 ? ` (${replies.length} replies)` : "";
 		await this.d.notifier.send({ title: `${room.name}${more}`, message: line.slice(0, 1000) }).catch((error) => log.warn("room notification not sent", { room: room.room_id, error: String(error).slice(0, 200) }));
 	}

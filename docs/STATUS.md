@@ -502,7 +502,8 @@ retried about 2 s later on Pi 1.10.0 and every call carries the timeout. Live: n
   a disabled setting cancelling an in-flight request, failure handling, owner-only input, redaction
   and propagation of a member's late title to a client that already closed the chat.
 - Fake APNs tests check compact headings, final replies after progress messages on local and relayed
-  chats, questions, errors and quiet replacements. The power rule test confirms that a match still asks
+  chats, questions, errors and quiet replacements, and bodies with their Markdown taken out after secrets
+  are redacted and before the text is cut (`test/notify/plain.test.ts` has the forms). The power rule test confirms that a match still asks
   for approval while the banner keeps the command private.
 - Local panel check in light and dark with throwaway gateways. Saved a separate model and switched back
   to the chat model, reloading after each save. No live provider or Apple delivery was used.

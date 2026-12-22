@@ -163,6 +163,19 @@ test("a failure leads with its reason and redacts the topic before shortening it
 	assert.deepEqual(error.body.aps.alert, { title: "Main · Failed · Network check [redacted]", body: "Connection failed for [redacted]." });
 });
 
+test("Markdown reaches the banner as words, taken out before the text is cut and after secrets are", async () => {
+	const secret = "apns_test_*secret*_value_7c1d";
+	registerSecret(secret);
+	const session = await core.sessions.create("main", { title: "Oak" });
+	faux.setResponses([fauxAssistantMessage([fauxText(`**Done.** Used \`${secret}\`.\n\n* **Oak** ${"word ".repeat(52)}**and a long bold ending that the cut splits**`)])]);
+	await core.sessions.submit(session.id, "Check the oak");
+	const done = await apple.next((s) => s.body.nh.sessionId === session.id && s.body.nh.kind === "turn");
+	const { body } = done.body.aps.alert as { body: string };
+	assert.ok(body.startsWith("Done. Used [redacted].\n\n• Oak word"), body);
+	assert.ok(!body.includes("*"), body);
+	assert.ok(!JSON.stringify(done.body).includes("secret"));
+});
+
 test("a token Apple calls gone is removed; scheduled results and the notify tool go out; no secret leaves", async () => {
 	const gone = await api()<{ device: { id: string } }>("POST /devices", { token: TOKEN_GONE, platform: "macos", environment: "production", bundleId: "com.example.nhermes" });
 	apple.gone.add(TOKEN_GONE);

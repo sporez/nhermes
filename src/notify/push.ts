@@ -10,6 +10,7 @@ import type { Hub, SessionEvent } from "../core/events.ts";
 import type { SessionRow, Sessions } from "../core/sessions.ts";
 import { logger, redact } from "../log.ts";
 import type { Notification, OptionalNotifier } from "./notifier.ts";
+import { plainText } from "./plain.ts";
 
 const log = logger("push");
 
@@ -106,11 +107,12 @@ export class Push implements OptionalNotifier {
 		const profileId = n.profile ?? row?.profile;
 		const profile = profileId ? (this.o.profiles.get(profileId)?.displayName ?? profileId) : undefined;
 		const kind: PushKind = n.signIn ? "signin" : n.priority === 1 ? "error" : row?.kind === "job" ? "cron" : "notice";
+		const text = plainText(redact(n.message));
 		const reached = await this.pushAll({
 			kind,
 			title: profile ? `${profile} · ${n.title}` : n.title,
-			body: n.message.slice(0, 300),
-			text: n.message.slice(0, 1200),
+			body: text.slice(0, 300),
+			text: text.slice(0, 1200),
 			...(n.sessionId ? { sessionId: n.sessionId } : {}),
 			...(profileId ? { profileId } : {}),
 			...(n.signIn && "provider" in n.signIn ? { provider: n.signIn.provider, node: n.signIn.node, collapse: `signin-${n.signIn.node}-${n.signIn.provider}` } : {}),
@@ -147,9 +149,9 @@ export class Push implements OptionalNotifier {
 		const { row, profileId, profile, title } = this.about(r.sessionId, r.profile);
 		if (drivenElsewhere(row)) return;
 		// Lead with the actual question. Keep raw commands in the chat, even when the rule has no description.
-		const what = redact(r.kind === "question"
+		const what = plainText(redact(r.kind === "question"
 			? r.questions.map((q) => q.prompt.trim()).filter(Boolean).join("\n") || r.caption || r.description
-			: r.description.trim() || "A command is waiting for your decision.");
+			: r.description.trim() || "A command is waiting for your decision."));
 		const reached = await this.pushAll({
 			kind: r.kind,
 			title: heading(profile, title, r.kind === "question" ? "Question" : "Approval"),
@@ -187,7 +189,7 @@ export class Push implements OptionalNotifier {
 		if (!row || (row.kind !== "chat" && row.kind !== "bot") || drivenElsewhere(row)) return;
 		if (e.status === "interrupted") return;
 		const failed = e.status === "error";
-		const text = redact(failed ? e.error?.trim() || "The turn failed." : e.text.trim() || "Done");
+		const text = failed ? redact(e.error?.trim() || "The turn failed.") : plainText(redact(e.text)) || "Done";
 		await this.pushAll({
 			kind: failed ? "error" : "turn",
 			title: heading(profile, title, failed ? "Failed" : undefined),
