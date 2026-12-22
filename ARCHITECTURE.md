@@ -445,7 +445,8 @@ instructions and memory are read live; editing a bot never writes config.yaml.
   turned on for it, checked again at every call. The guard refuses a bot's conversation any other tool (`Bots.refuse`) before the
   approval rules are reached. Evidence must name a message the bot may read; a quote not in it is replaced by the message.
 - **Writing first**: `tell_owner` posts a note into the bot's chat as a submission (`user.from` kind `bot`), and the bot
-  answers there with that chat's context, so what the owner reads is one voice. `bot_messages` records it: once per look,
+  answers there with that chat's context, so what the owner reads is one voice. For that one turn the chat has neither notes,
+  list nor tools: the look is still going and may have noted already that the owner was told. `bot_messages` records it: once per look,
   at most 4 a day, not the same thing again within a day, and the bot is told whether its last message was seen.
 - **Reliability**: an occurrence key per look (`bot_cycles.occurrence`, unique); Durable carries on a look a restart cut
   off and the gateway follows it again; its cursors, kept with the cycle, move only when it finishes; pausing or deleting

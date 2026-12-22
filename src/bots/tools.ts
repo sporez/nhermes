@@ -333,8 +333,8 @@ export function botsFeature(late: LateServices): Feature {
 
 	const tell = defineTool({
 		name: "tell_owner",
-		description: "Tell the owner something now: you write to them in your chat, and their phone buzzes. Once per look, so put everything worth saying in it. Write what they should know and why now, with the facts; you phrase it in the chat itself.",
-		parameters: Type.Object({ note: Type.String({ description: "What to tell them, for yourself" }), opportunities: Type.Optional(Type.Array(Type.String(), { description: "The ids on your list it is about" })) }),
+		description: "Tell the owner something now: you write to them in your chat, and their phone buzzes. Once per look, so put everything worth saying in it.",
+		parameters: Type.Object({ note: Type.String({ description: "What to say, written to them: what you noticed, the facts that matter, why now, and what you suggest. The chat gets nothing else, so leave nothing out" }), opportunities: Type.Optional(Type.Array(Type.String(), { description: "The ids on your list it is about" })) }),
 		execute: async (args, api) => {
 			const { bot, cycle } = caller(api.conversationId as number);
 			if (cycle === null) throw new Error("this look is over");

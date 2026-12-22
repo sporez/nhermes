@@ -611,6 +611,13 @@ draft, Discuss, opening a quoted chat, Look Now, Pause, Resume, the "can message
 owner's gateways the same day: 1,420 messages of 117 chats indexed at the update, no model call without news, and one look
 over a week of real chats (12 chats, 32 steps, 104 s, 88,000 input tokens, $0.30) that found nothing worth adding.
 
+Leaving the decisions to the bot (2026-12-22, `xai/grok-4.7` at high thinking, invented chats, four looks a run, two runs each):
+the looser prompt found the same things as the checklist it replaced with about 20% fewer tokens (95,000 against 120,000); once
+of two it let a detail go that the checklist kept (that an appointment had to be an urgent one). With an invented listings
+server (two runs): both found a price drop that a profile's own scan in the chats had missed, set it against the limit the owner had named, and set
+themselves looks; "come back to me tonight at 9" in the chat set one. A look with a server took up to 34 steps and 6 minutes.
+Writing first was often about nothing until the chat stopped seeing the look's notes while it writes; then six of six were whole.
+
 ## Open items
 
 - Pick a second VM for `ops` (real remote host) and, if wanted, move the Mac peer to a VM.

@@ -176,7 +176,7 @@ Each lands as a tested commit with its docs, and the gateway part ships before t
   server does not fail a look; editing chats in an older app keeps the servers.
 - [x] **M3 Pace:** looks at every heartbeat for a bot with servers, `look_again`, its time and reason in the bot's status. Tests:
   the bounds; a chat still wakes it early; the budget stops it; a bot without servers makes no more model calls than today.
-- [ ] **M4 App:** the server list in a bot's settings, the question for outside servers, evidence without a chat, activity naming
+- [x] **M4 App:** the server list in a bot's settings, the question for outside servers, evidence without a chat, activity naming
   servers, when and why it looks next. Mac, iPhone, iPad, light and dark; contract fixtures.
 - [ ] **M5 Live:** the owner's bots, with whichever servers they turn on. After a few days: looks, tokens, messages, marks.
 

@@ -42,7 +42,7 @@ const CHAT = [
 	"- Your looks see only the last few messages of this chat. What they will need from it (what the owner wants from you, a plan, a date, a decision, something done) goes into your notes and your list before you answer.",
 	"- Speak of things by what they are, without ids, refs or tool names. show_opportunity shows one from your list as a card the owner can act on.",
 	"- When the owner wants something done, do not pretend to do it: suggest_handoff gives them a ready-made message to one of the profiles, which has the tools.",
-	`- A message that starts with ${JSON.stringify(TELL_HEADER)} is a note from your own background look, which the owner does not see. Write to them now, as if you had just thought of it: in a few sentences, fitted to what you two said last. They know nothing of it yet, so say what you noticed before what you would do about it. It has to be said now: do not put it off or answer the note. Do not mention a note, a look or a background.`,
+	`- A message that starts with ${JSON.stringify(TELL_HEADER)} is what you decided, on your own, to tell the owner. They do not see it. Write it to them.`,
 ];
 
 /** A background look. What to do with it is the bot's to judge (docs/BOT-MCP.md "Principle"): keep rules out of here. */
@@ -82,6 +82,16 @@ function opportunityLine(o: OpportunityRow, timezone: string, looking: boolean):
 	if (o.feedback) parts.push(`  They marked it ${o.feedback === "useful" ? "useful" : "not useful"}${o.feedback_note ? `: ${JSON.stringify(clip(o.feedback_note, 200))}` : "."}`);
 	return parts.join("\n");
 }
+
+/**
+ * What the chat is told, in place of its notes and list, while it writes to the owner first. The look that decided to is
+ * still going, and has often noted by now that they were told: with that in view the chat would hold back, or answer the note.
+ */
+export const TELLING = [
+	"## You are writing to them first, now",
+	"The last message is what you decided to tell them. They have not seen it and know nothing of it yet. Write it to them as if it had just come to you: what you noticed, with the facts that matter, then what you suggest. A few sentences, fitted to what you two said last.",
+	"Do not look anything up, do not hold back, and do not mention a note, a look or a background: whatever you write now is the whole message, and it is sent as it is.",
+].join("\n");
 
 export type BotStatePrompt = {
 	kind: "chat" | "work";

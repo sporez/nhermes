@@ -24,7 +24,7 @@ import type { ToolRegistration } from "@earendil-works/pi-durable";
 import { logger, redact } from "../log.ts";
 import type { AppDb } from "../store/db.ts";
 import { BotError, type BotInput, BotSettings, distinctHue, LIMITS } from "./settings.ts";
-import { identityPrompt, lookPrompt, statePrompt, tellMessage } from "./prompts.ts";
+import { identityPrompt, lookPrompt, statePrompt, TELL_HEADER, TELLING, tellMessage } from "./prompts.ts";
 import type { BotServers, ServerView } from "./servers.ts";
 import { type BotSource, ChatSource, type News } from "./sources.ts";
 import {
@@ -481,7 +481,19 @@ export class Bots {
 		return bot && identityPrompt(bot, session.kind === "bot-work" ? "work" : "chat", { today, timezone: this.d.timezone, reachOut: bot.reach_out === 1 });
 	}
 
-	statePrompt(session: SessionRow): string | undefined {
+	/** Whether the bot's chat is on the turn that writes to the owner first: its latest message is the look's. */
+	private async telling(session: SessionRow): Promise<boolean> {
+		if (session.kind !== "bot") return false;
+		for (const e of (await this.d.sessions().entriesOf(session.conversation_id as never)).toReversed()) {
+			const m = e.model?.[0] as { role?: string; content?: string | { type: string; text?: string }[] } | undefined;
+			if (m?.role !== "user") continue;
+			return (typeof m.content === "string" ? m.content : (m.content?.[0]?.text ?? "")).startsWith(TELL_HEADER);
+		}
+		return false;
+	}
+
+	async statePrompt(session: SessionRow): Promise<string | undefined> {
+		if (await this.telling(session)) return TELLING;
 		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
 		const profile = bot && this.d.profiles.get(bot.profile);
 		if (!bot || !profile) return undefined;
@@ -498,6 +510,7 @@ export class Bots {
 		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
 		if (!bot) return "this bot was deleted";
 		const work = session.kind === "bot-work";
+		if (await this.telling(session)) return "you are writing to the owner now: no lookups, just the message";
 		const outside = this.servers.allow(bot, tool, args);
 		if (outside && "refused" in outside) return outside.refused;
 		if (!outside && !botToolNames(work ? "work" : "chat", bot.reach_out === 1).includes(tool)) return `${tool} is not one of your tools: a bot only reads and keeps its own list`;
@@ -548,9 +561,8 @@ export class Bots {
 		}
 		const chat = await this.ensureChat(bot.id);
 		if (!this.store.tell(bot.id, cycleId, note, ids)) throw new OpportunityError("you already wrote to the owner in this look");
-		const about = ids.length ? `\n\n(On your list: ${ids.join(", ")})` : "";
 		const header = tellMessage();
-		await this.d.sessions().submit(chat.id, `${header}${note}${about}`, { requestId: `bot-tell:${bot.id}:${cycleId}`, from: { from: { kind: "bot", bot: bot.id }, header } });
+		await this.d.sessions().submit(chat.id, `${header}${note}`, { requestId: `bot-tell:${bot.id}:${cycleId}`, from: { from: { kind: "bot", bot: bot.id }, header } });
 		this.changed(bot.id);
 	}
 

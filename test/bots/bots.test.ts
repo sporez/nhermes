@@ -227,10 +227,11 @@ test("a look tells the owner through the bot's one chat, in its own words; it is
 		const ev = collect(core.hub, thread.id);
 		let id = "";
 		let asked = script(faux, ({ where, step, last }) => {
-			if (where === "chat") return reply("Hey, your passport runs out before the June trip. Want to sort that this week?");
+			if (where === "chat") return step === 0 ? call("find_messages", { query: "passport" }) : reply("Hey, your passport runs out before the June trip. Want to sort that this week?");
 			if (step === 0) return call("add_opportunity", { title: "Renew the passport", evidence: [{ ref: `chat:${s.id}#1` }] });
 			if (step === 1) return call("tell_owner", { note: "The passport expires in March, before June.", opportunities: [(id = /op-[0-9a-f]+/.exec(last)![0])] });
 			if (step === 2) return call("tell_owner", { note: "Again!" });
+			if (step === 3) return call("save_notes", { notes: "Flagged the passport today. Do not ping again." });
 			return reply("Told them about the passport.");
 		});
 		await look(core, bot);
@@ -238,8 +239,12 @@ test("a look tells the owner through the bot's one chat, in its own words; it is
 		assert.match(asked.find((a) => a.where === "look" && a.step === 3)!.last, /already wrote|less than a day/);
 		const inChat = asked.find((a) => a.where === "chat")!;
 		assert.match(inChat.last, /^\[From your background work, not from the owner\]\n\nThe passport expires in March/);
-		assert.match(inChat.prompt, new RegExp(`${id} \\[discovered`), "the chat knows the list");
-		assert.doesNotMatch(inChat.prompt, /You told them on|When you last wrote to them first/, "but not that it was told: it is about to say it");
+		// The look goes on beside it and notes that they were told: the chat must not see that before it has said it.
+		for (const a of asked.filter((x) => x.where === "chat")) {
+			assert.match(a.prompt, /You are writing to them first, now/);
+			assert.doesNotMatch(a.prompt, /Do not ping again|## Your notes|You told them on/);
+		}
+		assert.match(asked.filter((a) => a.where === "chat")[1]!.last, /no lookups, just the message/);
 		const { turns } = await core.sessions.turns(thread.id);
 		assert.equal(turns.length, 1, "the look itself never shows in the chat");
 		assert.equal(turns[0]!.user?.from?.kind, "bot");
@@ -249,8 +254,10 @@ test("a look tells the owner through the bot's one chat, in its own words; it is
 		assert.ok(core.bots.store.opportunity(bot, id)!.told_at);
 
 		// The owner answers in the same chat; what they say shapes the notes that the next look has.
-		script(faux, ({ step }) => (step === 0 ? call("save_notes", { notes: "They will renew it on Friday." }) : step === 1 ? call("suggest_handoff", { profile: "Main", message: "Remind me on Friday to renew my passport." }) : reply("Good, Friday then.")));
+		const talk = script(faux, ({ step }) => (step === 0 ? call("save_notes", { notes: "They will renew it on Friday." }) : step === 1 ? call("suggest_handoff", { profile: "Main", message: "Remind me on Friday to renew my passport." }) : reply("Good, Friday then.")));
 		await say(core, thread.id, "Friday");
+		assert.match(talk[0]!.prompt, new RegExp(`${id} \\[discovered`), "talking, it knows its list and notes again");
+		assert.match(talk[0]!.prompt, /Flagged the passport today/);
 		const cards = (await core.sessions.turns(thread.id)).turns.at(-1)!.items.filter((i) => i.type === "card");
 		assert.deepEqual(cards.map((c) => c.type === "card" && c.kind === "handoff" && [c.data.profileId, c.data.message]), [["main", "Remind me on Friday to renew my passport."]]);
 		assert.equal(core.sessions.list("main", { limit: 50, offset: 0, archived: "exclude", order: "recent", kinds: ["chat"] }).total, 1, "a hand-off sends nothing by itself");
