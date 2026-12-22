@@ -66,6 +66,10 @@ chat, and only the owner reopens. An expiry date closes one without a model call
 (7 days when none is set), even without news. When its next step is to ask the owner, the bot is told to ask then, once.
 Titles closed in the last 30 days are shown to the bot, so it does not add them again.
 
+The owner's marks teach it. Useful confirms an item; Not Useful closes it. Either one is news to the next look, which works
+out what it says about what the owner wants beyond that item and keeps it as a line in the notes, marked "(from marks)", so
+a later mark or the owner's own words can change it.
+
 ## The app
 
 A bot opens into its chat, as a contact does: the conversation fills the view, the avatar shows its state, and a turn the

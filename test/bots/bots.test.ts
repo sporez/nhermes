@@ -458,11 +458,45 @@ test("the owner's changes: useful confirms, dismiss closes, reopen; expiry close
 		assert.throws(() => core.bots.store.close(bot, null, b.id, "merged", "", b.id), /which other/);
 		core.bots.store.close(bot, null, b.id, "merged", "", a.id);
 		assert.deepEqual([core.bots.store.opportunity(bot, b.id)?.status, core.bots.store.opportunity(bot, b.id)?.merged_into], ["resolved", a.id]);
+		core.bots.changeOpportunity(bot, b.id, { feedback: null });
 		core.db.run("UPDATE opportunities SET expires_at = 1 WHERE id = ?", a.id);
 		const calls = faux.state.callCount;
 		await look(core, bot);
 		assert.equal(core.bots.store.opportunity(bot, a.id)?.status, "expired");
 		assert.equal(faux.state.callCount, calls);
+	} finally {
+		await core.close();
+		await cleanup();
+	}
+});
+
+test("not useful closes an item, and either mark is news the next look learns from, once; reopening takes it back", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { core, faux } = await setup(dir);
+	try {
+		const bot = core.bots.create({ profile: "main", name: "Pip" }).row.id;
+		const make = (title: string) => core.bots.store.create(bot, null, { title, description: "Two models compared.", relevance: "They were weighing it.", nextAction: "", priority: "low", evidence: [] }).id;
+		const [trimmer, passport, gutters] = [make("Pick a trimmer"), make("Renew the passport"), make("Clean the gutters")];
+		const no = core.bots.changeOpportunity(bot, trimmer, { feedback: "not_useful", note: "too small" });
+		assert.deepEqual([no.status, no.closed_reason, no.closed_at !== null], ["dismissed", "You marked it not useful.", true]);
+		assert.equal(core.bots.changeOpportunity(bot, passport, { feedback: "useful" }).status, "active");
+		core.bots.changeOpportunity(bot, gutters, { feedback: "not_useful" });
+		const again = core.bots.changeOpportunity(bot, gutters, { status: "active" });
+		assert.deepEqual([again.status, again.feedback], ["active", null], "reopened, it is wanted after all");
+
+		// A look that fails has learned nothing: the marks are still new to the next one.
+		script(faux, () => fauxAssistantMessage([], { stopReason: "error", errorMessage: "boom" }));
+		await look(core, bot);
+		let asked = script(faux, ({ step }) => (step === 0 ? call("save_notes", { notes: "WHAT THEY WANT: small purchases, only when they ask (from marks)" }) : reply("Learned from two marks.")));
+		await look(core, bot);
+		assert.match(asked[0]!.last, /What they marked since your last look/, "marks are a look without news");
+		assert.match(asked[0]!.last, /NOT USEFUL: op-\w+ \[low\] Pick a trimmer: Two models compared\. You kept it because: They were weighing it\. They said: "too small"/);
+		assert.match(asked[0]!.last, /- USEFUL: op-\w+ \[low\] Renew the passport/);
+		assert.doesNotMatch(asked[0]!.last, /gutters/);
+		assert.match(core.bots.store.get(bot)!.notes, /only when they ask/);
+		asked = script(faux, () => reply("Nothing."));
+		await look(core, bot);
+		assert.equal(asked.length, 0, "a mark is news once");
 	} finally {
 		await core.close();
 		await cleanup();

@@ -174,7 +174,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `bots.delete` | `DELETE /bots/:id` | | `{}`. Its chat, opportunities and history go with it; its profile is untouched |
 | `bots.reflect` | `POST /bots/:id/reflect` | | A cycle now, ignoring the interval and running chats (also while paused). `{bot}`; `conflict` when one is going, its profile is gone or its daily budget is used |
 | `bots.opportunities` | `GET /bots/:id/opportunities` | | `status?` (`open` default, `closed`, `all`), `limit?` (200). `{items: [Opportunity]}`: open ones by priority then latest change, closed ones latest first |
-| `bots.opportunity` | `PATCH /bots/:id/opportunities/:opportunityId` | | `status?` (`active`: confirm, or reopen a closed one; `resolved`; `dismissed`), `feedback?` (`useful`, `not_useful`, null), `note?`. `{opportunity}`. Calling one useful confirms it |
+| `bots.opportunity` | `PATCH /bots/:id/opportunities/:opportunityId` | | `status?` (`active`: confirm, or reopen a closed one; `resolved`; `dismissed`), `feedback?` (`useful`, `not_useful`, null), `note?`. `{opportunity}`. Calling one useful confirms it; not useful closes it (`dismissed`), and reopening it clears that mark. The bot's next look learns from either |
 | `bots.cycles` | `GET /bots/:id/cycles` | | `limit?` (50), `cursor?`. `{items: [Cycle], nextCursor}`, newest first |
 | `bots.activity` | `GET /bots/:id/activity` | | `limit?` (100), `cursor?`. `{items: [Activity], nextCursor}`, newest first |
 | `profiles.create` | `POST /profiles` | | `name`, `node?`, `cloneFrom?`, editor fields (see Profile settings). Clone copies settings and instructions, not name, default, display name, workspace, or SOUL file. `node`: a network member's name, to make the profile on that machine (with the fields members may set; no `cloneFrom`; needs its edit switch, as `profiles.update` does). `{profile}`; `null` for a profile not shared with the network on a member, which is not shared here |
@@ -837,7 +837,7 @@ Open a new chat with that profile with `message` as the draft; nothing is sent u
 - `appearance`: `hue` 0-359, `shape` 0-3, `eyes` `round`, `sleepy` or `bright`; when not given, a hue far from the other
   bots' is picked, with a shape and eyes of its own.
 - `notes`: the bot's own notes, which it rewrites, also when the owner tells it something in the chat.
-- No model call happens when nothing is new. `dailyTokens` caps the background looks' tokens per rolling 24 hours (cache
+- No model call happens when nothing is new: no new messages, no item due, nothing the owner marked. `dailyTokens` caps the background looks' tokens per rolling 24 hours (cache
   reads not counted, checked at each step); the chat is not capped.
 
 An opportunity: `{id, botId, title, description, relevance, nextAction, priority: low|medium|high, status, evidence:

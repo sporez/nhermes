@@ -709,8 +709,8 @@ export class Bots {
 		const news = await this.news(row);
 		const due = this.store.dueReviews(row.id, start);
 		if (run.controller.signal.aborted || this.stopped) return;
-		// Nothing new and nothing to review: no model call, no cycle row.
-		if (news.items.length === 0 && due.length === 0) {
+		// Nothing new, nothing to review and nothing marked: no model call, no cycle row.
+		if (news.items.length === 0 && due.length === 0 && this.store.newMarks(row.id).length === 0) {
 			this.store.advance(row.id, news.advance);
 			this.store.update(row.id, { last_checked_at: this.now(), next_run_at: this.now() + row.interval_s, waiting_since: null });
 			return;
@@ -734,7 +734,7 @@ export class Bots {
 			await sessions.live(work.id);
 			await engine.reset(work.conversation_id);
 			const thread = await this.thread(row, LIMITS.thread);
-			const prompt = lookPrompt({ news: news.items, more: news.more, due, thread, now: start, timezone: this.d.timezone, reachOut: row.reach_out === 1 });
+			const prompt = lookPrompt({ news: news.items, more: news.more, due, marks: this.store.newMarks(row.id), thread, now: start, timezone: this.d.timezone, reachOut: row.reach_out === 1 });
 			const sub = await engine.submit(work.conversation_id, redact(prompt), { requestId: `bot:${occurrence}`, whenBusy: "followUp", from: { from: { kind: "bot", bot: row.id }, header: "" } });
 			this.store.submitted(cycleId, sub.submissionId);
 			await this.follow(row, cycleId, work, sub.submissionId, run, news.more);

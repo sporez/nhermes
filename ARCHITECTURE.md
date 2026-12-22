@@ -435,7 +435,7 @@ instructions and memory are read live; editing a bot never writes config.yaml.
 - **Heartbeat** (`bots.ts`): one timer in the gateway process (30 s) picks due, enabled bots, one look at a time. A due
   look waits while any chat runs (at most 15 minutes); a bot over its rolling-day budget sleeps until it frees.
 - **What is new** (`sources.ts`): a `BotSource` lists what changed since its cursors, a line per chat and never the
-  content, and resolves the refs evidence cites. No news and no review due means no model call and no cycle row. The bot
+  content, and resolves the refs evidence cites. No news, no review due and nothing the owner marked means no model call and no cycle row. The bot
   then reads what it wants with its tools, over the search index, however old. A new source is a new `BotSource` with its
   own read-only tools; the prompt stays the same size however much data there is.
 - **Tools** (`tools.ts`) are all a bot has: list, search and read the chats it may read, search its profile's memories,

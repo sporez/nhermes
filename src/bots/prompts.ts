@@ -28,7 +28,7 @@ const CHAT = [
 /** How a bot's notes are kept. They are all it has from one look to the next, so their shape is spelled out. */
 const NOTES = [
 	"Your notes are your only memory between looks, and your chat and your looks share them. What is not in your notes or on your list is gone: the next look starts blank and will not think of it again. Keep them under these four headings:",
-	"  WHAT THEY WANT: everything they told you about what to watch, what to stop, and how to talk to them. Never drop a line from here unless they take it back.",
+	"  WHAT THEY WANT: everything they told you about what to watch, what to stop, and how to talk to them, and what their Useful and Not Useful marks taught you. Never drop a line they told you unless they take it back. End a line you worked out from marks with (from marks): a later mark or their own words can change it.",
 	"  WATCHING: each open thread that is not settled, whether or not it is on your list. One line each: what it is, since when, what would settle it, when to check it again, and the ref of the message (chat:<id>#<n>).",
 	"  GOOD TO KNOW: lasting facts in your area that will make sense of later messages: people, trips and dates, projects, devices, plans, decisions already made and why.",
 	"  LEAVE ALONE: what is settled or unwanted, in a few words each, so you do not pick it up again.",
@@ -42,7 +42,7 @@ const WORK = [
 	"3. In each chat, look for: something they said they would do; a question or problem left open; a date or deadline; something they are weighing or waiting for; something that broke or keeps coming back; something that settles or changes what is in your notes or on your list; something they asked for or complained about in how they are helped.",
 	"4. For each one, before you keep it, search with find_messages for the people, things and dates in it, and use other words for them too. Find out whether it was settled in another chat, and whether it touches something else, such as a deadline and a trip. Use find_memories for what the profile was told to remember.",
 	"5. Bring your list up to date. First update or close what the news changes, and deal with everything due for another look. Then add what is new, only if it is specific, useful, not settled, and grounded in messages you read. Set reviewInDays to when it should be checked, not to a habit: a week before a deadline, the day after a promise. Adding nothing is a normal, good look.",
-	"6. Save your notes with save_notes. Do this in every look in which you read a chat, before you finish, even if you added nothing to your list.",
+	"6. Save your notes with save_notes. Do this in every look in which you read a chat or they marked something, before you finish, even if you added nothing to your list.",
 	"7. Decide whether to use tell_owner. It writes to the owner in your chat and buzzes their phone, so use it when they would be glad you did: time matters, or they would be sorry to have missed it. Something due today whose next step is to ask or tell them counts: do it now, once. Put everything worth saying now in one message. Do not raise again what you already told them unless something changed, and hold back when they have not seen your last message yet, unless it cannot wait. Most looks end without it.",
 	"8. Finish with one or two plain sentences for the activity log: what you looked at and what you concluded.",
 	"",
@@ -103,8 +103,19 @@ export function statePrompt(s: BotStatePrompt): string {
 const DUE_ASK =
 	" You chose this date, so follow through: when one is still open and its next step is to ask or tell the owner something, do it in this look with tell_owner, all of them in one message, and do not put it off again. If you already asked and nothing changed since, do not ask twice: give it a later date, or close it when it no longer matters.";
 
+/** What the owner's marks are for: they teach the bot what is worth finding, not only what to do with one item. */
+const MARKS = [
+	"They pressed these buttons on your list. A mark is about more than the one item: work out what it says about what they want from you. Is it the kind of thing, its size, the timing, or that they had it in hand? Compare it with the marks and lines you already have.",
+	"Then save it under WHAT THEY WANT as one general line you can act on (\"small purchases: leave them unless they ask\"), merged with what is there rather than added beside it. One mark is a hint, so word it as one; the same mark on the same kind of thing again is a rule. Not useful has closed the item already: do not add it again or bring it up. Useful means keep at it, and look for more like it.",
+];
+
+function markLine(o: OpportunityRow): string {
+	const said = o.feedback_note ? ` They said: ${JSON.stringify(clip(o.feedback_note, 200))}.` : "";
+	return `- ${o.feedback === "useful" ? "USEFUL" : "NOT USEFUL"}: ${o.id} [${o.priority}] ${o.title}: ${clip(o.description, 300)}${o.relevance ? ` You kept it because: ${clip(o.relevance, 200)}` : ""}${said}`;
+}
+
 /** The message a background look starts with. */
-export function lookPrompt(o: { news: NewsItem[]; more: boolean; due: OpportunityRow[]; thread: { from: string; at: number; text: string }[]; now: number; timezone: string; reachOut: boolean }): string {
+export function lookPrompt(o: { news: NewsItem[]; more: boolean; due: OpportunityRow[]; marks: OpportunityRow[]; thread: { from: string; at: number; text: string }[]; now: number; timezone: string; reachOut: boolean }): string {
 	const tz = o.timezone;
 	const out = [`[Background look, ${when(o.now, tz)}]`];
 	out.push("", "## What is new since your last look", "One line per chat; read_chat with the ref opens it at its first new message.");
@@ -112,6 +123,7 @@ export function lookPrompt(o: { news: NewsItem[]; more: boolean; due: Opportunit
 	for (const n of o.news) out.push(`- ${n.ref} ${JSON.stringify(n.title)} with ${n.from}, ${when(n.at, tz)}: ${n.detail}`);
 	if (o.more) out.push("More is new than fits here; the rest comes with your next look.");
 	if (o.due.length) out.push("", "## Due for another look", `Check whether these still stand, and look for what may have settled them since: update them with a new reviewInDays, or close them.${o.reachOut ? DUE_ASK : ""}`, ...o.due.map((d) => `- ${d.id} ${d.title}`));
+	if (o.marks.length) out.push("", "## What they marked since your last look", ...MARKS, ...o.marks.map(markLine));
 	if (o.thread.length) out.push("", "## The end of your chat with the owner", ...o.thread.map((m) => `- ${m.from}, ${when(m.at, tz)}: ${JSON.stringify(clip(m.text, 600))}`));
 	return out.join("\n");
 }

@@ -301,7 +301,7 @@ export function botsFeature(late: LateServices): Feature {
 
 	const show = defineTool({
 		name: "show_opportunity",
-		description: "Show one from your list in the chat as a card, with its evidence and buttons (useful, resolve, dismiss). Your words around it should not repeat it.",
+		description: "Show one from your list in the chat as a card, with its evidence and buttons (useful, not useful, resolve). Your words around it should not repeat it.",
 		parameters: Type.Object({ id: Type.String() }),
 		replay: "safe",
 		execute: async (args, api) => {

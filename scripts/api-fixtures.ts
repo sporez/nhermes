@@ -34,7 +34,8 @@
 // with `details.home`), `mcp-shared-from-home.json` (zeta reading eta's list through eta's profile) and
 // `mcp-shared-offline.json` (the entry while its home does not answer).
 // Persistent bots: `bot-create.json`, `bot-reflect.json` (a cycle starting), `event-bot-updated.json` (it found one),
-// `bot-opportunities.json` (with evidence naming the chat), `bot-opportunity-update.json` (marked useful), `bot-cycles.json`,
+// `bot-opportunities.json` (with evidence naming the chat), `bot-opportunity-update.json` (marked useful),
+// `bot-opportunity-not-useful.json` (marked not useful, which closes it), `bot-cycles.json`,
 // `bot-activity.json`, `bot-resumed.json` and `bots.json`; its chat: `bot-chat.json` (the session), `bot-unread.json` (it wrote
 // first and that is not seen yet), `turns-bot.json` (that, then an answer with an `opportunity` and a `handoff` card), `bot-seen.json`.
 // Projects: `projects.json` (instructions and a shared note), `session-project.json` (assigned chat).
@@ -621,6 +622,7 @@ try {
 	save("bot-activity.json", await a.api(`GET /bots/${made.bot.id}/activity`));
 	save("bot-resumed.json", await a.api(`PATCH /bots/${made.bot.id}`, { enabled: true }));
 	save("bots.json", await a.api("GET /bots"));
+	save("bot-opportunity-not-useful.json", await a.api(`PATCH /bots/${made.bot.id}/opportunities/${opportunities.items[0]!.id}`, { feedback: "not_useful" }));
 	await a.api(`PATCH /bots/${made.bot.id}`, { enabled: false });
 	await botSocket.close();
 

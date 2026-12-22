@@ -328,6 +328,14 @@ export class BotStore {
 		return this.db.all<OpportunityRow>("SELECT * FROM opportunities WHERE bot_id = ? AND status NOT IN ('discovered','active') AND closed_at >= ? ORDER BY closed_at DESC LIMIT 20", botId, at - CLOSED_MEMORY_S);
 	}
 
+	/** What the owner marked since the bot's last finished look began: news to its next one. */
+	newMarks(botId: string): OpportunityRow[] {
+		return this.db.all<OpportunityRow>(
+			"SELECT * FROM opportunities WHERE bot_id = ? AND feedback IS NOT NULL AND feedback_at > (SELECT COALESCE(MAX(started_at), 0) FROM bot_cycles WHERE bot_id = ? AND status = 'ok') ORDER BY feedback_at DESC LIMIT 20",
+			botId, botId,
+		);
+	}
+
 	/** Open opportunities whose review time has come. */
 	dueReviews(botId: string, at = now()): OpportunityRow[] {
 		return this.db.all<OpportunityRow>("SELECT * FROM opportunities WHERE bot_id = ? AND status IN ('discovered','active') AND review_at IS NOT NULL AND review_at <= ?", botId, at);
@@ -345,7 +353,7 @@ export class BotStore {
 		});
 	}
 
-	/** The owner changes an opportunity's status or feedback. Only the owner dismisses or reopens. */
+	/** The owner changes an opportunity's status or feedback. Only the owner dismisses or reopens. Not useful closes it. */
 	ownerChange(botId: string, id: string, change: OwnerChange): OpportunityRow {
 		return this.db.tx(() => {
 			const o = this.opportunity(botId, id);
@@ -357,10 +365,13 @@ export class BotStore {
 				if (change.feedback) this.activity(botId, "feedback", `You marked "${o.title}" ${change.feedback === "useful" ? "useful" : "not useful"}.`, id);
 				// Calling it useful confirms what the bot found.
 				if (change.feedback === "useful" && o.status === "discovered" && change.status === undefined) this.db.run("UPDATE opportunities SET status = 'active' WHERE id = ?", id);
+				if (change.feedback === "not_useful" && open && change.status === undefined) this.db.run("UPDATE opportunities SET status = 'dismissed', closed_reason = 'You marked it not useful.', closed_at = ? WHERE id = ?", at, id);
 			}
 			if (change.status === "active") {
 				if (!open) {
 					this.db.run("UPDATE opportunities SET status = 'active', closed_reason = '', closed_at = NULL, merged_into = NULL, updated_at = ? WHERE id = ?", at, id);
+					// Wanted after all: the mark no longer holds.
+					if (o.feedback === "not_useful") this.db.run("UPDATE opportunities SET feedback = NULL, feedback_note = '', feedback_at = NULL WHERE id = ?", id);
 					this.activity(botId, "opportunity.updated", `You reopened "${o.title}".`, id);
 				} else if (o.status === "discovered") this.db.run("UPDATE opportunities SET status = 'active', updated_at = ? WHERE id = ?", at, id);
 			} else if (change.status === "resolved" || change.status === "dismissed") {
