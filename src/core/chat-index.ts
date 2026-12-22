@@ -3,16 +3,16 @@
 // source of truth: a chat is indexed again from where it stopped whenever it is newer than its index, and a deleted
 // chat's messages leave by trigger. Tool output and reasoning are left out, known secrets are redacted before they
 // are stored, and chats that are not kept are never indexed. The index holds every local chat: who may read one is
-// decided at each query by the scope the caller passes, with the Recent chats rules (`OWNER_CHAT`).
+// decided at each query by the scope the caller passes: the Recent chats rules (`OWNER_CHAT`), or a bot's (`BOT_CHAT`).
 import { NOT_THE_OWNER } from "../agent/extensions.ts";
 import { logger } from "../log.ts";
 import type { AppDb } from "../store/db.ts";
 import type { Hub } from "./events.ts";
-import { OWNER_CHAT, type SessionRow, type Sessions } from "./sessions.ts";
+import { BOT_CHAT, OWNER_CHAT, type SessionRow, type Sessions } from "./sessions.ts";
 
 const log = logger("chat-index");
 
-/** Whose chats a search may see: the owner's with these profiles; `bots` also leaves out chats with memory off. */
+/** Whose chats a search may see: the owner's with these profiles; `bots` for what a bot may read of them (`BOT_CHAT`). */
 export type ChatAccess = { profiles: readonly string[]; bots?: boolean };
 export type IndexedMessage = { session_id: string; row: number; role: "owner" | "profile" | "note"; at: number; text: string };
 export type MessageHit = IndexedMessage & { title: string; profile: string; snippet: string };
@@ -113,7 +113,7 @@ export class ChatIndex {
 	/** The SQL condition on `sessions` for what `access` may see, and its parameters. */
 	private scope(access: ChatAccess): { sql: string; params: string[] } {
 		if (access.profiles.length === 0) return { sql: "0 = 1", params: [] };
-		const one = access.bots ? `(${OWNER_CHAT} AND context != 0)` : `(${OWNER_CHAT})`;
+		const one = `(${access.bots ? BOT_CHAT : OWNER_CHAT})`;
 		return { sql: `(${access.profiles.map(() => one).join(" OR ")})`, params: [...access.profiles] };
 	}
 

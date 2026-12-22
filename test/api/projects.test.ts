@@ -22,9 +22,9 @@ test("projects: a second device learns of edits, including files, notes and proj
 		assert.deepEqual((await app.waitEvent("projects.changed")).data, {});
 		const { id } = project;
 		assert.deepEqual(project, {
-			id, name: "Workshop", instructions: "", defaultProfileId: null, mode: "standard", icon: "folder", color: "caramel", archived: false, pinned: false, items: [],
+			id, name: "Workshop", instructions: "", defaultProfileId: null, mode: "standard", icon: "folder", color: "caramel", archived: false, pinned: false, botsCanRead: false, items: [],
 		});
-		const edits = { instructions: "Use metric units.", defaultProfileId: "alphamain", mode: "project", icon: "hammer", color: "green", pinned: true };
+		const edits = { instructions: "Use metric units.", defaultProfileId: "alphamain", mode: "project", icon: "hammer", color: "green", pinned: true, botsCanRead: true };
 		assert.deepEqual((await app.call<Result>("projects.update", { id, ...edits })).project, { ...project, ...edits });
 		const path = `/projects/${id}`;
 		const { project: archived } = await g.api<Result>(`PATCH ${path}`, { archived: true, defaultProfileId: null });

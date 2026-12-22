@@ -289,7 +289,8 @@ FTS5 index, by chat and position. It is derived: Durable stays the source of tru
 stopped whenever it is newer than its index (at start, when a run ends, and before a search), and it can be rebuilt by
 emptying the two tables. Tool output and reasoning are left out, known secrets are redacted before storing, chats that
 are not kept are never indexed, and a trigger removes a deleted chat's messages. Who may see a chat is decided at each
-query with the Recent chats rules. It matches words (and their forms), not meaning.
+query with the Recent chats rules; a bot's leave out chats with memory off and take in the shared chats of projects the owner
+opened to bots (`projects.bots_can_read`). It matches words (and their forms), not meaning.
 
 **Quick chats.** Two per-chat options on `app.sessions`, set when the chat is created. An ephemeral chat
 (`ephemeral`) is left out of every list and every other chat's recap and search, its profile gets no

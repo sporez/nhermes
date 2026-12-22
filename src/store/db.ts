@@ -544,6 +544,10 @@ const MIGRATIONS: readonly string[] = [
 		opportunities TEXT NOT NULL
 	);
 	`,
+	// 29: the owner lets bots read a project's shared chats, project by project.
+	`
+	ALTER TABLE projects ADD COLUMN bots_can_read INTEGER NOT NULL DEFAULT 0;
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

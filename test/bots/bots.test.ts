@@ -57,7 +57,7 @@ async function say(core: Core, id: string, text: string) {
 	ev.off();
 }
 
-async function chat(core: Core, faux: FauxProviderHandle, profile: string, text: string, answer: string, opts: { ephemeral?: boolean; context?: boolean } = {}) {
+async function chat(core: Core, faux: FauxProviderHandle, profile: string, text: string, answer: string, opts: { ephemeral?: boolean; context?: boolean; projectId?: string; projectPrivate?: boolean } = {}) {
 	const s = await core.sessions.create(profile, opts);
 	script(faux, () => reply(answer));
 	await say(core, s.id, text);
@@ -123,6 +123,43 @@ test("a look is told what is new, reads it with the bot's tools and keeps its li
 		assert.match(asked[0]!.prompt, /Watching the NAS disk/, "its notes are in every look");
 		assert.match(asked[1]!.last, /only the owner dismisses/);
 		assert.equal(core.bots.store.opportunity(bot, id)?.status, "resolved");
+	} finally {
+		await core.close();
+		await cleanup();
+	}
+});
+
+test("a bot reads a project's shared chats only while the owner lets bots read that project, and never its private ones", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { core, faux } = await setup(dir);
+	try {
+		const open = core.projects.create({ name: "Car", botsCanRead: true }).id;
+		const shut = core.projects.create({ name: "Taxes" }).id;
+		const car = await chat(core, faux, "main", "Offer them 29 for the wagon", "Good number.", { projectId: open });
+		await chat(core, faux, "main", "The wagon is a surprise present", "Noted.", { projectId: open, projectPrivate: true });
+		await chat(core, faux, "main", "Is the wagon deductible?", "Partly.", { projectId: shut });
+		await chat(core, faux, "ops", "Track the wagon's mileage", "ok", { projectId: open });
+		const { row } = core.bots.create({ profile: "main", name: "Pip" });
+		const seen = async () => (await core.chatIndex.search(core.bots.chatAccess(row), "wagon")).map((h) => h.session_id);
+		assert.deepEqual(await seen(), [car.id]);
+		const asked = script(faux, () => reply("Nothing."));
+		await look(core, row.id);
+		assert.match(asked[0]!.last, /Offer them 29/);
+		assert.doesNotMatch(JSON.stringify(asked), /surprise present|deductible|mileage/);
+
+		// Turned off, a chat it already read is out of reach at once, by its ref too, and what is said there is no news.
+		core.projects.update(open, { botsCanRead: false });
+		assert.deepEqual(await seen(), []);
+		assert.equal(core.chatIndex.message(core.bots.chatAccess(row), car.id, 1), undefined);
+		script(faux, () => reply("Sure."));
+		await say(core, car.id, "Make it 30");
+		const after = script(faux, () => reply("Nothing."));
+		await look(core, row.id);
+		assert.equal(after.length, 0);
+		core.projects.update(open, { botsCanRead: true });
+		await look(core, row.id);
+		assert.match(after[0]!.last, /Make it 30/, "what it missed is news once it may read the project again");
+		assert.deepEqual((await core.chatIndex.search({ profiles: ["main"] }, "wagon")), [], "a profile's own chat search still leaves projects out");
 	} finally {
 		await core.close();
 		await cleanup();

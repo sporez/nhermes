@@ -483,7 +483,7 @@ try {
 	save("memory-shared.json", await a.api("GET /memory", { owner: "shared:house" }));
 	save("memory-delete.json", await a.api(`DELETE /memory/${bins.memory.id}`, { owner: "shared:house" }));
 
-	const { project } = await app.call<{ project: { id: string } }>("projects.create", { name: "Workshop", instructions: "Use metric units.", defaultProfileId: "main", mode: "project" });
+	const { project } = await app.call<{ project: { id: string } }>("projects.create", { name: "Workshop", instructions: "Use metric units.", defaultProfileId: "main", mode: "project", botsCanRead: true });
 	await app.call("projects.save", { id: project.id, kind: "note", title: "Shelving", body: "The shelf is two metres wide.", pinned: true });
 	save("projects.json", await app.call("projects.list", {}));
 	save("session-project.json", await app.call("sessions.create", { profileId: "main", projectId: project.id, projectPrivate: true }));

@@ -9,6 +9,7 @@ import { tempDir } from "../helpers.ts";
 function upgradeFrom(path: string, version: number, prepare: (db: AppDb) => void): AppDb {
 	const db = new AppDb(path);
 	// Recreate the older schema before replaying migrations that add columns.
+	if (version < 29) db.db.exec("ALTER TABLE projects DROP COLUMN bots_can_read");
 	if (version < 28) db.db.exec(`
 		DROP TABLE bot_messages;
 		ALTER TABLE opportunities DROP COLUMN told_at;
@@ -108,7 +109,7 @@ test("what was called a bot is a profile: chats, tasks, members' lists and proje
 		});
 		assert.deepEqual({ ...db.get<object>("SELECT profile, title FROM sessions WHERE id = 'chat'") }, { profile: "main", title: "Workshop" });
 		assert.deepEqual({ ...db.get<object>("SELECT node_id, profile FROM remote_profiles") }, { node_id: "n1", profile: "nas" });
-		assert.deepEqual({ ...db.get<object>("SELECT default_profile_id FROM projects WHERE id = 'p'") }, { default_profile_id: "main" });
+		assert.deepEqual({ ...db.get<object>("SELECT default_profile_id, bots_can_read FROM projects WHERE id = 'p'") }, { default_profile_id: "main", bots_can_read: 0 }, "and stay closed to bots");
 		assert.ok(db.get("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'sessions_profile_recent'"));
 		db.close();
 	} finally {

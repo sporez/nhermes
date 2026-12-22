@@ -153,8 +153,9 @@ the group's log, not the other profiles' words.
 
 A bot (`docs/PERSISTENT-BOTS.md`) reads, remembers and talks to you. It cannot act.
 
-- **It reads** the chats you let it read: by default those with its own profile, never chats with memory off, quick chats,
-  project chats or work another machine started. It also reads its profile's memories. This is checked at every use.
+- **It reads** the chats you let it read: by default those with its own profile, never chats with memory off, quick chats
+  or work another machine started. A project's chats stay closed to bots until you turn on **Bots Can Read This Project**
+  in that project, and its private chats stay closed even then. It also reads its profile's memories. This is checked at every use.
 - **Its tools are a fixed list** that only read, keep its own list and notes, and talk to you in its own chat. It cannot
   run commands, open web pages, change files or settings, or reach anyone else, whatever its profile may do: the gateway
   refuses it every other tool. It has no web access on purpose, so nothing it read can leave through an address.

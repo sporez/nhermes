@@ -12,7 +12,7 @@ function fields(p: Params, cx: OpContext) {
 		const value = p.optStr(key);
 		if (value !== undefined) patch[key] = value;
 	}
-	for (const key of ["pinned", "archived"] as const) {
+	for (const key of ["pinned", "archived", "botsCanRead"] as const) {
 		const value = p.optBool(key);
 		if (value !== undefined) patch[key] = value;
 	}

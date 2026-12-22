@@ -47,9 +47,10 @@ export function parseChatRef(ref: string): { sessionId: string; row: number } | 
 }
 
 /**
- * The owner's chats with the listed profiles (local ones only): no scheduled tasks, delegated work, group chats, archived,
- * quick or project chats, chats with a member's profile, work a member started, or chats with memory off. A chat with a
- * run going is news once that finishes. A new bot is told about the week before it was made; its tools reach further.
+ * The owner's chats with the listed profiles (local ones only): no scheduled tasks, delegated work, group chats, archived
+ * or quick chats, chats with a member's profile, work a member started, or chats with memory off, and a project's shared
+ * chats only when the owner lets bots read that project. A chat with a run going is news once that finishes. A new bot is
+ * told about the week before it was made; its tools reach further.
  */
 export class ChatSource implements BotSource {
 	readonly kind = "chats" as const;

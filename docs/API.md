@@ -1087,6 +1087,8 @@ an `items` array. Pages contain up to eight projects, pinned first, then by name
 
 - `name` is required (up to 120 characters). `instructions` defaults to empty (up to 16,000).
   `icon` and `color` default to `folder` and `caramel` (each up to 64). `archived` and `pinned` default to false.
+- `botsCanRead` (default false) lets this gateway's bots read the project's shared chats with the profiles they watch, from
+  before it was set too. They never read its private chats. Archiving the project does not change it.
 - `defaultProfileId` defaults to null. Clients can offer this profile first and pass the chosen `profileId` to
   `sessions.create`. A project may contain chats with several local or member profiles.
 - `mode` defaults to `standard` (the profile can also consult its usual memories). Use `project` to exclude

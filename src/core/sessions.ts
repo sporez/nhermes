@@ -77,9 +77,14 @@ export const EPHEMERAL_IDLE_S = 24 * 3600;
 /** How chats with a member's profile are run (src/federation/proxy.ts). */
 export type RemoteSessionHooks = { running: (id: string) => boolean; deleted: (row: SessionRow) => Promise<void> };
 
+const KEPT_CHAT =
+	"profile = ? AND deleted = 0 AND archived = 0 AND ephemeral = 0 AND kind = 'chat' AND remote_node IS NULL AND project_relay = 0 AND message_count > 0 AND (source NOT LIKE 'member:%' OR source LIKE 'member:%:owner')";
+
 /** A profile's chats with the owner (`Sessions.ownerChats`); its one parameter is the profile. */
-export const OWNER_CHAT =
-	"profile = ? AND deleted = 0 AND archived = 0 AND ephemeral = 0 AND kind = 'chat' AND remote_node IS NULL AND project_id IS NULL AND project_relay = 0 AND message_count > 0 AND (source NOT LIKE 'member:%' OR source LIKE 'member:%:owner')";
+export const OWNER_CHAT = `${KEPT_CHAT} AND project_id IS NULL`;
+
+/** What a bot may read of them: none with memory off, and a project's shared chats only when the owner lets bots read that project. */
+export const BOT_CHAT = `${KEPT_CHAT} AND context != 0 AND (project_id IS NULL OR (project_private = 0 AND project_id IN (SELECT id FROM projects WHERE bots_can_read = 1)))`;
 
 const SHARED_CHAT = "project_id = ? AND id != ? AND deleted = 0 AND archived = 0 AND ephemeral = 0 AND kind = 'chat' AND project_private = 0";
 

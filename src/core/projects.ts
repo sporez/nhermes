@@ -16,11 +16,13 @@ export type Project = {
 	color: string;
 	pinned: boolean;
 	archived: boolean;
+	/** Bots may read the project's shared chats, never its private ones. */
+	botsCanRead: boolean;
 	items: ProjectItem[];
 };
 
 type Fields = Omit<Project, "id" | "items">;
-type ProjectRow = Omit<Project, "items" | "pinned" | "archived"> & { pinned: number; archived: number };
+type ProjectRow = Omit<Project, "items" | "pinned" | "archived" | "botsCanRead"> & { pinned: number; archived: number; botsCanRead: number };
 type ItemRow = Omit<ProjectItem, "pinned"> & { pinned: number };
 type SaveItem = Pick<ProjectItem, "title" | "body" | "kind"> & { pinned?: boolean; itemId?: string };
 
@@ -65,7 +67,7 @@ export class Projects {
 	}
 
 	get(id: string): Project | undefined {
-		const row = this.db.get<ProjectRow>("SELECT id, name, instructions, default_profile_id AS defaultProfileId, mode, icon, color, pinned, archived FROM projects WHERE id = ?", id);
+		const row = this.db.get<ProjectRow>("SELECT id, name, instructions, default_profile_id AS defaultProfileId, mode, icon, color, pinned, archived, bots_can_read AS botsCanRead FROM projects WHERE id = ?", id);
 		if (!row) return undefined;
 		const items = this.db.all<ItemRow>("SELECT id, title, body, kind, pinned FROM project_items WHERE project_id = ? ORDER BY pinned DESC, rowid DESC", id);
 		// Known secrets can change after a document was saved. Filter again before an app or profile sees it.
@@ -77,6 +79,7 @@ export class Projects {
 			color: redact(row.color),
 			pinned: Boolean(row.pinned),
 			archived: Boolean(row.archived),
+			botsCanRead: Boolean(row.botsCanRead),
 			items: items.map((item) => ({ ...item, title: redact(item.title), body: redact(item.body), pinned: Boolean(item.pinned) })),
 		};
 	}
@@ -90,7 +93,7 @@ export class Projects {
 	create(fields: Partial<Fields> & { name: string }): Project {
 		const id = randomUUID();
 		this.write(id, {
-			instructions: "", defaultProfileId: null, mode: "standard", icon: "folder", color: "caramel", pinned: false, archived: false,
+			instructions: "", defaultProfileId: null, mode: "standard", icon: "folder", color: "caramel", pinned: false, archived: false, botsCanRead: false,
 			...fields,
 		});
 		return this.changed(id);
@@ -104,10 +107,10 @@ export class Projects {
 
 	private write(id: string, fields: Fields): void {
 		this.db.run(
-			`INSERT INTO projects(id, name, instructions, default_profile_id, mode, icon, color, pinned, archived)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`INSERT INTO projects(id, name, instructions, default_profile_id, mode, icon, color, pinned, archived, bots_can_read)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT(id) DO UPDATE SET name = excluded.name, instructions = excluded.instructions, default_profile_id = excluded.default_profile_id,
-			 mode = excluded.mode, icon = excluded.icon, color = excluded.color, pinned = excluded.pinned, archived = excluded.archived`,
+			 mode = excluded.mode, icon = excluded.icon, color = excluded.color, pinned = excluded.pinned, archived = excluded.archived, bots_can_read = excluded.bots_can_read`,
 			id,
 			checked("Project name", fields.name.trim(), 120),
 			checked("Instructions", fields.instructions, 16_000, true),
@@ -117,6 +120,7 @@ export class Projects {
 			checked("Color", fields.color.trim(), 64),
 			Number(fields.pinned),
 			Number(fields.archived),
+			Number(fields.botsCanRead),
 		);
 	}
 
