@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { type AssistantMessage, type FauxProviderHandle, fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { Core } from "../../src/app.ts";
-import { distinctHue } from "../../src/bots/bots.ts";
+import { distinctHue } from "../../src/bots/settings.ts";
 import { collect, fauxModels, tempDir, testConfig, testCore } from "../helpers.ts";
 
 const reply = (text: string) => fauxAssistantMessage([fauxText(text)]);

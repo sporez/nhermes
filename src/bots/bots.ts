@@ -1,7 +1,8 @@
 // Persistent bots (docs/PERSISTENT-BOTS.md): standing assistants made from a profile. A bot has two conversations,
 // both run by Pi Durable: its one ongoing chat with the owner (a session of kind `bot`), and its background looks (kind
-// `bot-work`), which start from a fresh context each time and never show in the chat. This file owns their settings, the
-// heartbeat that starts looks, and how a look reaches the owner. Tools are src/bots/tools.ts, prompts src/bots/prompts.ts.
+// `bot-work`), which start from a fresh context each time and never show in the chat. This file owns the
+// heartbeat that starts looks, and how a look reaches the owner. Settings are checked in src/bots/settings.ts, tools are
+// src/bots/tools.ts, prompts src/bots/prompts.ts.
 //
 // Guarantees and limits:
 // - A bot reads and keeps its own list; it cannot act. The guard refuses it every tool but its own (`refuse`).
@@ -22,6 +23,7 @@ import type { AgentChange, Engine } from "../engine/engine.ts";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 import { logger, redact } from "../log.ts";
 import type { AppDb } from "../store/db.ts";
+import { BotError, type BotInput, BotSettings, distinctHue, LIMITS } from "./settings.ts";
 import { identityPrompt, lookPrompt, statePrompt, tellMessage } from "./prompts.ts";
 import { type BotSource, ChatSource, type News } from "./sources.ts";
 import {
@@ -42,61 +44,6 @@ import {
 import { botToolNames } from "./tools.ts";
 
 const log = logger("bots");
-
-export const LIMITS = {
-	minIntervalS: 5 * 60,
-	maxIntervalS: 7 * 86400,
-	defaultIntervalS: 3600,
-	/** A guard against a bot that runs away, not a ration: a heavy look takes about 100,000 tokens, and there are 24 a day.
-	 * On a subscription that costs nothing more, so the default leaves room for all of them; a key is billed by the token. */
-	defaultDailyTokens: { subscription: 5_000_000, key: 1_000_000 },
-	minDailyTokens: 10_000,
-	maxDailyTokens: 20_000_000,
-	/** A due look waits this long at most for running chats to finish. */
-	foregroundWaitS: 15 * 60,
-	/** Only for a look that hangs: it must not hold up the other bots for good. */
-	lookMs: 60 * 60_000,
-	/** Tool calls in one look before it is told to finish. */
-	steps: 80,
-	/** Looks running at once on this gateway. */
-	concurrent: 1,
-	/** Times a day a bot may write to the owner first, and how soon it may raise the same thing again. */
-	tellsPerDay: 4,
-	retellS: 20 * 3600,
-	/** Messages from the end of its chat a look is shown. */
-	thread: 12,
-	/** After this many failures in a row the bot shows its error. */
-	errorAfter: 3,
-	/** When there was more news than one look lists, the next one comes this soon. */
-	moreS: 120,
-	name: 40,
-	role: 80,
-	focus: 2000,
-};
-
-export class BotError extends Error {
-	override name = "BotError";
-	readonly kind: "invalid" | "not_found" | "conflict";
-	constructor(kind: BotError["kind"], message: string) {
-		super(message);
-		this.kind = kind;
-	}
-}
-
-export type BotInput = {
-	profile?: string;
-	name?: string;
-	role?: string;
-	focus?: string;
-	model?: string | null;
-	intervalMinutes?: number;
-	sources?: SourceConfig[];
-	dailyTokens?: number;
-	appearance?: Partial<Appearance>;
-	enabled?: boolean;
-	/** It may write to the owner first, in its chat. */
-	reachOut?: boolean;
-};
 
 /** A bot as clients see it: its row and what is worked out from it. */
 export type BotView = {
@@ -142,18 +89,10 @@ function backoffS(failures: number): number {
 	return Math.min(300 * 2 ** Math.max(0, failures - 1), 6 * 3600);
 }
 
-/** Of 24 hues 15° apart, one farthest (around the colour wheel) from every hue already taken; `seed` picks among equals. */
-export function distinctHue(taken: readonly number[], seed: number): number {
-	const candidates = Array.from({ length: 24 }, (_, i) => (i * 15 + (seed % 15)) % 360);
-	const gap = (h: number) => Math.min(360, ...taken.map((t) => Math.min(Math.abs(h - t), 360 - Math.abs(h - t))));
-	const best = Math.max(...candidates.map(gap));
-	const ties = candidates.filter((h) => gap(h) === best);
-	return ties[seed % ties.length]!;
-}
-
 export class Bots {
 	readonly store: BotStore;
 	private readonly d: BotsDeps;
+	private readonly settings: BotSettings;
 	private readonly sources: BotSource[];
 	private readonly chats: ChatSource;
 	private readonly opening = new Map<string, Promise<SessionRow>>();
@@ -165,6 +104,7 @@ export class Bots {
 	constructor(deps: BotsDeps) {
 		this.d = deps;
 		this.store = new BotStore(deps.db);
+		this.settings = new BotSettings(deps.profiles, deps.modelExists);
 		this.chats = new ChatSource(() => deps.chatIndex, deps.sessions, deps.profiles);
 		this.sources = [this.chats];
 	}
@@ -205,70 +145,10 @@ export class Bots {
 
 	// ── Settings ────────────────────────────────────────────────────────────────────────────
 
-	private localProfile(name: string): Profile {
-		const p = this.d.profiles.get(name);
-		if (!p) throw new BotError("invalid", `There is no profile named "${name}".`);
-		if (p.remote || p.isPeer) throw new BotError("invalid", `${p.displayName} is on another machine. A bot can only be made from this machine's profiles.`);
-		return p;
-	}
-
-	private checkSources(sources: SourceConfig[]): SourceConfig[] {
-		if (!Array.isArray(sources) || sources.length > 4) throw new BotError("invalid", "sources must be a list of at most 4 sources.");
-		return sources.map((s) => {
-			if (!s || s.kind !== "chats" || !Array.isArray(s.profiles)) throw new BotError("invalid", 'A source is {"kind": "chats", "profiles": [...]}.');
-			const names = [...new Set(s.profiles.map(String))];
-			for (const n of names) this.localProfile(n);
-			return { kind: "chats", profiles: names };
-		});
-	}
-
-	private checkModel(model: string | null | undefined): string | null | undefined {
-		if (model === undefined || model === null || model === "") return model === "" ? null : model;
-		if (!this.d.modelExists(model)) throw new BotError("invalid", `The model ${model} is not available on this machine.`);
-		return model;
-	}
-
-	private text(v: string | undefined, field: string, max: number, required = false): string | undefined {
-		if (v === undefined) {
-			if (required) throw new BotError("invalid", `${field} is required.`);
-			return undefined;
-		}
-		if (typeof v !== "string") throw new BotError("invalid", `${field} must be text.`);
-		const t = v.trim();
-		if (required && !t) throw new BotError("invalid", `${field} cannot be empty.`);
-		if (t.length > max) throw new BotError("invalid", `${field} can be at most ${max} characters.`);
-		return t;
-	}
-
-	private interval(minutes: number | undefined): number | undefined {
-		if (minutes === undefined) return undefined;
-		const s = Math.round(Number(minutes) * 60);
-		if (!Number.isFinite(s) || s < LIMITS.minIntervalS || s > LIMITS.maxIntervalS) throw new BotError("invalid", "intervalMinutes must be between 5 and 10080 (a week).");
-		return s;
-	}
-
-	private budget(tokens: number | undefined): number | undefined {
-		if (tokens === undefined) return undefined;
-		const n = Math.round(Number(tokens));
-		if (!Number.isFinite(n) || n < LIMITS.minDailyTokens || n > LIMITS.maxDailyTokens) throw new BotError("invalid", `dailyTokens must be between ${LIMITS.minDailyTokens} and ${LIMITS.maxDailyTokens}.`);
-		return n;
-	}
-
-	private appearance(a: Partial<Appearance> | undefined, base: Appearance): Appearance {
-		if (!a) return base;
-		const hue = a.hue === undefined ? base.hue : Number(a.hue);
-		const shape = a.shape === undefined ? base.shape : Number(a.shape);
-		const eyes = a.eyes ?? base.eyes;
-		if (!Number.isFinite(hue) || hue < 0 || hue >= 360) throw new BotError("invalid", "appearance.hue must be from 0 to 359.");
-		if (!Number.isInteger(shape) || shape < 0 || shape > 3) throw new BotError("invalid", "appearance.shape must be 0, 1, 2 or 3.");
-		if (!EYES.includes(eyes)) throw new BotError("invalid", "appearance.eyes must be round, sleepy or bright.");
-		return { hue, shape, eyes };
-	}
-
 	create(input: BotInput): BotView {
-		const profile = this.localProfile(this.text(input.profile, "profileId", 80, true)!);
-		const name = this.text(input.name, "name", LIMITS.name, true)!;
-		const model = this.checkModel(input.model) ?? null;
+		const profile = this.settings.localProfile(this.settings.text(input.profile, "profileId", 80, true)!);
+		const name = this.settings.text(input.name, "name", LIMITS.name, true)!;
+		const model = this.settings.checkModel(input.model) ?? null;
 		const at = this.now();
 		const id = this.store.newId(name);
 		// A look of its own: the hue farthest from the other bots' (ties broken by the id), and a shape and eyes drawn
@@ -278,15 +158,15 @@ export class Bots {
 		const row: BotRow = {
 			id,
 			name,
-			role: this.text(input.role, "role", LIMITS.role) ?? "",
-			focus: this.text(input.focus, "focus", LIMITS.focus) ?? "",
+			role: this.settings.text(input.role, "role", LIMITS.role) ?? "",
+			focus: this.settings.text(input.focus, "focus", LIMITS.focus) ?? "",
 			profile: profile.name,
 			model,
-			interval_s: this.interval(input.intervalMinutes) ?? LIMITS.defaultIntervalS,
+			interval_s: this.settings.interval(input.intervalMinutes) ?? LIMITS.defaultIntervalS,
 			enabled: input.enabled === false ? 0 : 1,
-			sources: JSON.stringify(input.sources ? this.checkSources(input.sources) : [{ kind: "chats", profiles: [profile.name] }]),
-			daily_tokens: this.budget(input.dailyTokens) ?? LIMITS.defaultDailyTokens[this.d.usesSignIn(model ? splitModel(model).provider : profile.model.provider) ? "subscription" : "key"],
-			appearance: JSON.stringify(this.appearance(input.appearance, { hue, shape: (seed >>> 8) % 4, eyes: EYES[(seed >>> 16) % EYES.length]! })),
+			sources: JSON.stringify(input.sources ? this.settings.checkSources(input.sources) : [{ kind: "chats", profiles: [profile.name] }]),
+			daily_tokens: this.settings.budget(input.dailyTokens) ?? LIMITS.defaultDailyTokens[this.d.usesSignIn(model ? splitModel(model).provider : profile.model.provider) ? "subscription" : "key"],
+			appearance: JSON.stringify(this.settings.appearance(input.appearance, { hue, shape: (seed >>> 8) % 4, eyes: EYES[(seed >>> 16) % EYES.length]! })),
 			notes: "",
 			// Its first look is at once.
 			next_run_at: at,
@@ -319,20 +199,20 @@ export class Bots {
 	update(id: string, input: BotInput): BotView {
 		const row = this.require(id);
 		const fields: Partial<BotRow> = {};
-		const name = this.text(input.name, "name", LIMITS.name);
+		const name = this.settings.text(input.name, "name", LIMITS.name);
 		if (name !== undefined) {
 			if (!name) throw new BotError("invalid", "name cannot be empty.");
 			fields.name = name;
 		}
-		if (input.role !== undefined) fields.role = this.text(input.role, "role", LIMITS.role);
-		if (input.focus !== undefined) fields.focus = this.text(input.focus, "focus", LIMITS.focus);
-		if (input.profile !== undefined) fields.profile = this.localProfile(input.profile).name;
-		if (input.model !== undefined) fields.model = this.checkModel(input.model) ?? null;
-		if (input.sources !== undefined) fields.sources = JSON.stringify(this.checkSources(input.sources));
-		if (input.dailyTokens !== undefined) fields.daily_tokens = this.budget(input.dailyTokens);
-		if (input.appearance !== undefined) fields.appearance = JSON.stringify(this.appearance(input.appearance, parseAppearance(row)));
+		if (input.role !== undefined) fields.role = this.settings.text(input.role, "role", LIMITS.role);
+		if (input.focus !== undefined) fields.focus = this.settings.text(input.focus, "focus", LIMITS.focus);
+		if (input.profile !== undefined) fields.profile = this.settings.localProfile(input.profile).name;
+		if (input.model !== undefined) fields.model = this.settings.checkModel(input.model) ?? null;
+		if (input.sources !== undefined) fields.sources = JSON.stringify(this.settings.checkSources(input.sources));
+		if (input.dailyTokens !== undefined) fields.daily_tokens = this.settings.budget(input.dailyTokens);
+		if (input.appearance !== undefined) fields.appearance = JSON.stringify(this.settings.appearance(input.appearance, parseAppearance(row)));
 		if (input.reachOut !== undefined) fields.reach_out = input.reachOut ? 1 : 0;
-		const interval = this.interval(input.intervalMinutes);
+		const interval = this.settings.interval(input.intervalMinutes);
 		const at = this.now();
 		if (interval !== undefined) {
 			fields.interval_s = interval;

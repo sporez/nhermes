@@ -1,6 +1,6 @@
 // Persistent bots (docs/API.md "Bots"): background assistants made from a profile, their opportunities, cycles and
 // activity. Owner only; the work is src/bots/bots.ts. Changes are announced as `bot.updated` and `bot.deleted`.
-import type { BotInput } from "../../bots/bots.ts";
+import type { BotInput } from "../../bots/settings.ts";
 import type { Feedback, OwnerChange, SourceConfig } from "../../bots/store.ts";
 import { ApiError } from "../errors.ts";
 import type { Op } from "../ops.ts";

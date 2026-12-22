@@ -1,7 +1,7 @@
 // The client API's errors (docs/API.md "Errors"): a stable string code with its HTTP status, and a message
 // a person can read. Core services throw their own error classes; `apiError` turns them into these, in one
 // place, so every route and socket answers the same way.
-import { BotError } from "../bots/bots.ts";
+import { BotError } from "../bots/settings.ts";
 import { OpportunityError } from "../bots/store.ts";
 import { AttachmentError } from "../core/attachments.ts";
 import { UnknownProfile } from "../core/profiles.ts";
