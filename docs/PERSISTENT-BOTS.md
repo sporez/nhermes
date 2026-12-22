@@ -63,7 +63,8 @@ discovered ──(more evidence, or owner says useful)──► active
 
 The bot adds, revises, confirms, merges, resolves and expires. Only the owner dismisses, by hand or by saying so in the
 chat, and only the owner reopens. An expiry date closes one without a model call; a review date brings it back to a look
-(7 days when none is set). Titles closed in the last 30 days are shown to the bot, so it does not add them again.
+(7 days when none is set), even without news. When its next step is to ask the owner, the bot is told to ask then, once.
+Titles closed in the last 30 days are shown to the bot, so it does not add them again.
 
 ## The app
 

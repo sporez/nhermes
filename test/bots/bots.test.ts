@@ -273,6 +273,45 @@ test("a look tells the owner through the bot's one chat, in its own words; it is
 	}
 });
 
+test("when an item's date comes, the bot is told to follow through on its next step, unless it may not write first", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { core, faux } = await setup(dir);
+	try {
+		const s = await chat(core, faux, "main", "I'll send them the offer tonight", "Draft is ready.");
+		const bot = core.bots.create({ profile: "main", name: "Pip" }).row.id;
+		script(faux, ({ step }) => (step === 0 ? call("add_opportunity", { title: "Did the offer go out?", nextAction: "Ask whether it was sent.", reviewInDays: 1, evidence: [{ ref: `chat:${s.id}#1` }] }) : reply("Checking tomorrow.")));
+		await look(core, bot);
+		const [o] = core.bots.store.opportunities(bot, "open");
+		const due = () => core.db.run("UPDATE opportunities SET review_at = 1 WHERE id = ?", o!.id);
+
+		// It may not write first: it only checks.
+		core.bots.update(bot, { reachOut: false });
+		due();
+		let asked = script(faux, ({ step }) => (step === 0 ? call("update_opportunity", { id: o!.id, reviewInDays: 1 }) : reply("Still open.")));
+		await look(core, bot);
+		assert.match(asked[0]!.last, /Due for another look[\s\S]*Did the offer go out\?/, "a date that comes is a look, without news");
+		assert.doesNotMatch(asked[0]!.prompt, /follow through|tell_owner/);
+
+		core.bots.update(bot, { reachOut: true });
+		due();
+		const thread = await core.bots.ensureChat(bot);
+		const ev = collect(core.hub, thread.id);
+		asked = script(faux, ({ where, step }) => {
+			if (where === "chat") return reply("Did the offer go out?");
+			return step === 0 ? call("tell_owner", { note: "Ask whether the offer was sent.", opportunities: [o!.id] }) : reply("Asked.");
+		});
+		await look(core, bot);
+		await ev.until((e) => e.type === "run.finished");
+		assert.match(asked[0]!.last, /its next step is to ask or tell the owner something, do it in this look with tell_owner/);
+		assert.ok(core.bots.store.opportunity(bot, o!.id)!.told_at);
+		const next = core.bots.store.opportunity(bot, o!.id)!.review_at!;
+		assert.ok(next > Date.now() / 1000, "it is not due again at once");
+	} finally {
+		await core.close();
+		await cleanup();
+	}
+});
+
 test("a failed look backs off with its news still new; three in a row show an error", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { core, faux } = await setup(dir);

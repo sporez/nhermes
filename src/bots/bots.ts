@@ -734,7 +734,7 @@ export class Bots {
 			await sessions.live(work.id);
 			await engine.reset(work.conversation_id);
 			const thread = await this.thread(row, LIMITS.thread);
-			const prompt = lookPrompt({ news: news.items, more: news.more, due, thread, now: start, timezone: this.d.timezone });
+			const prompt = lookPrompt({ news: news.items, more: news.more, due, thread, now: start, timezone: this.d.timezone, reachOut: row.reach_out === 1 });
 			const sub = await engine.submit(work.conversation_id, redact(prompt), { requestId: `bot:${occurrence}`, whenBusy: "followUp", from: { from: { kind: "bot", bot: row.id }, header: "" } });
 			this.store.submitted(cycleId, sub.submissionId);
 			await this.follow(row, cycleId, work, sub.submissionId, run, news.more);

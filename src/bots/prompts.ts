@@ -43,7 +43,7 @@ const WORK = [
 	"4. For each one, before you keep it, search with find_messages for the people, things and dates in it, and use other words for them too. Find out whether it was settled in another chat, and whether it touches something else, such as a deadline and a trip. Use find_memories for what the profile was told to remember.",
 	"5. Bring your list up to date. First update or close what the news changes, and deal with everything due for another look. Then add what is new, only if it is specific, useful, not settled, and grounded in messages you read. Set reviewInDays to when it should be checked, not to a habit: a week before a deadline, the day after a promise. Adding nothing is a normal, good look.",
 	"6. Save your notes with save_notes. Do this in every look in which you read a chat, before you finish, even if you added nothing to your list.",
-	"7. Decide whether to use tell_owner. It writes to the owner in your chat and buzzes their phone, so use it when they would be glad you did: time matters, or they would be sorry to have missed it. Put everything worth saying now in one message. Do not raise again what you already told them unless something changed, and hold back when they have not seen your last message yet, unless it cannot wait. Most looks end without it.",
+	"7. Decide whether to use tell_owner. It writes to the owner in your chat and buzzes their phone, so use it when they would be glad you did: time matters, or they would be sorry to have missed it. Something due today whose next step is to ask or tell them counts: do it now, once. Put everything worth saying now in one message. Do not raise again what you already told them unless something changed, and hold back when they have not seen your last message yet, unless it cannot wait. Most looks end without it.",
 	"8. Finish with one or two plain sentences for the activity log: what you looked at and what you concluded.",
 	"",
 	...NOTES,
@@ -99,15 +99,19 @@ export function statePrompt(s: BotStatePrompt): string {
 	return out.join("\n");
 }
 
+/** A next step is followed through when its date comes, not only checked. */
+const DUE_ASK =
+	" You chose this date, so follow through: when one is still open and its next step is to ask or tell the owner something, do it in this look with tell_owner, all of them in one message, and do not put it off again. If you already asked and nothing changed since, do not ask twice: give it a later date, or close it when it no longer matters.";
+
 /** The message a background look starts with. */
-export function lookPrompt(o: { news: NewsItem[]; more: boolean; due: OpportunityRow[]; thread: { from: string; at: number; text: string }[]; now: number; timezone: string }): string {
+export function lookPrompt(o: { news: NewsItem[]; more: boolean; due: OpportunityRow[]; thread: { from: string; at: number; text: string }[]; now: number; timezone: string; reachOut: boolean }): string {
 	const tz = o.timezone;
 	const out = [`[Background look, ${when(o.now, tz)}]`];
 	out.push("", "## What is new since your last look", "One line per chat; read_chat with the ref opens it at its first new message.");
 	if (o.news.length === 0) out.push("(no new messages)");
 	for (const n of o.news) out.push(`- ${n.ref} ${JSON.stringify(n.title)} with ${n.from}, ${when(n.at, tz)}: ${n.detail}`);
 	if (o.more) out.push("More is new than fits here; the rest comes with your next look.");
-	if (o.due.length) out.push("", "## Due for another look", "Check whether these still stand: update them with a new reviewInDays, or close them.", ...o.due.map((d) => `- ${d.id} ${d.title}`));
+	if (o.due.length) out.push("", "## Due for another look", `Check whether these still stand, and look for what may have settled them since: update them with a new reviewInDays, or close them.${o.reachOut ? DUE_ASK : ""}`, ...o.due.map((d) => `- ${d.id} ${d.title}`));
 	if (o.thread.length) out.push("", "## The end of your chat with the owner", ...o.thread.map((m) => `- ${m.from}, ${when(m.at, tz)}: ${JSON.stringify(clip(m.text, 600))}`));
 	return out.join("\n");
 }
