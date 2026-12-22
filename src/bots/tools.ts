@@ -15,7 +15,7 @@ import { when } from "./prompts.ts";
 import { chatRef, parseChatRef } from "./sources.ts";
 import { type BotRow, type Evidence, OpportunityError, type OpportunityPatch, type OpportunityRow, PRIORITIES, type Priority } from "./store.ts";
 
-export const TOOL_LIMITS = { title: 120, description: 1500, relevance: 600, nextAction: 400, reason: 300, quote: 300, notes: 8000, note: 1500, handoff: 4000, page: 24_000, message: 6000, createsPerLook: 8 };
+export const TOOL_LIMITS = { title: 120, description: 500, relevance: 600, nextAction: 400, reason: 300, quote: 300, notes: 8000, note: 1500, handoff: 4000, page: 24_000, message: 6000, createsPerLook: 8 };
 
 const READ = ["list_chats", "find_messages", "read_chat", "find_memories", "list_opportunities"];
 const KEEP = ["add_opportunity", "update_opportunity", "close_opportunity", "save_notes"];
@@ -178,14 +178,20 @@ export function botsFeature(late: LateServices): Feature {
 		return list;
 	};
 
+	/** Refused rather than cut, so the bot says it shorter instead of losing the end. */
+	const described = (v: string | undefined): string | undefined => {
+		if (v && v.trim().length > TOOL_LIMITS.description) throw new Error(`that description is ${v.trim().length} characters; say it in one or two sentences, under ${TOOL_LIMITS.description}`);
+		return clean(v, TOOL_LIMITS.description);
+	};
+
 	const days = (v: number | undefined, max: number): number | undefined => (v !== undefined && Number.isFinite(v) && v > 0 ? Date.now() / 1000 + Math.min(v, max) * 86400 : undefined);
 	const priority = Type.Optional(Type.Union(PRIORITIES.map((p) => Type.Literal(p))));
 	const told = (o: OpportunityRow) => `${o.id} [${o.status}, ${o.priority}] ${o.title}`;
 
 	const fields = {
-		description: Type.Optional(Type.String({ description: "What it is, with the facts that matter" })),
+		description: Type.Optional(Type.String({ description: `The open question or the thing to do, in one or two sentences (at most ${TOOL_LIMITS.description} characters). Not a report: the evidence leads back to the chat` })),
 		relevance: Type.Optional(Type.String({ description: "Why it may matter to them" })),
-		nextAction: Type.Optional(Type.String({ description: "What you would suggest doing" })),
+		nextAction: Type.Optional(Type.String({ description: "What you would suggest doing, in a sentence" })),
 		priority,
 		reviewInDays: Type.Optional(Type.Number({ description: "When to look at it again (default 7)" })),
 		expiresInDays: Type.Optional(Type.Number({ description: "When it stops mattering by itself" })),
@@ -207,7 +213,7 @@ export function botsFeature(late: LateServices): Feature {
 			if (proof.length === 0) throw new Error("evidence is needed: at least one message you read");
 			const o = store.create(bot.id, cycle, {
 				title,
-				description: clean(args.description, TOOL_LIMITS.description) ?? "",
+				description: described(args.description) ?? "",
 				relevance: clean(args.relevance, TOOL_LIMITS.relevance) ?? "",
 				nextAction: clean(args.nextAction, TOOL_LIMITS.nextAction) ?? "",
 				priority: args.priority ?? "medium",
@@ -229,7 +235,7 @@ export function botsFeature(late: LateServices): Feature {
 			const { store } = late.bots();
 			const patch: OpportunityPatch = {
 				title: clean(args.title, TOOL_LIMITS.title) || undefined,
-				description: clean(args.description, TOOL_LIMITS.description),
+				description: described(args.description),
 				relevance: clean(args.relevance, TOOL_LIMITS.relevance),
 				nextAction: clean(args.nextAction, TOOL_LIMITS.nextAction),
 				priority: args.priority as Priority | undefined,

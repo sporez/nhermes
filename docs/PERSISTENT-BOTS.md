@@ -66,6 +66,9 @@ chat, and only the owner reopens. An expiry date closes one without a model call
 (7 days when none is set), even without news. When its next step is to ask the owner, the bot is told to ask then, once.
 Titles closed in the last 30 days are shown to the bot, so it does not add them again.
 
+An item is one open question or thing to do, in one or two sentences (500 characters; longer is refused, not cut). Notes and
+items point at messages instead of copying them, and what a profile already does for the owner is left to that profile.
+
 The owner's marks teach it. Useful confirms an item; Not Useful closes it. Either one is news to the next look, which works
 out what it says about what the owner wants beyond that item and keeps it as a line in the notes, marked "(from marks)", so
 a later mark or the owner's own words can change it.
