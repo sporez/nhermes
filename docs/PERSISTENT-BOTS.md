@@ -112,7 +112,8 @@ Each lands as a tested commit with its docs.
 ## Later
 
 - A chat finishing wakes the bots that read it, instead of waiting for the interval; follow-ups at an exact time.
-- More sources, each with its read-only tools (calendar, GitHub, email, Home Assistant, a chosen MCP server's); bots reading
-  each other's lists; bots on members' gateways listed in one app.
+- MCP servers the owner turns on for a bot, read-only: planned in `docs/BOT-MCP.md`.
+- More sources, each with its read-only tools (GitHub, email, Home Assistant); bots reading each other's lists; bots on
+  members' gateways listed in one app.
 - Goals and commitments; approval-gated actions through the existing approval broker.
 - A Bots view in the panel; search over all chats in the app, on the same index.
