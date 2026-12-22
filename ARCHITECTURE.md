@@ -435,12 +435,14 @@ instructions and memory are read live; editing a bot never writes config.yaml.
 - **Heartbeat** (`bots.ts`): one timer in the gateway process (30 s) picks due, enabled bots, one look at a time. A due
   look waits while any chat runs (at most 15 minutes); a bot over its rolling-day budget sleeps until it frees.
 - **What is new** (`sources.ts`): a `BotSource` lists what changed since its cursors, a line per chat and never the
-  content, and resolves the refs evidence cites. No news, no review due and nothing the owner marked means no model call and no cycle row. The bot
+  content, and resolves the refs evidence cites. No news, no review due, nothing the owner marked and no look the bot set itself (`look_again`, `bots.ahead`) means no model
+  call and no cycle row. A bot with an MCP server looks every time, since the gateway cannot tell what is new there. The bot
   then reads what it wants with its tools, over the search index, however old. A new source is a new `BotSource` with its
   own read-only tools; the prompt stays the same size however much data there is.
 - **Tools** (`tools.ts`) are all a bot has: list, search and read the chats it may read, search its profile's memories,
   keep its list and notes; in a look `tell_owner`, in the chat `show_opportunity` and `suggest_handoff`. They are in no tool
-  group, so no profile gets them, and the guard refuses a bot's conversation any other tool (`Bots.refuse`) before the
+  group, so no profile gets them. From MCP servers (`servers.ts`, `docs/BOT-MCP.md`) it gets the read-only tools of those the owner
+  turned on for it, checked again at every call. The guard refuses a bot's conversation any other tool (`Bots.refuse`) before the
   approval rules are reached. Evidence must name a message the bot may read; a quote not in it is replaced by the message.
 - **Writing first**: `tell_owner` posts a note into the bot's chat as a submission (`user.from` kind `bot`), and the bot
   answers there with that chat's context, so what the owner reads is one voice. `bot_messages` records it: once per look,

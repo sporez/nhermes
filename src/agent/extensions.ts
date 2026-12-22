@@ -52,7 +52,7 @@ export type AgentDeps = {
 	/** Which profiles may use which keys: a web request naming a key its profile lacks asks the owner to give it (src/core/profile-keys.ts). */
 	profileKeys?: () => ProfileKeys;
 	/** Persistent bots' conversations: who they are told to be, and why they may not make a call (src/bots/bots.ts). */
-	bots?: () => { identity(row: SessionRow, today: string): string | undefined; refuse(row: SessionRow, tool: string): Promise<string | undefined> };
+	bots?: () => { identity(row: SessionRow, today: string): string | undefined; refuse(row: SessionRow, tool: string, args: unknown): Promise<string | undefined> };
 };
 
 /** Messages in a chat that the gateway wrote, not the owner (delegation reports, scheduled prompts, wake-ups). */
@@ -213,7 +213,7 @@ export function guardExtension(deps: AgentDeps): Extension {
 					const profile = sessions.profileOf(api.conversationId as number);
 					// A persistent bot has its own few tools and nothing else, whatever its profile may do.
 					if (row?.bot_id) {
-						const why = deps.bots ? await deps.bots().refuse(row, call.name) : "bots are not available";
+						const why = deps.bots ? await deps.bots().refuse(row, call.name, call.arguments) : "bots are not available";
 						return why ? { block: why } : undefined;
 					}
 					if (!row || !profile) return { block: "this conversation has no profile" };

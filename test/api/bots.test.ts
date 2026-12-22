@@ -8,7 +8,7 @@ import { startServer } from "../../src/server.ts";
 import { collect, fauxModels, tempDir, testCore } from "../helpers.ts";
 import { ApiSocketClient, http } from "./client.ts";
 
-type Bot = { id: string; name: string; profileId: string; state: string; statusText: string; enabled: boolean; chatId: string | null; unread: number; reachOut: boolean; openOpportunities: number; sources: { kind: string; profileIds: string[] }[]; appearance: { hue: number; shape: number; eyes: string }; intervalMinutes: number; nextRunAt: number | null; usage24h: { inputTokens: number; cycles: number } };
+type Bot = { id: string; name: string; profileId: string; state: string; statusText: string; enabled: boolean; chatId: string | null; unread: number; reachOut: boolean; mcpServers: { name: string }[]; nextLook: { at: number; reason: string } | null; openOpportunities: number; sources: { kind: string; profileIds: string[] }[]; appearance: { hue: number; shape: number; eyes: string }; intervalMinutes: number; nextRunAt: number | null; usage24h: { inputTokens: number; cycles: number } };
 type Opportunity = { id: string; title: string; status: string; priority: string; evidence: { ref: string; sessionId: string | null; quote: string; at: number }[]; feedback: { rating: string; note: string } | null };
 
 test("bots over the API: create, reflect now, opportunities and feedback, history, pause, delete, live events", async () => {
@@ -20,7 +20,8 @@ test("bots over the API: create, reflect now, opportunities and feedback, histor
 	const api = http(server.port);
 	try {
 		const hello = await api<{ features: string[] }>("GET /");
-		assert.ok(hello.features.includes("bots"));
+		assert.ok(hello.features.includes("bots") && hello.features.includes("bots.mcp"));
+		assert.deepEqual(await api("GET /bot-servers"), { items: [] });
 		const s = await core.sessions.create("main");
 		const ev = collect(core.hub, s.id);
 		faux.setResponses([fauxAssistantMessage([fauxText("Your passport expires in March.")])]);
@@ -33,6 +34,9 @@ test("bots over the API: create, reflect now, opportunities and feedback, histor
 		assert.equal(bot.profileId, "main");
 		assert.deepEqual(bot.sources, [{ kind: "chats", profileIds: ["main"] }]);
 		assert.equal(bot.intervalMinutes, 30);
+		assert.deepEqual([bot.mcpServers, bot.nextLook], [[], null]);
+		await assert.rejects(api(`PATCH /bots/${bot.id}`, { mcpServers: [{ name: "nope" }] }), (e: { code: string }) => e.code === "invalid_params");
+		assert.deepEqual((await api<{ bot: Bot }>(`PATCH /bots/${bot.id}`, { mcpServers: [] })).bot.mcpServers, []);
 		assert.ok(bot.appearance.hue >= 0 && bot.appearance.hue < 360);
 		assert.equal((await app.waitEvent((e) => e.event === "bot.updated" && (e.data.bot as Bot).id === bot.id)).event, "bot.updated");
 		assert.deepEqual((await api<{ items: Bot[] }>("GET /bots")).items.map((b) => b.name), ["Pip"]);

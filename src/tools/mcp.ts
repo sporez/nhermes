@@ -101,6 +101,8 @@ export type McpToolsDeps = {
 	/** The gateway's tool groups: `mcp:<server>` entries are kept here. */
 	toolGroups: ToolGroups;
 	configs: () => McpServerConfig[];
+	/** Conversations whose owner is shown nothing from a result (a bot's): the line that offers it as a card is left out. */
+	noCards?: (conversationId: number) => boolean;
 	/** Servers other machines share with this one, and how to call them (src/mcp/remote.ts). */
 	shared?: { roster: McpRoster; call: (entry: RemoteMcp, tool: string, args: Record<string, unknown>, opts: { signal?: AbortSignal }) => Promise<CallResult> };
 };
@@ -207,8 +209,11 @@ export class McpTools {
 				log.info("mcp call", { server: src.name, tool: t.name, outcome: r.ok ? (r.result.isError ? "tool_error" : "ok") : r.outcome.kind, ms: r.ms });
 				if (r.ok) {
 					const isError = r.result.isError === true;
-					const { structured, line } = cardableResult(api.callId, name, r.result.structuredContent, isError);
-					const pictured = !isError && !line && (r.result.content ?? []).some((b) => b.type === "image");
+					const plain = this.d.noCards?.(api.conversationId as number) === true;
+					const card = cardableResult(api.callId, name, r.result.structuredContent, isError);
+					const structured = card.structured;
+					const line = plain ? undefined : card.line;
+					const pictured = !plain && !isError && !line && (r.result.content ?? []).some((b) => b.type === "image");
 					return { output: resultContent(r.result, current.maxResultKB * 1024, args, pictured ? pictureLine(api.callId) : line), isError, details: { server: src.name, tool: t.name, outcome: isError ? "tool_error" : "ok", sent: "yes", ms: r.ms, ...(structured !== undefined ? { structured } : {}) } };
 				}
 				const o = r.outcome;

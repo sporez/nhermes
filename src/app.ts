@@ -46,7 +46,7 @@ import { callShared } from "./mcp/remote.ts";
 import { McpSignIns } from "./mcp/sign-in.ts";
 import { pickableModels } from "./models/pickable.ts";
 import { VERSION } from "./version.ts";
-import { McpTools } from "./tools/mcp.ts";
+import { type McpToolInfo, McpTools } from "./tools/mcp.ts";
 import { isOwnGateway } from "./tools/own-gateway.ts";
 import { NetworkNotifier } from "./federation/notify.ts";
 import { FanoutNotifier, type Notification, type Notifier, type OptionalNotifier, PushoverNotifier } from "./notify/notifier.ts";
@@ -63,6 +63,7 @@ import { scheduleFeature } from "./tools/schedule.ts";
 import { webFeature } from "./tools/web.ts";
 import { restoreWakeUps, wakeFeature } from "./tools/wake.ts";
 import { Bots } from "./bots/bots.ts";
+import { BotServers } from "./bots/servers.ts";
 import { botsFeature } from "./bots/tools.ts";
 import { Browsers } from "./computer/browser.ts";
 import { browserFeature } from "./tools/browser.ts";
@@ -199,7 +200,7 @@ export type CoreOptions = {
 };
 
 /** Services features may reach at call time (they are created after the engine opens). */
-export type LateServices = { sessions: () => Sessions; chatIndex: () => ChatIndex; profiles: () => Profiles; attachments: () => Attachments; agentFor: (profile: Profile, scope?: ChatScope) => AgentChange; bots: () => Bots; memory: () => MemoryStore; config: Config; db: AppDb; hub: Hub; spaces: () => Spaces; /** Ports this gateway's web server answers on (its panel is on them). */ ownPorts: () => number[] };
+export type LateServices = { sessions: () => Sessions; chatIndex: () => ChatIndex; profiles: () => Profiles; attachments: () => Attachments; agentFor: (profile: Profile, scope?: ChatScope) => AgentChange; bots: () => Bots; /** An MCP tool by its tool name. */ mcpTool: (name: string) => McpToolInfo | undefined; memory: () => MemoryStore; config: Config; db: AppDb; hub: Hub; spaces: () => Spaces; /** Ports this gateway's web server answers on (its panel is on them). */ ownPorts: () => number[] };
 
 export async function loadModels(config: Config): Promise<Models> {
 	const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
@@ -328,10 +329,10 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		for (const name of names) hub.publishGlobal({ type: "mcp.changed", name });
 	});
 	sharedMcp = new SharedMcp({ servers: mcp, configs: () => config.mcp.servers, members });
-	mcpTools = new McpTools({ servers: mcp, toolGroups, configs: () => config.mcp.servers, shared: { roster: mcpRoster, call: (entry, tool, args, opts) => callShared(members, entry, tool, args, opts) } });
+	mcpTools = new McpTools({ servers: mcp, toolGroups, configs: () => config.mcp.servers, noCards: (id) => Boolean(sessions?.byConversation(id)?.bot_id), shared: { roster: mcpRoster, call: (entry, tool, args, opts) => callShared(members, entry, tool, args, opts) } });
 	mcpRoster.onChange(() => mcpTools?.republish());
 	mcp.onToolsChanged(() => mcpTools?.republish());
-	const late: LateServices = { sessions: () => sessions!, chatIndex: () => chatIndex, profiles: () => profiles, attachments: () => attachments, agentFor, bots: () => bots!, memory: () => memory, config, db, hub, spaces: () => spaces, ownPorts };
+	const late: LateServices = { sessions: () => sessions!, chatIndex: () => chatIndex, profiles: () => profiles, attachments: () => attachments, agentFor, bots: () => bots!, mcpTool: (name) => mcpTools?.lookup(name), memory: () => memory, config, db, hub, spaces: () => spaces, ownPorts };
 
 	const delegation = delegateExtension({
 		sessions: late.sessions,
@@ -534,7 +535,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	if (folded.length > 0) log.info("moved profile overrides into config.yaml", { profiles: folded });
 
 	// Before any run resumes, so a bot's conversation finds its prompt and tools.
-	bots = new Bots({ db, profiles, sessions: late.sessions, engine, chatIndex, tools: botFeature.bots ?? [], models, hub, timezone: config.timezone, modelExists: selfServices.modelExists, usesSignIn: (p) => logins.usesSignIn(p), tickMs: options.botTickMs });
+	bots = new Bots({ db, profiles, sessions: late.sessions, engine, chatIndex, tools: botFeature.bots ?? [], servers: new BotServers({ configs: () => config.mcp.servers, shared: () => mcpRoster.list(), servers: mcp, mcpTools: () => mcpTools!, toolGroups }), models, hub, timezone: config.timezone, modelExists: selfServices.modelExists, usesSignIn: (p) => logins.usesSignIn(p), tickMs: options.botTickMs });
 	sessions.setBotAgent((row) => bots?.agent(row));
 	push.start();
 	engine.resume();

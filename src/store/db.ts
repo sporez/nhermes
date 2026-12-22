@@ -548,6 +548,12 @@ const MIGRATIONS: readonly string[] = [
 	`
 	ALTER TABLE projects ADD COLUMN bots_can_read INTEGER NOT NULL DEFAULT 0;
 	`,
+	// 30: the MCP servers a bot may look things up in, and which of them a look used; the times it set itself to look again.
+	`
+	ALTER TABLE bots ADD COLUMN mcp TEXT NOT NULL DEFAULT '[]';
+	ALTER TABLE bots ADD COLUMN ahead TEXT NOT NULL DEFAULT '[]';
+	ALTER TABLE bot_cycles ADD COLUMN servers TEXT NOT NULL DEFAULT '[]';
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

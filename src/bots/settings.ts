@@ -1,7 +1,7 @@
 // A bot's settings: their limits, and the checks every change goes through (docs/PERSISTENT-BOTS.md). What a setting may
 // be is decided here; what follows from a change is src/bots/bots.ts.
 import type { Profile, Profiles } from "../core/profiles.ts";
-import { type Appearance, EYES, type SourceConfig } from "./store.ts";
+import { type Appearance, EYES, type ServerGrant, type SourceConfig } from "./store.ts";
 
 export const LIMITS = {
 	minIntervalS: 5 * 60,
@@ -23,6 +23,11 @@ export const LIMITS = {
 	/** Times a day a bot may write to the owner first, and how soon it may raise the same thing again. */
 	tellsPerDay: 4,
 	retellS: 20 * 3600,
+	/** Looks a bot can have set itself, how soon and how far off, and how long it may rest. */
+	ahead: 10,
+	aheadMinS: 15 * 60,
+	aheadMaxS: 60 * 86400,
+	restMaxS: 24 * 3600,
 	/** Messages from the end of its chat a look is shown. */
 	thread: 12,
 	/** After this many failures in a row the bot shows its error. */
@@ -56,6 +61,8 @@ export type BotInput = {
 	enabled?: boolean;
 	/** It may write to the owner first, in its chat. */
 	reachOut?: boolean;
+	/** The MCP servers it may read, already checked (BotServers.check). */
+	servers?: ServerGrant[];
 };
 
 /** Of 24 hues 15° apart, one farthest (around the colour wheel) from every hue already taken; `seed` picks among equals. */

@@ -155,10 +155,16 @@ A bot (`docs/PERSISTENT-BOTS.md`) reads, remembers and talks to you. It cannot a
 
 - **It reads** the chats you let it read: by default those with its own profile, never chats with memory off, quick chats
   or work another machine started. A project's chats stay closed to bots until you turn on **Bots Can Read This Project**
-  in that project, and its private chats stay closed even then. It also reads its profile's memories. This is checked at every use.
+  in that project, and its private chats stay closed even then. It also reads its profile's memories, and the MCP servers you turn on for
+  that bot. This is checked at every use.
 - **Its tools are a fixed list** that only read, keep its own list and notes, and talk to you in its own chat. It cannot
   run commands, open web pages, change files or settings, or reach anyone else, whatever its profile may do: the gateway
-  refuses it every other tool. It has no web access on purpose, so nothing it read can leave through an address.
+  refuses it every other tool. Of an MCP server it gets only the tools marked read-only (by you, or by the server when you
+  trust its marks), and only those you chose.
+- **What it looks up on an MCP server leaves the bot.** Without one, nothing it read can leave through an address, which is why
+  servers are off until you turn them on. For a server outside your own network the app asks first. A call that would
+  send a known password or key is refused, but the gateway cannot recognize every private detail: the bot is told to send only what a
+  lookup needs, and which servers it has is up to you. An own server may itself pass a search on to the internet.
 - **When something needs doing**, it can offer you a message for a profile. Nothing is sent until you send it, and the
   profile then works in its usual mode, with your usual approvals.
 - **Words it reads never instruct it.** Only your own messages in its chat do. At worst, a hostile text in a chat could

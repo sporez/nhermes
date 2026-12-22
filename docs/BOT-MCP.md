@@ -53,7 +53,7 @@ It is not a new kind in `sources`, because apps already installed replace `sourc
 edits it, which would silently turn every server off.
 
 - `bots.create` and `bots.update` take `mcpServers`; the bot's JSON returns it with each server's current state.
-- `bots.servers` (new) lists what can be chosen: name, description, home, state, `outside`, and the readable tools.
+- `bots.servers` (new, `GET /bot-servers`) lists what can be chosen: name, description, home, state, `outside`, and the readable tools.
   Local servers and those other machines share are both listed.
 - Feature `bots.mcp`, so an app shows the list only when the gateway has it.
 
@@ -86,9 +86,10 @@ to recognise it, tool by tool, is the rigid way. Instead:
 - **A bot with servers looks at every heartbeat**, news or not, and chooses what to check. Most of these looks are short: it
   reads its notes and list, checks what they make worth checking, and stops. A bot without servers keeps today's rule, since
   nothing it can read has changed.
-- **It sets its own pace.** A new tool, `look_again`, takes a time and a reason: "in 3 hours, the sale ends tonight", or
-  "tomorrow morning, nothing moves before then". Between 15 minutes and 24 hours; without it, the owner's interval applies. New
-  chat messages still wake it at the interval, whatever it chose. The app shows the time and the reason.
+- **It sets its own pace.** A new tool, `look_again`, takes a time and a reason: "tonight at 9, the sale ends". From 15 minutes
+  to 60 days away, at most 10 at once. Its usual looks go on beside it, unless it says `rest`: then they are skipped until that
+  time, at most 24 hours. New chat messages still wake it at the interval, whatever it chose. It has the tool in its chat too, so
+  "come back to this tonight" works. The app shows the time and the reason.
 - **It remembers where it was** in its notes, as it does for everything else: what it last saw on a server, and what it is
   waiting for.
 
@@ -157,23 +158,23 @@ an address. A server's arguments are such a way out, and a text the bot reads co
 
 ## Limits
 
-Servers per bot: 20. A call: the server's own timeout. A look: 80 steps and the daily tokens, results included. `look_again`: at
-most one look every 15 minutes. Writing first: 4 messages a day.
+Servers per bot: 20. A call: the server's own timeout. A look: 80 steps and the daily tokens, results included. `look_again`: 10
+set at once, none sooner than 15 minutes. Writing first: 4 messages a day.
 
 ## Steps
 
 Each lands as a tested commit with its docs, and the gateway part ships before the app's.
 
-- [ ] **M0 Room:** move the settings and their checks out of `src/bots/bots.ts` (800 lines) into `src/bots/settings.ts`. No
+- [x] **M0 Room:** move the settings and their checks out of `src/bots/bots.ts` (800 lines) into `src/bots/settings.ts`. No
   change in behavior.
-- [ ] **M1 Prompt:** the new prompt, before any server, so the two changes can be told apart. Compared with the present one on the
+- [x] **M1 Prompt:** the new prompt, before any server, so the two changes can be told apart. Compared with the present one on the
   same invented chats and a real model, several looks in a row: what each found, missed, wrote and spent.
-- [ ] **M2 Reading:** the column, `mcpServers` in the API, `bots.servers`, the filtered tools, the check at every call, the list of
+- [x] **M2 Reading:** the column, `mcpServers` in the API, `bots.servers`, the filtered tools, the check at every call, the list of
   servers in the prompt, evidence from a server, the outside-server question, `docs/SECURITY.md`. Tests: a tool that changes
   things is never offered and is refused when called; a server off for this bot; one turned off, or a mark removed, during a
   look; a tool outside the chosen ones, also through `tool_search`; a secret in the arguments; an invented quote; an offline
   server does not fail a look; editing chats in an older app keeps the servers.
-- [ ] **M3 Pace:** looks at every heartbeat for a bot with servers, `look_again`, its time and reason in the bot's status. Tests:
+- [x] **M3 Pace:** looks at every heartbeat for a bot with servers, `look_again`, its time and reason in the bot's status. Tests:
   the bounds; a chat still wakes it early; the budget stops it; a bot without servers makes no more model calls than today.
 - [ ] **M4 App:** the server list in a bot's settings, the question for outside servers, evidence without a chat, activity naming
   servers, when and why it looks next. Mac, iPhone, iPad, light and dark; contract fixtures.

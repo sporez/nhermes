@@ -2,6 +2,7 @@
 // profile's memories within the bot's sources, keeping its own list and notes, and speaking to the owner. No tool here
 // runs, fetches, sends or changes anything outside the bot's own rows and its chat. They are never offered to profiles,
 // and each checks that a bot's conversation is calling. The guard (src/agent/extensions.ts) refuses a bot any other tool.
+import { createHash } from "node:crypto";
 import { Type } from "typebox";
 import { defineExtension, defineTool, section, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
@@ -12,13 +13,14 @@ import { parseLocal } from "../core/schedule.ts";
 import { redact } from "../log.ts";
 import { formatItem } from "../memory/memory.ts";
 import { when } from "./prompts.ts";
+import { LIMITS } from "./settings.ts";
 import { chatRef, parseChatRef } from "./sources.ts";
 import { type BotRow, type Evidence, OpportunityError, type OpportunityPatch, type OpportunityRow, PRIORITIES, type Priority } from "./store.ts";
 
 export const TOOL_LIMITS = { title: 120, description: 500, relevance: 600, nextAction: 400, reason: 300, quote: 300, notes: 8000, note: 1500, handoff: 4000, page: 24_000, message: 6000, createsPerLook: 8 };
 
 const READ = ["list_chats", "find_messages", "read_chat", "find_memories", "list_opportunities"];
-const KEEP = ["add_opportunity", "update_opportunity", "close_opportunity", "save_notes"];
+const KEEP = ["add_opportunity", "update_opportunity", "close_opportunity", "save_notes", "look_again"];
 
 /** The tools of a bot's chat, and of its background looks. */
 export function botToolNames(kind: "chat" | "work", reachOut: boolean): string[] {
@@ -159,15 +161,33 @@ export function botsFeature(late: LateServices): Feature {
 		},
 	});
 
-	const evidenceSchema = Type.Array(Type.Object({ ref: Type.String({ description: "chat:<id>#<n>, a message you read" }), quote: Type.Optional(Type.String({ description: "A short exact excerpt of it" })) }));
+	const evidenceSchema = Type.Array(Type.Object({ ref: Type.String({ description: "chat:<id>#<n>, a message you read; or mcp:<server>, for what a server told you just now" }), quote: Type.Optional(Type.String({ description: "A short exact excerpt of it (needed for a server)" })) }));
+
+	/** What a server said in this conversation. Nothing keeps it but the quote, so the quote has to be really there. */
+	const fromServer = async (conversationId: number, server: string, quote: string): Promise<Evidence> => {
+		const wanted = squash(quote);
+		if (!wanted) throw new Error(`quote what ${server} told you, word for word`);
+		for (const e of (await late.sessions().entriesOf(conversationId as never)).toReversed()) {
+			const m = e.model?.[0] as { role?: string; toolName?: string; isError?: boolean; timestamp?: number; content?: string | { type: string; text?: string }[] } | undefined;
+			if (m?.role !== "toolResult" || m.isError || !m.toolName || late.mcpTool(m.toolName)?.server !== server) continue;
+			const text = typeof m.content === "string" ? m.content : (m.content ?? []).map((b) => b.text ?? "").join("\n");
+			if (squash(text).includes(wanted)) return { ref: `mcp:${server}#${createHash("sha256").update(wanted).digest("hex").slice(0, 8)}`, title: server, quote, at: (m.timestamp ?? Date.now()) / 1000 };
+		}
+		throw new Error(`${server} did not say that in this conversation; quote a short piece of its result word for word`);
+	};
 
 	/**
 	 * Evidence as the owner will see it. Every ref must be a message the bot may read, and a quote is kept only when it is
 	 * really in that message: otherwise the message's own opening stands in, so it always shows what was said.
 	 */
-	const evidence = (bot: BotRow, raw: { ref: string; quote?: string }[] | undefined): Evidence[] => {
+	const evidence = async (bot: BotRow, conversationId: number, raw: { ref: string; quote?: string }[] | undefined): Promise<Evidence[]> => {
 		const list: Evidence[] = [];
 		for (const e of (raw ?? []).slice(0, 6)) {
+			if (e.ref.startsWith("mcp:")) {
+				const found = await fromServer(conversationId, e.ref.slice(4).replace(/#.*$/, ""), clean(e.quote, TOOL_LIMITS.quote) ?? "");
+				if (!list.some((x) => x.ref === found.ref)) list.push(found);
+				continue;
+			}
 			const found = late.bots().resolve(bot, e.ref);
 			if (!found) throw new Error(`${e.ref} is not a message you can read; cite messages as read_chat and find_messages name them (chat:<id>#<n>)`);
 			if (list.some((x) => x.ref === found.evidence.ref)) continue;
@@ -199,7 +219,7 @@ export function botsFeature(late: LateServices): Feature {
 
 	const add = defineTool({
 		name: "add_opportunity",
-		description: "Add something you could help with to your list. The owner sees the list, so write it to them (\"you\"), with evidence from messages you read.",
+		description: "Add something you could help with to your list. The owner sees the list, so write it to them (\"you\"), with evidence from what you read.",
 		parameters: Type.Object({ title: Type.String({ description: "Short and specific" }), ...fields, evidence: evidenceSchema }),
 		execute: async (args, api) => {
 			const { bot, cycle } = caller(api.conversationId as number);
@@ -209,8 +229,8 @@ export function botsFeature(late: LateServices): Feature {
 			const known = [...store.opportunities(bot.id, "open"), ...store.recentlyClosed(bot.id)].find((o) => squash(o.title) === squash(title));
 			if (known) throw new Error(`that is already on your list: ${told(known)}`);
 			if (cycle !== null && (store.cycle(cycle)?.created ?? 0) >= TOOL_LIMITS.createsPerLook) throw new Error(`you added ${TOOL_LIMITS.createsPerLook} in this look already; keep the best ones, and stop`);
-			const proof = evidence(bot, args.evidence);
-			if (proof.length === 0) throw new Error("evidence is needed: at least one message you read");
+			const proof = await evidence(bot, api.conversationId as number, args.evidence);
+			if (proof.length === 0) throw new Error("evidence is needed: at least one message you read, or what a server told you");
 			const o = store.create(bot.id, cycle, {
 				title,
 				description: described(args.description) ?? "",
@@ -240,7 +260,7 @@ export function botsFeature(late: LateServices): Feature {
 				nextAction: clean(args.nextAction, TOOL_LIMITS.nextAction),
 				priority: args.priority as Priority | undefined,
 				status: args.confirmed ? "active" : undefined,
-				evidence: evidence(bot, args.evidence),
+				evidence: await evidence(bot, api.conversationId as number, args.evidence),
 				reviewAt: days(args.reviewInDays, 90),
 				expiresAt: days(args.expiresInDays, 365),
 			};
@@ -289,6 +309,28 @@ export function botsFeature(late: LateServices): Feature {
 		},
 	});
 
+	const lookAgain = defineTool({
+		name: "look_again",
+		description: "Set yourself a background look at a time that matters: a sale that ends tonight, something the owner asked you to come back to. Your usual looks go on as well; with rest: true they are skipped until then, for when nothing needs you before (new messages still wake you).",
+		parameters: Type.Object({
+			when: Type.String({ description: `The owner's local time, YYYY-MM-DDTHH:MM; at least ${LIMITS.aheadMinS / 60} minutes from now` }),
+			reason: Type.String({ description: "What to look at then, in a sentence: it is all you will be told. The owner can see it" }),
+			rest: Type.Optional(Type.Boolean({ description: `Skip your usual looks until then (at most ${LIMITS.restMaxS / 3600} hours)` })),
+		}),
+		execute: async (args, api) => {
+			const { bot } = caller(api.conversationId as number);
+			const at = day(args.when);
+			const now = Date.now() / 1000;
+			if (at === undefined) throw new Error("say when, as YYYY-MM-DDTHH:MM");
+			if (at < now + LIMITS.aheadMinS - 60) throw new Error(`that is less than ${LIMITS.aheadMinS / 60} minutes away`);
+			if (at > now + (args.rest ? LIMITS.restMaxS : LIMITS.aheadMaxS)) throw new Error(args.rest ? `you can rest for at most ${LIMITS.restMaxS / 3600} hours` : "that is too far off; put it on your list with reviewInDays");
+			const reason = clean(args.reason, TOOL_LIMITS.reason);
+			if (!reason) throw new Error("give yourself the reason");
+			const all = late.bots().lookAgain(bot.id, { at, reason, rest: args.rest === true });
+			return out(`Set. Your own looks: ${all.map((a) => `${when(a.at, tz)}${a.rest ? " (resting until then)" : ""}, ${a.reason}`).join("; ")}`);
+		},
+	});
+
 	const tell = defineTool({
 		name: "tell_owner",
 		description: "Tell the owner something now: you write to them in your chat, and their phone buzzes. Once per look, so put everything worth saying in it. Write what they should know and why now, with the facts; you phrase it in the chat itself.",
@@ -334,7 +376,7 @@ export function botsFeature(late: LateServices): Feature {
 		},
 	});
 
-	const tools = [listChats, findMessages, readChat, findMemories, add, update, close, list, saveNotes, tell, show, handoff] as ToolRegistration[];
+	const tools = [listChats, findMessages, readChat, findMemories, add, update, close, list, saveNotes, lookAgain, tell, show, handoff] as ToolRegistration[];
 	return {
 		bots: tools,
 		extensions: [

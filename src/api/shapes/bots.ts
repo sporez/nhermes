@@ -1,7 +1,7 @@
 // Persistent bots on the client API (docs/API.md "Bots"): a bot, its opportunities, cycles and activity as JSON.
 // Times are Unix milliseconds; what the bot wrote is its summaries and evidence, never the model's reasoning.
 import type { BotView } from "../../bots/bots.ts";
-import { type ActivityRow, type CycleRow, type OpportunityRow, parseEvidence, type SourceConfig } from "../../bots/store.ts";
+import { type ActivityRow, type CycleRow, type OpportunityRow, parseEvidence, parseList, type SourceConfig } from "../../bots/store.ts";
 
 const ms = (s: number | null) => (s === null ? null : Math.round(s * 1000));
 
@@ -22,6 +22,8 @@ export function botJson(v: BotView) {
 		state: v.state,
 		statusText: v.statusText,
 		sources: v.sources.map(sourceJson),
+		mcpServers: v.servers,
+		nextLook: v.ahead ? { at: ms(v.ahead.at), reason: v.ahead.reason, rest: v.ahead.rest } : null,
 		dailyTokens: r.daily_tokens,
 		appearance: v.appearance,
 		notes: r.notes,
@@ -73,6 +75,7 @@ export function cycleJson(c: CycleRow) {
 		finishedAt: ms(c.finished_at),
 		chats: c.chats,
 		steps: c.steps,
+		servers: parseList(c.servers),
 		created: c.created,
 		updated: c.updated,
 		closed: c.closed,

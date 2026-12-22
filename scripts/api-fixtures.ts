@@ -36,7 +36,8 @@
 // Persistent bots: `bot-create.json`, `bot-reflect.json` (a cycle starting), `event-bot-updated.json` (it found one),
 // `bot-opportunities.json` (with evidence naming the chat), `bot-opportunity-update.json` (marked useful),
 // `bot-opportunity-not-useful.json` (marked not useful, which closes it), `bot-cycles.json`,
-// `bot-activity.json`, `bot-resumed.json` and `bots.json`; its chat: `bot-chat.json` (the session), `bot-unread.json` (it wrote
+// `bot-activity.json`, `bot-resumed.json` and `bots.json`; `bot-servers.json` (the MCP servers a bot can be given: an own
+// one and one another machine shares) and `bot-with-server.json` (one that has one, and set itself a look); its chat: `bot-chat.json` (the session), `bot-unread.json` (it wrote
 // first and that is not seen yet), `turns-bot.json` (that, then an answer with an `opportunity` and a `handoff` card), `bot-seen.json`.
 // Projects: `projects.json` (instructions and a shared note), `session-project.json` (assigned chat).
 // Quick chats: `session-quick.json` (not kept, memory off), `session-kept.json` (that chat kept) and
@@ -568,6 +569,12 @@ try {
 	save("mcp-shared-set-for-profile.json", { server: asProfile.items.find((x) => x.name === "cal-zeta") });
 	save("mcp-shared-refused.json", await eta.api("PATCH /mcp/servers/cal-zeta", { description: "Mine now" }).then(() => undefined, (x: { code: string; message: string; details?: unknown }) => ({ error: { code: x.code, message: x.message, details: x.details } })));
 	save("mcp-shared-from-home.json", await zeta.api("GET /mcp/servers", { profileId: "main-eta" }));
+	// What a bot can be given to look things up in, and one that has it and set itself a look.
+	save("bot-servers.json", { items: [...(await zeta.api<{ items: unknown[] }>("GET /bot-servers")).items, ...(await eta.api<{ items: unknown[] }>("GET /bot-servers")).items] });
+	const wren = await zeta.api<{ bot: { id: string } }>("POST /bots", { profileId: "main", name: "Wren", enabled: false });
+	await zeta.api(`PATCH /bots/${wren.bot.id}`, { mcpServers: [{ name: "cal", tools: ["list_events"] }] });
+	zeta.core.bots.lookAgain(wren.bot.id, { at: Date.now() / 1000 + 6 * 3600, reason: "The sale ends tonight.", rest: false });
+	save("bot-with-server.json", await zeta.api(`GET /bots/${wren.bot.id}`));
 	await zeta.server.close();
 	await eta.core.roster.sync();
 	save("mcp-shared-offline.json", await eta.api("GET /mcp/servers/cal-zeta"));

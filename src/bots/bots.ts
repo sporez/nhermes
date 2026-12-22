@@ -25,6 +25,7 @@ import { logger, redact } from "../log.ts";
 import type { AppDb } from "../store/db.ts";
 import { BotError, type BotInput, BotSettings, distinctHue, LIMITS } from "./settings.ts";
 import { identityPrompt, lookPrompt, statePrompt, tellMessage } from "./prompts.ts";
+import type { BotServers, ServerView } from "./servers.ts";
 import { type BotSource, ChatSource, type News } from "./sources.ts";
 import {
 	type Appearance,
@@ -35,8 +36,11 @@ import {
 	EYES,
 	type OpportunityRow,
 	type OwnerChange,
+	type LookAhead,
 	OpportunityError,
+	parseAhead,
 	parseAppearance,
+	parseServers,
 	parseSources,
 	type SourceConfig,
 	type Usage,
@@ -50,11 +54,14 @@ export type BotView = {
 	row: BotRow;
 	state: BotState;
 	statusText: string;
+	/** The soonest look it set itself, and why. */
+	ahead: LookAhead | null;
 	openOpportunities: number;
 	lastActivityAt: number | null;
 	effectiveModel: string | null;
 	usage24h: { input: number; output: number; cost: number; cycles: number };
 	sources: SourceConfig[];
+	servers: ServerView[];
 	appearance: Appearance;
 	/** Its ongoing chat, once there is one. */
 	chatId: string | null;
@@ -68,8 +75,9 @@ export type BotsDeps = {
 	sessions: () => Sessions;
 	engine: Engine;
 	chatIndex: ChatIndex;
-	/** Every tool a bot can have (src/bots/tools.ts). */
+	/** Every tool of its own a bot can have (src/bots/tools.ts), and the MCP servers it can be given. */
 	tools: readonly ToolRegistration[];
+	servers: BotServers;
 	models: Models;
 	hub: Hub;
 	timezone: string;
@@ -93,6 +101,7 @@ export class Bots {
 	readonly store: BotStore;
 	private readonly d: BotsDeps;
 	private readonly settings: BotSettings;
+	readonly servers: BotServers;
 	private readonly sources: BotSource[];
 	private readonly chats: ChatSource;
 	private readonly opening = new Map<string, Promise<SessionRow>>();
@@ -104,6 +113,7 @@ export class Bots {
 	constructor(deps: BotsDeps) {
 		this.d = deps;
 		this.store = new BotStore(deps.db);
+		this.servers = deps.servers;
 		this.settings = new BotSettings(deps.profiles, deps.modelExists);
 		this.chats = new ChatSource(() => deps.chatIndex, deps.sessions, deps.profiles);
 		this.sources = [this.chats];
@@ -179,11 +189,12 @@ export class Bots {
 			work_session: null,
 			reach_out: input.reachOut === false ? 0 : 1,
 			chat_seen_at: null,
+			mcp: JSON.stringify(input.servers ?? []),
+			ahead: "[]",
 			created_at: at,
 			updated_at: at,
 		};
 		this.store.insert(row);
-		if (!row.reach_out) this.store.update(id, { reach_out: 0 });
 		this.store.activity(id, "created", `Made from ${profile.displayName}.`);
 		log.info("bot created", { bot: id, profile: profile.name });
 		this.changed(id);
@@ -211,6 +222,7 @@ export class Bots {
 		if (input.sources !== undefined) fields.sources = JSON.stringify(this.settings.checkSources(input.sources));
 		if (input.dailyTokens !== undefined) fields.daily_tokens = this.settings.budget(input.dailyTokens);
 		if (input.appearance !== undefined) fields.appearance = JSON.stringify(this.settings.appearance(input.appearance, parseAppearance(row)));
+		if (input.servers !== undefined) fields.mcp = JSON.stringify(input.servers);
 		if (input.reachOut !== undefined) fields.reach_out = input.reachOut ? 1 : 0;
 		const interval = this.settings.interval(input.intervalMinutes);
 		const at = this.now();
@@ -218,6 +230,8 @@ export class Bots {
 			fields.interval_s = interval;
 			fields.next_run_at = Math.min(row.next_run_at ?? at, (row.last_checked_at ?? at) + interval);
 		}
+		// Something new to look into: at once, as when it was made.
+		if (input.servers?.some((g) => !parseServers(row).some((h) => h.name === g.name))) fields.next_run_at = at;
 		if (input.enabled !== undefined && Boolean(row.enabled) !== input.enabled) {
 			fields.enabled = input.enabled ? 1 : 0;
 			if (input.enabled) {
@@ -318,18 +332,26 @@ export class Bots {
 			if (resumes !== undefined) statusText = `Daily token budget reached; resumes at ${this.hhmm(resumes)}.`;
 			else if (row.waiting_since !== null) statusText = "Waiting for a running chat to finish.";
 			else if (row.next_run_at === null || row.next_run_at <= at) statusText = "Looking soon.";
-			else statusText = `Next look at ${this.hhmm(row.next_run_at)}.`;
+			else {
+				const [first] = parseAhead(row);
+				const rest = parseAhead(row).find((a) => a.rest);
+				if (rest) statusText = `Resting until ${this.hhmm(rest.at)}: ${rest.reason}`;
+				else if (first && first.at <= row.next_run_at) statusText = `Next look at ${this.hhmm(first.at)}: ${first.reason}`;
+				else statusText = `Next look at ${this.hhmm(row.next_run_at)}.`;
+			}
 		}
 		const p = this.d.profiles.get(row.profile);
 		return {
 			row,
 			state,
 			statusText,
+			ahead: parseAhead(row)[0] ?? null,
 			openOpportunities: this.store.openCount(id),
 			lastActivityAt: this.store.lastActivityAt(id),
 			effectiveModel: row.model ?? (p ? `${p.model.provider}/${p.model.modelId}` : null),
 			usage24h: this.store.usageSince(id, at - DAY),
 			sources: parseSources(row),
+			servers: this.servers.view(row),
 			appearance: parseAppearance(row),
 			chatId: row.chat_session && this.liveSession(row.chat_session) ? row.chat_session : null,
 			unread: this.store.toldSince(id, row.chat_seen_at ?? 0),
@@ -408,7 +430,7 @@ export class Bots {
 		const profile = bot && this.d.profiles.get(bot.profile);
 		if (!bot || !profile) return undefined;
 		const names = botToolNames(session.kind === "bot-work" ? "work" : "chat", bot.reach_out === 1);
-		return { model: bot.model ? splitModel(bot.model) : profile.model, thinkingLevel: profile.thinking as AgentChange["thinkingLevel"], cwd: undefined, tools: this.d.tools.filter((t) => names.includes(t.name)) };
+		return { model: bot.model ? splitModel(bot.model) : profile.model, thinkingLevel: profile.thinking as AgentChange["thinkingLevel"], cwd: undefined, tools: [...this.d.tools.filter((t) => names.includes(t.name)), ...this.servers.tools(bot)] };
 	}
 
 	private async open(id: string, kind: "bot" | "bot-work"): Promise<SessionRow> {
@@ -463,20 +485,26 @@ export class Bots {
 		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
 		const profile = bot && this.d.profiles.get(bot.profile);
 		if (!bot || !profile) return undefined;
-		return statePrompt({ bot, profile, open: this.store.opportunities(bot.id, "open", 60), closed: this.store.recentlyClosed(bot.id), told: this.store.told(bot.id), timezone: this.d.timezone });
+		return statePrompt({ kind: session.kind === "bot-work" ? "work" : "chat", bot, profile, open: this.store.opportunities(bot.id, "open", 60), closed: this.store.recentlyClosed(bot.id), told: this.store.told(bot.id), servers: this.servers.prompt(bot), ahead: parseAhead(bot), timezone: this.d.timezone });
 	}
 
 	// ── What a bot may do ───────────────────────────────────────────────────────────────────
 
-	/** Why a bot may not make a call, or undefined when it may: only its own tools, and a look only within its budget. */
-	async refuse(session: SessionRow, tool: string): Promise<string | undefined> {
+	/**
+	 * Why a bot may not make a call, or undefined when it may: only its own tools and the MCP tools the owner lets it read
+	 * with (checked now, not when it was offered them), and a look only within its budget.
+	 */
+	async refuse(session: SessionRow, tool: string, args: unknown): Promise<string | undefined> {
 		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
 		if (!bot) return "this bot was deleted";
 		const work = session.kind === "bot-work";
-		if (!botToolNames(work ? "work" : "chat", bot.reach_out === 1).includes(tool)) return `${tool} is not one of your tools: a bot only reads and keeps its own list`;
+		const outside = this.servers.allow(bot, tool, args);
+		if (outside && "refused" in outside) return outside.refused;
+		if (!outside && !botToolNames(work ? "work" : "chat", bot.reach_out === 1).includes(tool)) return `${tool} is not one of your tools: a bot only reads and keeps its own list`;
 		if (!work) return undefined;
 		const cycle = this.store.runningCycle(bot.id);
 		if (!cycle) return "this look is over; reply with one sentence";
+		if (outside?.server) this.store.usedServer(cycle.id, outside.server);
 		const steps = this.store.step(cycle.id, await this.used(cycle, session.id));
 		// Saving its notes is always allowed, so a look that must stop leaves itself what it learned.
 		if (tool === "save_notes") return undefined;
@@ -584,15 +612,39 @@ export class Bots {
 		return { input: Math.max(0, total.input - before.input), output: Math.max(0, total.output - before.output), cost: Math.max(0, total.cost - before.cost) };
 	}
 
+	/**
+	 * When a bot looks next: its interval, or sooner at a time it set itself. A rest does not put off the check at its
+	 * interval, which costs nothing and finds new messages; it only keeps that check from becoming a look (`look`).
+	 */
+	private nextRun(id: string, intervalS: number): number {
+		const row = this.store.get(id);
+		return Math.min(this.now() + intervalS, ...(row ? parseAhead(row).map((a) => Math.max(a.at, this.now())) : []));
+	}
+
+	/** The bot sets itself a look. Answers what it has set now. */
+	lookAgain(id: string, look: LookAhead): LookAhead[] {
+		const row = this.require(id);
+		const all = [...parseAhead(row).filter((a) => a.at !== look.at), look].sort((a, b) => a.at - b.at);
+		if (all.length > LIMITS.ahead) throw new OpportunityError(`you have ${LIMITS.ahead} looks set already, which is the most`);
+		this.store.update(id, { ahead: JSON.stringify(all), next_run_at: Math.min(row.next_run_at ?? look.at, look.at) });
+		this.changed(id);
+		return all;
+	}
+
 	private async look(row: BotRow, trigger: "schedule" | "manual", run: Running): Promise<void> {
 		const start = this.now();
 		const news = await this.news(row);
 		const due = this.store.dueReviews(row.id, start);
+		const ahead = parseAhead(row);
+		const set = ahead.filter((a) => a.at <= start);
+		const later = ahead.filter((a) => a.at > start);
 		if (run.controller.signal.aborted || this.stopped) return;
-		// Nothing new, nothing to review and nothing marked: no model call, no cycle row.
-		if (news.items.length === 0 && due.length === 0 && this.store.newMarks(row.id).length === 0) {
+		// What it cannot see from here is what a server has: with one, it looks every time, unless it chose to rest.
+		const curious = this.servers.has(row) && !later.some((a) => a.rest);
+		// Nothing new, nothing due, nothing marked and no reason of its own: no model call, no cycle row.
+		if (trigger === "schedule" && !curious && set.length === 0 && news.items.length === 0 && due.length === 0 && this.store.newMarks(row.id).length === 0) {
 			this.store.advance(row.id, news.advance);
-			this.store.update(row.id, { last_checked_at: this.now(), next_run_at: this.now() + row.interval_s, waiting_since: null });
+			this.store.update(row.id, { last_checked_at: this.now(), next_run_at: this.nextRun(row.id, row.interval_s), waiting_since: null });
 			return;
 		}
 		const profile = this.d.profiles.get(row.profile)!;
@@ -614,7 +666,7 @@ export class Bots {
 			await sessions.live(work.id);
 			await engine.reset(work.conversation_id);
 			const thread = await this.thread(row, LIMITS.thread);
-			const prompt = lookPrompt({ news: news.items, more: news.more, due, marks: this.store.newMarks(row.id), thread, now: start, timezone: this.d.timezone, reachOut: row.reach_out === 1 });
+			const prompt = lookPrompt({ news: news.items, more: news.more, due, marks: this.store.newMarks(row.id), set, thread, now: start, timezone: this.d.timezone });
 			const sub = await engine.submit(work.conversation_id, redact(prompt), { requestId: `bot:${occurrence}`, whenBusy: "followUp", from: { from: { kind: "bot", bot: row.id }, header: "" } });
 			this.store.submitted(cycleId, sub.submissionId);
 			await this.follow(row, cycleId, work, sub.submissionId, run, news.more);
@@ -649,7 +701,10 @@ export class Bots {
 				const summary = redact(await engine.answerText(work.conversation_id, end.answer as number)).replace(/\s+/g, " ").trim();
 				this.store.endCycle(cycleId, "ok", { summary: summary.length > 500 ? `${summary.slice(0, 499)}…` : summary, usage });
 				const at = this.now();
-				this.store.update(row.id, { last_cycle_at: at, last_checked_at: at, failures: 0, last_error: "", next_run_at: at + (more ? LIMITS.moreS : (this.store.get(row.id)?.interval_s ?? row.interval_s)), waiting_since: null });
+				// The looks it had set itself up to now are done; one that failed would have found them again.
+				const kept = this.store.get(row.id);
+				if (kept) this.store.update(row.id, { ahead: JSON.stringify(parseAhead(kept).filter((a) => a.at > cycle.started_at)) });
+				this.store.update(row.id, { last_cycle_at: at, last_checked_at: at, failures: 0, last_error: "", next_run_at: more ? at + LIMITS.moreS : this.nextRun(row.id, this.store.get(row.id)?.interval_s ?? row.interval_s), waiting_since: null });
 				const c = this.store.cycle(cycleId);
 				log.info("a bot looked", { bot: row.id, chats: c?.chats, steps: c?.steps, created: c?.created, updated: c?.updated, closed: c?.closed });
 				return;

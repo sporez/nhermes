@@ -167,8 +167,9 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `rooms.disband` | `DELETE /rooms/:id` | | Stops the turn going and closes the room for good; its log and sessions stay. `{room}` |
 | `bots.list` | `GET /bots` | | `{items: [Bot]}`, oldest first. See Bots (feature `bots`) |
 | `bots.get` | `GET /bots/:id` | | `{bot}` |
-| `bots.create` | `POST /bots` | | `profileId`, `name`, `role?`, `focus?`, `model?` (`"provider/id"`; null follows the profile), `intervalMinutes?` (60; 5 to 10080), `sources?` (default: the profile's own chats), `dailyTokens?` (5000000 when its model's provider is signed in to, 1000000 when it takes a key), `appearance?`, `reachOut?` (true), `enabled?`. `{bot}`. Its first look is at once |
+| `bots.create` | `POST /bots` | | `profileId`, `name`, `role?`, `focus?`, `model?` (`"provider/id"`; null follows the profile), `intervalMinutes?` (60; 5 to 10080), `sources?` (default: the profile's own chats), `dailyTokens?` (5000000 when its model's provider is signed in to, 1000000 when it takes a key), `appearance?`, `reachOut?` (true), `mcpServers?`, `enabled?`. `{bot}`. Its first look is at once |
 | `bots.update` | `PATCH /bots/:id` | | The same fields; `enabled: false` pauses (stopping a cycle going) and `true` resumes. `{bot}` |
+| `bots.servers` | `GET /bot-servers` | | The MCP servers a bot can be given: `{items: [{name, description, home, state, outside, toolCount, readable: [{name, description}]}]}` (feature `bots.mcp`; see Bots) |
 | `bots.chat` | `POST /bots/:id/chat` | | The bot's one ongoing chat, made if there is none: `{session}`. From there it is an ordinary chat (`sessions.subscribe`, `sessions.submit`, `sessions.turns`, …) (feature `bots.chat`) |
 | `bots.seen` | `POST /bots/:id/seen` | | The owner has the bot's chat open: `unread` becomes 0. `{bot}` |
 | `bots.delete` | `DELETE /bots/:id` | | `{}`. Its chat, opportunities and history go with it; its profile is untouched |
@@ -834,22 +835,32 @@ Open a new chat with that profile with `message` as the draft; nothing is sent u
 - `sources`: today only `{kind: "chats", profileIds}`: the owner's chats with those profiles of this gateway, as Recent
   chats chooses them (no scheduled tasks, delegated work, group chats, archived, quick or project chats, chats with a
   member's profile or work a member started), never a chat with memory off.
+- `mcpServers` (feature `bots.mcp`): the MCP servers it may look things up in, read-only, none by default: `[{name, tools,
+  description, home, state, problem}]`. Send `[{name, tools?}]` for the whole list: `tools` names some of the server's
+  `readable` tools, or null for every tool marked read-only, also ones marked later. Any server of the gateway will do, whether
+  or not the bot's profile has it. One that is `outside` the owner's network needs `allowOutside: true` when it is turned
+  on, after asking the owner: what the bot looks up there leaves their machines, and it reads their chats; without it the
+  answer is `invalid_params`. `problem` says in words why a server cannot be used now (removed, turned off, its address
+  changed, nothing read-only), else null; the setting stays. `sources` does not touch this list.
+- `nextLook`: the soonest look the bot set itself, `{at, reason, rest}`, or null; `rest` when it skips its usual looks until then.
+  `statusText` says it too.
 - `appearance`: `hue` 0-359, `shape` 0-3, `eyes` `round`, `sleepy` or `bright`; when not given, a hue far from the other
   bots' is picked, with a shape and eyes of its own.
 - `notes`: the bot's own notes, which it rewrites, also when the owner tells it something in the chat.
-- No model call happens when nothing is new: no new messages, no item due, nothing the owner marked. `dailyTokens` caps the background looks' tokens per rolling 24 hours (cache
+- No model call happens when nothing is new: no new messages, no item due, nothing the owner marked, no look it set itself. A
+  bot with MCP servers looks every time, unless it is resting. `dailyTokens` caps the background looks' tokens per rolling 24 hours (cache
   reads not counted, checked at each step); the chat is not capped.
 
 An opportunity: `{id, botId, title, description, relevance, nextAction, priority: low|medium|high, status, evidence:
 [{ref, sessionId, title, quote, at}], reviewAt, expiresAt, feedback: {rating, note, at} | null, mergedInto, toldAt,
 closedReason, createdAt, updatedAt, closedAt}`. `status` is `discovered`, then `active` (confirmed by more evidence or
 by the owner), then `resolved`, `dismissed` or `expired`; one merged into another is `resolved` with `mergedInto`.
-Evidence quotes a message the bot read; `sessionId` opens that chat (null for a source that is not a chat). `toldAt` is
+Evidence quotes a message the bot read; `sessionId` opens that chat (null for what an MCP server said: `title` is then the server's name). `toldAt` is
 when the bot last wrote to the owner about it. Only the owner dismisses or reopens, by hand or by telling the bot.
 
 A cycle is one background look: `{id, trigger: schedule|manual, status: running|ok|failed|cancelled|interrupted,
-startedAt, finishedAt, chats, steps, created, updated, closed, summary, model, usage: {inputTokens, outputTokens,
-costUsd}, error}`: `chats` had something new, `steps` are its tool calls. An activity line: `{id, at, kind, text,
+startedAt, finishedAt, chats, steps, servers, created, updated, closed, summary, model, usage: {inputTokens, outputTokens,
+costUsd}, error}`: `chats` had something new, `steps` are its tool calls, `servers` the MCP servers it read (names). An activity line: `{id, at, kind, text,
 opportunityId, cycleId}`, `kind` one of `created`, `cycle`, `nothing`, `opportunity.created`, `opportunity.updated`,
 `opportunity.closed`, `feedback`, `told` (it wrote to the owner), `paused`, `resumed`, `settings`, `error`.
 

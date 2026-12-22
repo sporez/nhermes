@@ -2,8 +2,10 @@
 // activity. Owner only; the work is src/bots/bots.ts. Changes are announced as `bot.updated` and `bot.deleted`.
 import type { BotInput } from "../../bots/settings.ts";
 import type { Feedback, OwnerChange, SourceConfig } from "../../bots/store.ts";
+import { parseServers } from "../../bots/store.ts";
+import type { ServerInput } from "../../bots/servers.ts";
 import { ApiError } from "../errors.ts";
-import type { Op } from "../ops.ts";
+import type { Op, OpContext } from "../ops.ts";
 import type { Params } from "../params.ts";
 import { sessionJson } from "../shapes/chat.ts";
 import { activityJson, botJson, cycleJson, opportunityJson } from "../shapes/bots.ts";
@@ -33,6 +35,13 @@ function input(p: Params): BotInput {
 	return out;
 }
 
+/** `mcpServers` checked against the gateway's servers; a server that stays on keeps what the owner agreed to. */
+async function servers(p: Params, cx: OpContext, botId?: string): Promise<Pick<BotInput, "servers">> {
+	if (p.raw.mcpServers === undefined) return {};
+	const { bots } = cx.core;
+	return { servers: await bots.servers.check(p.raw.mcpServers as ServerInput[], botId ? parseServers(bots.require(botId)) : []) };
+}
+
 function page<T extends { id: string }>(items: T[], limit: number) {
 	return { items, nextCursor: items.length === limit ? items.at(-1)!.id : null };
 }
@@ -52,7 +61,7 @@ export const botOps: Op[] = [
 		name: "bots.create",
 		http: "POST /bots",
 		handle: async (p, cx) => {
-			const { row } = cx.core.bots.create(input(p));
+			const { row } = cx.core.bots.create({ ...input(p), ...(await servers(p, cx)) });
 			await cx.core.bots.ensureChat(row.id);
 			return { bot: botJson(cx.core.bots.view(row.id)) };
 		},
@@ -64,7 +73,9 @@ export const botOps: Op[] = [
 		handle: async (p, cx) => ({ session: await sessionJson(cx.core, await cx.core.bots.ensureChat(cx.core.bots.require(p.str("id")).id)) }),
 	},
 	{ name: "bots.seen", http: "POST /bots/:id/seen", handle: (p, cx) => ({ bot: botJson(cx.core.bots.seen(p.str("id"))) }) },
-	{ name: "bots.update", http: "PATCH /bots/:id", handle: (p, cx) => ({ bot: botJson(cx.core.bots.update(p.str("id"), input(p))) }) },
+	{ name: "bots.update", http: "PATCH /bots/:id", handle: async (p, cx) => ({ bot: botJson(cx.core.bots.update(p.str("id"), { ...input(p), ...(await servers(p, cx, p.str("id"))) })) }) },
+	/** The MCP servers a bot can be given, with what it could read there. */
+	{ name: "bots.servers", http: "GET /bot-servers", handle: async (_p, cx) => ({ items: await cx.core.bots.servers.choices() }) },
 	{
 		name: "bots.delete",
 		http: "DELETE /bots/:id",

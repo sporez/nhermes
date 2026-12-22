@@ -16,6 +16,10 @@ export const PRIORITIES: readonly Priority[] = ["low", "medium", "high"];
 
 /** Where a bot looks. Only chats today; a new kind is a new ObservationSource (src/bots/sources.ts). */
 export type SourceConfig = { kind: "chats"; profiles: string[] };
+/** An MCP server a bot may read (src/bots/servers.ts): the chosen tools (null: every read-only one), and where it was then. */
+export type ServerGrant = { name: string; tools: string[] | null; at: string };
+/** A look the bot set itself: `rest` when nothing needs it before then, so its usual looks are skipped. */
+export type LookAhead = { at: number; reason: string; rest: boolean };
 export type Appearance = { hue: number; shape: number; eyes: "round" | "sleepy" | "bright" };
 export const EYES: readonly Appearance["eyes"][] = ["round", "sleepy", "bright"];
 
@@ -48,6 +52,10 @@ export type BotRow = {
 	reach_out: number;
 	/** When the owner last had its chat open. */
 	chat_seen_at: number | null;
+	/** ServerGrant[]. */
+	mcp: string;
+	/** LookAhead[], soonest first. */
+	ahead: string;
 	created_at: number;
 	updated_at: number;
 };
@@ -102,8 +110,9 @@ export type CycleRow = {
 	/** What it read up to (CursorUpdate[]), moved only when it finishes; and its conversation's usage before it (Usage). */
 	cursors: string;
 	usage_before: string;
-	/** Tool calls so far. */
+	/** Tool calls so far, and the MCP servers they read (names). */
 	steps: number;
+	servers: string;
 };
 
 export type ActivityKind = "created" | "cycle" | "nothing" | "opportunity.created" | "opportunity.updated" | "opportunity.closed" | "feedback" | "told" | "paused" | "resumed" | "settings" | "error";
@@ -146,6 +155,34 @@ export function parseAppearance(row: Pick<BotRow, "appearance">): Appearance {
 	}
 }
 
+/** A stored list of names. */
+export function parseList(v: string | undefined): string[] {
+	try {
+		const l = JSON.parse(v || "[]") as unknown;
+		return Array.isArray(l) ? l.filter((x): x is string => typeof x === "string") : [];
+	} catch {
+		return [];
+	}
+}
+
+export function parseServers(row: Pick<BotRow, "mcp">): ServerGrant[] {
+	try {
+		const l = JSON.parse(row.mcp || "[]") as ServerGrant[];
+		return Array.isArray(l) ? l : [];
+	} catch {
+		return [];
+	}
+}
+
+export function parseAhead(row: Pick<BotRow, "ahead">): LookAhead[] {
+	try {
+		const l = JSON.parse(row.ahead || "[]") as LookAhead[];
+		return Array.isArray(l) ? l : [];
+	} catch {
+		return [];
+	}
+}
+
 export function parseEvidence(row: Pick<OpportunityRow, "evidence">): Evidence[] {
 	try {
 		const v = JSON.parse(row.evidence) as Evidence[];
@@ -178,9 +215,9 @@ export class BotStore {
 
 	insert(row: BotRow): void {
 		this.db.run(
-			`INSERT INTO bots (id, name, role, focus, profile, model, interval_s, enabled, sources, daily_tokens, appearance, notes, next_run_at, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			row.id, row.name, row.role, row.focus, row.profile, row.model, row.interval_s, row.enabled, row.sources, row.daily_tokens, row.appearance, row.notes, row.next_run_at, row.created_at, row.updated_at,
+			`INSERT INTO bots (id, name, role, focus, profile, model, interval_s, enabled, sources, daily_tokens, appearance, notes, next_run_at, reach_out, mcp, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			row.id, row.name, row.role, row.focus, row.profile, row.model, row.interval_s, row.enabled, row.sources, row.daily_tokens, row.appearance, row.notes, row.next_run_at, row.reach_out, row.mcp, row.created_at, row.updated_at,
 		);
 	}
 
@@ -252,6 +289,12 @@ export class BotStore {
 
 	runningCycles(): CycleRow[] {
 		return this.db.all<CycleRow>("SELECT * FROM bot_cycles WHERE status = 'running' ORDER BY id");
+	}
+
+	/** Notes that a look read a server. */
+	usedServer(cycleId: number, server: string): void {
+		const had = parseList(this.cycle(cycleId)?.servers);
+		if (!had.includes(server)) this.db.run("UPDATE bot_cycles SET servers = ? WHERE id = ?", JSON.stringify([...had, server]), cycleId);
 	}
 
 	/** Counts a tool call of a running cycle and records what it has used so far; answers the calls made. */

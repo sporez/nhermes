@@ -589,7 +589,11 @@ chat outside its sources, and evidence is what was really said; a look tells the
 reply of its own, with a notification in the bot's name, and is refused repeats; the owner's words there reach the next look;
 a hand-off sends nothing by itself; failures back off with the news still new and no provider text kept; pausing stops a look;
 a look cut off by a restart is carried on; the budget holds before and between steps; a project's shared chats are read only
-while its switch is on, its private ones never; not useful closes an item, and a mark is news to one look. The search index, its access rules,
+while its switch is on, its private ones never; not useful closes an item, and a mark is news to one look.
+MCP servers for bots, `test/bots/servers.test.ts`: none by default; only read-only and chosen tools are offered, checked again at
+every call (a mark, a server or its address changed during a look); a known secret is never sent; an outside server needs the
+owner's word; what a server said is evidence only when it said it; an offline server fails no look; looks the bot sets itself,
+resting, and no model call without a server and news. The search index, its access rules,
 redaction and deletion: `test/core/chat-index.test.ts`. The client API: `test/api/bots.test.ts`, recorded by
 `scripts/api-fixtures.ts`.
 
