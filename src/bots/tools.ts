@@ -309,15 +309,14 @@ export function botsFeature(late: LateServices): Feature {
 		},
 	});
 
-	const ownLooks = (all: LookAhead[]) => `Your own looks: ${all.map((a) => `${when(a.at, tz)}${a.rest ? " (resting until then)" : ""}, ${a.reason}`).join("; ") || "none"}`;
+	const ownLooks = (all: LookAhead[]) => `Your own looks: ${all.map((a) => `${when(a.at, tz)}, ${a.reason}`).join("; ") || "none"}`;
 
 	const lookAgain = defineTool({
 		name: "look_again",
-		description: "Set yourself a background look at a time that matters: a sale that ends tonight, something the owner asked you to come back to. Your usual looks go on as well; with rest: true they are skipped until then, for when nothing needs you before (new messages still wake you). cancel_look takes one back.",
+		description: "Set yourself a background look at a time that matters: a sale that ends tonight, something the owner asked you to come back to. Your usual looks go on as well. cancel_look takes one back.",
 		parameters: Type.Object({
 			when: Type.String({ description: `The owner's local time, YYYY-MM-DDTHH:MM; at least ${LIMITS.aheadMinS / 60} minutes from now` }),
 			reason: Type.String({ description: "What to look at then, in a sentence: it is all you will be told. The owner can see it" }),
-			rest: Type.Optional(Type.Boolean({ description: `Skip your usual looks until then (at most ${LIMITS.restMaxS / 3600} hours)` })),
 		}),
 		execute: async (args, api) => {
 			const { bot } = caller(api.conversationId as number);
@@ -325,16 +324,16 @@ export function botsFeature(late: LateServices): Feature {
 			const now = Date.now() / 1000;
 			if (at === undefined) throw new Error("say when, as YYYY-MM-DDTHH:MM");
 			if (at < now + LIMITS.aheadMinS - 60) throw new Error(`that is less than ${LIMITS.aheadMinS / 60} minutes away`);
-			if (at > now + (args.rest ? LIMITS.restMaxS : LIMITS.aheadMaxS)) throw new Error(args.rest ? `you can rest for at most ${LIMITS.restMaxS / 3600} hours` : "that is too far off; put it on your list with reviewInDays");
+			if (at > now + LIMITS.aheadMaxS) throw new Error("that is too far off; put it on your list with reviewInDays");
 			const reason = clean(args.reason, TOOL_LIMITS.reason);
 			if (!reason) throw new Error("give yourself the reason");
-			return out(`Set. ${ownLooks(late.bots().lookAgain(bot.id, { at, reason, rest: args.rest === true }))}`);
+			return out(`Set. ${ownLooks(late.bots().lookAgain(bot.id, { at, reason }))}`);
 		},
 	});
 
 	const cancelLook = defineTool({
 		name: "cancel_look",
-		description: "Take back a look you set yourself, when its reason is gone or you no longer want to rest: a rest ends with it, and your usual looks go on.",
+		description: "Take back a look you set yourself, when its reason is gone. Your usual looks go on.",
 		parameters: Type.Object({ when: Type.String({ description: "Its time, as it was set: the owner's local time, YYYY-MM-DDTHH:MM" }) }),
 		execute: async (args, api) => {
 			const { bot } = caller(api.conversationId as number);

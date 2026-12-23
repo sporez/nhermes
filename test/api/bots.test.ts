@@ -8,7 +8,7 @@ import { startServer } from "../../src/server.ts";
 import { collect, fauxModels, tempDir, testCore } from "../helpers.ts";
 import { ApiSocketClient, http } from "./client.ts";
 
-type Bot = { id: string; name: string; profileId: string; state: string; statusText: string; enabled: boolean; chatId: string | null; unread: number; reachOut: boolean; mcpServers: { name: string }[]; nextLook: { at: number; reason: string } | null; openOpportunities: number; sources: { kind: string; profileIds: string[] }[]; appearance: { hue: number; shape: number; eyes: string }; intervalMinutes: number; nextRunAt: number | null; usage24h: { inputTokens: number; cycles: number } };
+type Bot = { id: string; name: string; profileId: string; state: string; statusText: string; enabled: boolean; chatId: string | null; unread: number; reachOut: boolean; mcpServers: { name: string }[]; nextLook: { at: number; reason: string; rest: boolean } | null; openOpportunities: number; sources: { kind: string; profileIds: string[] }[]; appearance: { hue: number; shape: number; eyes: string }; intervalMinutes: number; nextRunAt: number | null; usage24h: { inputTokens: number; cycles: number } };
 type Opportunity = { id: string; title: string; status: string; priority: string; evidence: { ref: string; sessionId: string | null; quote: string; at: number }[]; feedback: { rating: string; note: string } | null };
 
 test("bots over the API: create, reflect now, opportunities and feedback, history, pause, delete, live events", async () => {
@@ -35,6 +35,9 @@ test("bots over the API: create, reflect now, opportunities and feedback, histor
 		assert.deepEqual(bot.sources, [{ kind: "chats", profileIds: ["main"] }]);
 		assert.equal(bot.intervalMinutes, 30);
 		assert.deepEqual([bot.mcpServers, bot.nextLook], [[], null]);
+		core.bots.lookAgain(bot.id, { at: 4_000_000_000, reason: "The sale ends." });
+		assert.deepEqual((await api<{ bot: Bot }>(`GET /bots/${bot.id}`)).bot.nextLook, { at: 4_000_000_000_000, reason: "The sale ends.", rest: false }, "with `rest`, which installed apps cannot do without");
+		core.bots.cancelLook(bot.id, 4_000_000_000);
 		await assert.rejects(api(`PATCH /bots/${bot.id}`, { mcpServers: [{ name: "nope" }] }), (e: { code: string }) => e.code === "invalid_params");
 		assert.deepEqual((await api<{ bot: Bot }>(`PATCH /bots/${bot.id}`, { mcpServers: [] })).bot.mcpServers, []);
 		assert.ok(bot.appearance.hue >= 0 && bot.appearance.hue < 360);

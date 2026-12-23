@@ -23,11 +23,10 @@ export const LIMITS = {
 	/** Times a day a bot may write to the owner first, and how soon it may raise the same thing again. */
 	tellsPerDay: 4,
 	retellS: 20 * 3600,
-	/** Looks a bot can have set itself, how soon and how far off, and how long it may rest. */
+	/** Looks a bot can have set itself, and how soon and how far off. */
 	ahead: 10,
 	aheadMinS: 15 * 60,
 	aheadMaxS: 60 * 86400,
-	restMaxS: 24 * 3600,
 	/** Messages from the end of its chat a look is shown. */
 	thread: 12,
 	/** After this many failures in a row the bot shows its error. */

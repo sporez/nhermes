@@ -57,7 +57,7 @@ const LOOK = (reachOut: boolean): string[] => [
 		? "tell_owner writes to them in your chat and buzzes their phone. Use it when they would be glad you did, and only then: would a sharp friend who knew all this pick up the phone? A message costs their attention, and silence can cost them more. They can see your list, but do not count on them looking: something that needs them soon has to be said. Finding nothing is a normal, good look."
 		: "They do not want you to write to them first, so what you find stays on your list and in your notes. Finding nothing is a normal, good look.",
 	"",
-	"Before you stop, leave yourself what you need: bring your list up to date, save your notes, and use look_again when a certain time matters or when nothing needs you for a while. Then finish with one or two plain sentences for the activity log: what you looked at and what you concluded.",
+	"Before you stop, leave yourself what you need: bring your list up to date, save your notes, and use look_again when a certain time matters. Then finish with one or two plain sentences for the activity log: what you looked at and what you concluded.",
 ];
 
 export function identityPrompt(bot: BotRow, kind: "chat" | "work", o: { today: string; timezone: string; reachOut: boolean }): string {
@@ -126,7 +126,7 @@ export function statePrompt(s: BotStatePrompt): string {
 	out.push("", "## Your notes", s.bot.notes.trim() || "(none yet)");
 	out.push("", "## Your list: open opportunities", s.open.length ? s.open.map((o) => opportunityLine(o, tz, looking)).join("\n") : "(none)");
 	if (s.closed.length) out.push("", "## Closed in the last month (do not add these again)", s.closed.map((o) => `- [${o.status}${o.feedback === "not_useful" ? ", not useful" : ""}] ${o.title}`).join("\n"));
-	if (s.ahead?.length) out.push("", "## Looks you set yourself", ...s.ahead.map((a) => `- ${when(a.at, tz)}${a.rest ? " (resting until then)" : ""}: ${a.reason}`));
+	if (s.ahead?.length) out.push("", "## Looks you set yourself", ...s.ahead.map((a) => `- ${when(a.at, tz)}: ${a.reason}`));
 	const last = s.told[0];
 	if (last && looking) {
 		const seen = (s.bot.chat_seen_at ?? 0) >= last.at;

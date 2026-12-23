@@ -595,7 +595,7 @@ while its switch is on, its private ones never; not useful closes an item, and a
 MCP servers for bots, `test/bots/servers.test.ts`: none by default; only read-only and chosen tools are offered, checked again at
 every call (a mark, a server or its address changed during a look); a known secret is never sent; an outside server needs the
 owner's word; what a server said is evidence only when it said it; an offline server fails no look; looks the bot sets itself and
-takes back, resting, a server just turned on ending a rest and told to one look, and no model call without a server and news. The search index, its access rules,
+takes back, its usual looks going on beside them, a server just turned on told to one look, and no model call without a server and news. The search index, its access rules,
 redaction and deletion: `test/core/chat-index.test.ts`. The client API: `test/api/bots.test.ts`, recorded by
 `scripts/api-fixtures.ts`.
 
@@ -621,6 +621,7 @@ themselves looks; "come back to me tonight at 9" in the chat set one. A look wit
 Writing first was often about nothing until the chat stopped seeing the look's notes while it writes; then six of six were whole.
 On the owner's main gateway (2026-12-23, `openai/gpt-6.2-sol`): a bot given a server first looked without reading it; told of it in
 its chat it did, and with a second one a look of 22 steps ($0.22) read both and wrote first about a deadline it found there.
+The same afternoon, four looks an hour apart with no new chats each read the server, one of them set for just after its next scan.
 
 ## Open items
 

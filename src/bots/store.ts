@@ -21,8 +21,8 @@ export type SourceConfig = { kind: "chats"; profiles: string[] };
  * `since` is when it was turned on, kept until a look that was told of it has finished.
  */
 export type ServerGrant = { name: string; tools: string[] | null; at: string; since?: number };
-/** A look the bot set itself: `rest` when nothing needs it before then, so its usual looks are skipped. */
-export type LookAhead = { at: number; reason: string; rest: boolean };
+/** A look the bot set itself, beside its usual ones. */
+export type LookAhead = { at: number; reason: string };
 export type Appearance = { hue: number; shape: number; eyes: "round" | "sleepy" | "bright" };
 export const EYES: readonly Appearance["eyes"][] = ["round", "sleepy", "bright"];
 

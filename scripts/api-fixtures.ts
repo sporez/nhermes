@@ -573,7 +573,7 @@ try {
 	save("bot-servers.json", { items: [...(await zeta.api<{ items: unknown[] }>("GET /bot-servers")).items, ...(await eta.api<{ items: unknown[] }>("GET /bot-servers")).items] });
 	const wren = await zeta.api<{ bot: { id: string } }>("POST /bots", { profileId: "main", name: "Wren", enabled: false });
 	await zeta.api(`PATCH /bots/${wren.bot.id}`, { mcpServers: [{ name: "cal", tools: ["list_events"] }] });
-	zeta.core.bots.lookAgain(wren.bot.id, { at: Date.now() / 1000 + 6 * 3600, reason: "The sale ends tonight.", rest: false });
+	zeta.core.bots.lookAgain(wren.bot.id, { at: Date.now() / 1000 + 6 * 3600, reason: "The sale ends tonight." });
 	save("bot-with-server.json", await zeta.api(`GET /bots/${wren.bot.id}`));
 	await zeta.server.close();
 	await eta.core.roster.sync();

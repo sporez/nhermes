@@ -843,14 +843,14 @@ Open a new chat with that profile with `message` as the draft; nothing is sent u
   on, after asking the owner: what the bot looks up there leaves their machines, and it reads their chats; without it the
   answer is `invalid_params`. `problem` says in words why a server cannot be used now (removed, turned off, its address
   changed, nothing read-only), else null; the setting stays. `sources` does not touch this list.
-- `nextLook`: the soonest look the bot set itself, `{at, reason, rest}`, or null; `rest` when it skips its usual looks until then.
-  `statusText` says it too. The bot can take one back, and turning on another MCP server for it ends a rest and starts a look:
-  either way a `bot.updated` follows.
+- `nextLook`: the soonest look the bot set itself, `{at, reason, rest}`, or null. Its usual looks go on beside it. `statusText`
+  says it too when it is the next one. The bot can take it back. `rest` is always false: a bot cannot skip its usual looks any more
+  (2026-12-23), and the field stays only for apps that need it to read a bot.
 - `appearance`: `hue` 0-359, `shape` 0-3, `eyes` `round`, `sleepy` or `bright`; when not given, a hue far from the other
   bots' is picked, with a shape and eyes of its own.
 - `notes`: the bot's own notes, which it rewrites, also when the owner tells it something in the chat.
-- No model call happens when nothing is new: no new messages, no item due, nothing the owner marked, no server just turned on, no look it set itself. A
-  bot with MCP servers looks every time, unless it is resting. `dailyTokens` caps the background looks' tokens per rolling 24 hours (cache
+- No model call happens when nothing is new: no new messages, no item due, nothing the owner marked, no look it set itself. A
+  bot with MCP servers looks every time, and at once when it is given another. `dailyTokens` caps the background looks' tokens per rolling 24 hours (cache
   reads not counted, checked at each step); the chat is not capped.
 
 An opportunity: `{id, botId, title, description, relevance, nextAction, priority: low|medium|high, status, evidence:

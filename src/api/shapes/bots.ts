@@ -23,7 +23,8 @@ export function botJson(v: BotView) {
 		statusText: v.statusText,
 		sources: v.sources.map(sourceJson),
 		mcpServers: v.servers,
-		nextLook: v.ahead ? { at: ms(v.ahead.at), reason: v.ahead.reason, rest: v.ahead.rest } : null,
+		// `rest` says nothing any more: apps already installed cannot read a bot without it.
+		nextLook: v.ahead ? { at: ms(v.ahead.at), reason: v.ahead.reason, rest: false } : null,
 		dailyTokens: r.daily_tokens,
 		appearance: v.appearance,
 		notes: r.notes,

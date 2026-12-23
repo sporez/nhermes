@@ -230,11 +230,8 @@ export class Bots {
 			fields.interval_s = interval;
 			fields.next_run_at = Math.min(row.next_run_at ?? at, (row.last_checked_at ?? at) + interval);
 		}
-		// Something new to look into: at once, as when it was made. A rest was chosen without it, so its usual looks go on.
-		if (input.servers?.some((g) => !parseServers(row).some((h) => h.name === g.name))) {
-			fields.next_run_at = at;
-			fields.ahead = JSON.stringify(parseAhead(row).map((a) => ({ ...a, rest: false })));
-		}
+		// Something new to look into: at once, as when it was made.
+		if (input.servers?.some((g) => !parseServers(row).some((h) => h.name === g.name))) fields.next_run_at = at;
 		if (input.enabled !== undefined && Boolean(row.enabled) !== input.enabled) {
 			fields.enabled = input.enabled ? 1 : 0;
 			if (input.enabled) {
@@ -337,9 +334,7 @@ export class Bots {
 			else if (row.next_run_at === null || row.next_run_at <= at) statusText = "Looking soon.";
 			else {
 				const [first] = parseAhead(row);
-				const rest = parseAhead(row).find((a) => a.rest);
-				if (rest) statusText = `Resting until ${this.hhmm(rest.at)}: ${rest.reason}`;
-				else if (first && first.at <= row.next_run_at) statusText = `Next look at ${this.hhmm(first.at)}: ${first.reason}`;
+				if (first && first.at <= row.next_run_at) statusText = `Next look at ${this.hhmm(first.at)}: ${first.reason}`;
 				else statusText = `Next look at ${this.hhmm(row.next_run_at)}.`;
 			}
 		}
@@ -628,9 +623,8 @@ export class Bots {
 	}
 
 	/**
-	 * When a bot looks next: its interval, or sooner at a time it set itself. A rest does not put off the check at its
-	 * interval, which costs nothing and finds new messages; it only keeps that check from becoming a look (`look`).
-	 * A server turned on during a look, which was not told of it, is looked into right after.
+	 * When a bot looks next: its interval, or sooner at a time it set itself. A server turned on during a look, which was
+	 * not told of it, is looked into right after.
 	 */
 	private nextRun(id: string, intervalS: number, from = this.now()): number {
 		const row = this.store.get(id);
@@ -648,7 +642,7 @@ export class Bots {
 		return all;
 	}
 
-	/** The bot takes back a look it set itself, and the rest that came with it. Answers what it has set now. */
+	/** The bot takes back a look it set itself. Answers what it has set now. */
 	cancelLook(id: string, at: number): LookAhead[] {
 		const row = this.require(id);
 		const all = parseAhead(row);
@@ -665,14 +659,12 @@ export class Bots {
 		const start = this.now();
 		const news = await this.news(row);
 		const due = this.store.dueReviews(row.id, start);
-		const ahead = parseAhead(row);
-		const set = ahead.filter((a) => a.at <= start);
-		const later = ahead.filter((a) => a.at > start);
+		const set = parseAhead(row).filter((a) => a.at <= start);
 		if (run.controller.signal.aborted || this.stopped) return;
-		// What it cannot see from here is what a server has: with one, it looks every time, unless it chose to rest.
-		const curious = this.servers.has(row) && !later.some((a) => a.rest);
-		// Nothing new, nothing due, nothing marked, no server just turned on and no reason of its own: no model call, no cycle row.
-		if (trigger === "schedule" && !curious && this.servers.fresh(row).length === 0 && set.length === 0 && news.items.length === 0 && due.length === 0 && this.store.newMarks(row.id).length === 0) {
+		// What it cannot see from here is what a server has: with one, it looks every time.
+		const curious = this.servers.has(row);
+		// Nothing new, nothing due, nothing marked and no reason of its own: no model call, no cycle row.
+		if (trigger === "schedule" && !curious && set.length === 0 && news.items.length === 0 && due.length === 0 && this.store.newMarks(row.id).length === 0) {
 			this.store.advance(row.id, news.advance);
 			this.store.update(row.id, { last_checked_at: this.now(), next_run_at: this.nextRun(row.id, row.interval_s), waiting_since: null });
 			return;

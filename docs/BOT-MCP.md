@@ -87,11 +87,11 @@ to recognise it, tool by tool, is the rigid way. Instead:
   reads its notes and list, checks what they make worth checking, and stops. A bot without servers keeps today's rule, since
   nothing it can read has changed.
 - **It sets its own pace.** A new tool, `look_again`, takes a time and a reason: "tonight at 9, the sale ends". From 15 minutes
-  to 60 days away, at most 10 at once. Its usual looks go on beside it, unless it says `rest`: then they are skipped until that
-  time, at most 24 hours. New chat messages still wake it at the interval, whatever it chose. It has the tool in its chat too, so
-  "come back to this tonight" works. The app shows the time and the reason. `cancel_look` takes one back, and the rest with it.
-- **A server just turned on is news.** It ends a rest, which was chosen without it, starts a look at once, and that look is told
-  which one is new. Turned on while a look is going, it gets the next look right after.
+  to 60 days away, at most 10 at once. Its usual looks go on beside it. It has the tool in its chat too, so
+  "come back to this tonight" works. The app shows the time and the reason. `cancel_look` takes one back.
+- **It cannot skip its usual looks.** Until 2026-12-23 it could `rest` for up to a day, to save tokens. For a bot without servers that
+  changed nothing, since without news it makes no model call anyway; one with servers slept through exactly what only a look finds.
+- **A server just turned on is news.** It starts a look at once, and that look is told which one is new. Turned on while a look is going, it gets the next look right after.
 - **It remembers where it was** in its notes, as it does for everything else: what it last saw on a server, and what it is
   waiting for.
 
@@ -182,7 +182,8 @@ Each lands as a tested commit with its docs, and the gateway part ships before t
   servers, when and why it looks next. Mac, iPhone, iPad, light and dark; contract fixtures.
 - [ ] **M5 Live:** the owner's bots, with whichever servers they turn on. After a few days: looks, tokens, messages, marks.
   First finding (2026-12-23): a bot that was given a server did not notice, rested for a day, and could not take the rest back
-  when told to use it; hence `cancel_look` and the news of a server.
+  when told to use it; hence `cancel_look`, the news of a server, and no more resting. Once awake it looked every hour without new
+  chats, read its server each time and timed a look for just after the next scan (25,000 to 35,000 tokens a look).
 
 ## Decided by the owner (2026-12-22)
 
