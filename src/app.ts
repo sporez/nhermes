@@ -52,6 +52,7 @@ import { NetworkNotifier } from "./federation/notify.ts";
 import { FanoutNotifier, type Notification, type Notifier, type OptionalNotifier, PushoverNotifier } from "./notify/notifier.ts";
 import { ApnsTransport } from "./notify/apns.ts";
 import { Devices } from "./notify/devices.ts";
+import { Presence } from "./notify/presence.ts";
 import { Push } from "./notify/push.ts";
 import { Skills } from "./skills/skills.ts";
 import { delegateExtension } from "./tools/delegate.ts";
@@ -113,6 +114,8 @@ export type Core = {
 	localNotifier: Notifier;
 	/** Push notifications to the owner's devices (src/notify/push.ts), straight from Apple. */
 	push: Push;
+	/** Which chats the owner has in front of them on a connected device (src/notify/presence.ts). */
+	presence: Presence;
 	/** The devices that get them from Apple, and the sender (src/notify/devices.ts, apns.ts). */
 	devices: Devices;
 	apns: ApnsTransport;
@@ -360,7 +363,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	const browsers = new Browsers(config.dataDir, { headless: options.browserHeadless ?? true, executablePath: options.browserExecutable ?? config.browserExecutable });
 	const devices = new Devices(db);
 	const apns = new ApnsTransport({ config: config.apns, devices, gatewayId: () => members.self().id, hosts: options.apnsHosts });
-	const push = new Push({ hub, profiles, sessions: () => sessions, transports: [apns], botName: (id) => bots?.store.get(id)?.name, settleDelayMs: options.pushSettleMs });
+	const presence = new Presence();
+	const push = new Push({ hub, profiles, sessions: () => sessions, transports: [apns], presence, botName: (id) => bots?.store.get(id)?.name, settleDelayMs: options.pushSettleMs });
 	removeVoryRegistrations(config.dataDir);
 	// What this gateway can deliver itself; /federation/notify uses only this. The gateway's own notifier adds
 	// forwarding to a member as the fallback for when nothing local can deliver.
@@ -580,6 +584,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		notifier,
 		localNotifier,
 		push,
+		presence,
 		devices,
 		apns,
 		browsers,

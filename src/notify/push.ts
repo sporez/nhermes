@@ -1,7 +1,8 @@
 // Push notifications to the owner's devices: what to send and when, whatever carries it. An approval or a profile's
 // question asked in a chat is sent at once, and replaced quietly on the devices it reached once it is answered,
-// times out or is withdrawn; a chat's turn that finished or failed is sent too (jobs notify through the scheduler, and
-// delegated work answers in its parent chat); scheduled-task results, the `notify` tool and other
+// times out or is withdrawn; a chat's turn that finished or failed is sent too, unless the owner is looking at that chat
+// on one of their devices (src/notify/presence.ts). Jobs notify through the scheduler, and delegated work answers in its
+// parent chat; scheduled-task results, the `notify` tool and other
 // notifications arrive through `send`. A chat another gateway in the network started here is that gateway's
 // to notify, so a phone registered on both gets each notification once. A transport (src/notify/apns.ts) only
 // delivers.
@@ -11,6 +12,7 @@ import type { SessionRow, Sessions } from "../core/sessions.ts";
 import { logger, redact } from "../log.ts";
 import type { Notification, OptionalNotifier } from "./notifier.ts";
 import { plainText } from "./plain.ts";
+import type { Presence } from "./presence.ts";
 
 const log = logger("push");
 
@@ -51,6 +53,8 @@ export type PushOptions = {
 	profiles: Profiles;
 	sessions: () => Sessions | undefined;
 	transports: PushTransport[];
+	/** Which chats the owner is looking at: their finished turns are not sent. */
+	presence: Presence;
 	/** A persistent bot's name: its chat's notifications come from the bot, not its profile. */
 	botName?: (id: string) => string | undefined;
 	/** How long after an approval is settled its banners are replaced (the answering device acts first). */
@@ -188,6 +192,7 @@ export class Push implements OptionalNotifier {
 		const { row, profileId, profile, title } = this.about(sid);
 		if (!row || (row.kind !== "chat" && row.kind !== "bot") || drivenElsewhere(row)) return;
 		if (e.status === "interrupted") return;
+		if (this.o.presence.watching(sid)) return void log.info("push not needed, the chat is on screen", { session: sid });
 		const failed = e.status === "error";
 		const text = failed ? redact(e.error?.trim() || "The turn failed.") : plainText(redact(e.text)) || "Done";
 		await this.pushAll({

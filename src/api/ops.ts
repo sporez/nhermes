@@ -13,12 +13,14 @@ import { Params } from "./params.ts";
 /** Who is calling: the owner (the gateway token), or a network member (its pair secret on the encrypted port). */
 export type Caller = { kind: "owner" } | { kind: "member"; member: MemberRow };
 
-/** What a socket offers the operations that need one (subscriptions). */
+/** What a socket offers the operations that need one (subscriptions, presence). */
 export type SocketHandle = {
 	subscribe(sessionId: string): void;
 	unsubscribe(sessionId: string): void;
 	/** A chat's events after `afterSeq` if they are all still kept (src/api/events.ts ChatFeeds). */
 	missed(sessionId: string, afterSeq: number): { seq?: number }[] | undefined;
+	/** The chats in front of the owner on this connection now (src/notify/presence.ts). */
+	lookingAt(sessionIds: string[]): void;
 };
 
 export type OpContext = {

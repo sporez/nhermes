@@ -68,9 +68,15 @@ export class ApiSocket implements SocketHandle {
 		this.following.delete(sessionId);
 	}
 
+	lookingAt(sessionIds: string[]): void {
+		// A call still being handled as the socket closed must not hold back pushes for good.
+		if (!this.closed) this.core.presence.set(this, sessionIds);
+	}
+
 	private dispose(): void {
 		if (this.closed) return;
 		this.closed = true;
+		this.core.presence.forget(this);
 		clearInterval(this.beat);
 		this.offGlobal();
 		for (const off of this.following.values()) off();

@@ -327,7 +327,8 @@ run is not submitted twice.
 ## Notifications (`src/notify/`)
 
 `notify/push.ts` decides what reaches the owner's devices: an approval asked in a chat (replaced quietly once
-it is answered, times out or is withdrawn), a chat's turn that finished or failed, and, through the
+it is answered, times out or is withdrawn), a chat's turn that finished or failed (unless a connected app says that
+chat is in front of the owner, `notify/presence.ts`), and, through the
 `Notifier` interface, scheduled-task results and the `notify` tool. A chat another
 network member started here is that member's to notify, so a phone registered with both gets each one once.
 The chat alert puts a compact topic beside the profile. Its body leads with the question, approval reason,

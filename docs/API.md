@@ -262,6 +262,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `devices.list` | `GET /devices` | | `{items: [Device], pushEnabled}` |
 | `devices.delete` | `DELETE /devices/:id` | | `{deleted: true}` |
 | `devices.test` | `POST /devices/:id/test` | | Sends a test notification. `{ok, error?}`; `not_available` without an APNs key |
+| `presence.set` | socket only | | `chats`: the ids of the chats in front of the owner on this device now, empty for none. `{chats}`. See Presence |
 | `approvals.list` | `GET /approvals` | yes | `sessionId?`. `{items: [Approval]}`, oldest first |
 | `approvals.answer` | `POST /approvals/:id` | yes | `choice`: one of the request's `choices`; for a question, `values` (with `choice` `answer`, which may be left out) or `choice: "dismiss"`. `{answered: true}`; `approval_not_found` when it is no longer waiting; `invalid_params` for values that don't fit the questions |
 | `models.list` | `GET /models` | yes | `profileId?`. `{providers: [{id, name, models: [{id, name, reasoning, thinkingLevels, input, contextWindow}]}], current: {provider, id}}` |
@@ -1353,6 +1354,18 @@ of that machine's profiles when it is not this gateway).
 An approval's notification has
 the collapse id `approval-<id>`, so a client's own notification for it with that identifier is replaced
 rather than doubled. A chat another network member started here is that member's to notify.
+
+### Presence
+
+`presence.set` (socket only, owner only) names the chats in front of the owner on that device: on screen in an app that is
+in front, with someone there. While a connection names a chat, its finished and failed turns are not pushed to any
+device, because the reply is already being read. Everything else is still sent: approvals and questions (the owner may
+walk away and leave one waiting), scheduled-task results and the `notify` tool.
+
+Each call replaces what the connection said before, and an empty list means no chat is in front. The gateway keeps this per
+connection and only in memory, so it is said again on every connection, and a socket that closes counts as looking at
+nothing. A client sends an empty list as soon as it leaves the front, its window closes, the screen locks or
+sleeps, or (on a Mac) the person has not touched it for a while. The nHermes app waits two minutes.
 
 ## Approvals
 

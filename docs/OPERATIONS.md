@@ -120,7 +120,8 @@ nhermes secret set APNS_AUTH_KEY                # paste it when asked (or set it
 nhermes reload
 ```
 
-The app registers each device when it connects. Apple sees the notifications' text (the gateway removes
+The app registers each device when it connects. A reply you are reading on one device is not pushed to the others;
+approvals and questions always are. Apple sees the notifications' text (the gateway removes
 known secrets first). The doctor reports the key and the devices.
 
 Pushover works alongside it, or alone: set `PUSHOVER_USER_KEY` and `PUSHOVER_APP_TOKEN` in `secrets.env` (or

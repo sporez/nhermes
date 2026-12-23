@@ -1,6 +1,7 @@
 // The owner's devices for push notifications (docs/API.md "Push notifications"): the app registers its APNs
 // device token on every connection, and lists, removes and tests devices. Owner only. Notifications go out
-// only when the gateway has an APNs key (feature `push.apns` in the hello).
+// only when the gateway has an APNs key (feature `push.apns` in the hello). An app also says here which chats are
+// in front of the owner (docs/API.md "Presence"), so their finished turns are not pushed.
 import type { DeviceRow } from "../../notify/devices.ts";
 import { ApiError } from "../errors.ts";
 import type { Op } from "../ops.ts";
@@ -50,6 +51,16 @@ export const deviceOps: Op[] = [
 			if (!d) throw new ApiError("not_found", "No device with that id.");
 			if (!cx.core.apns.configured()) throw new ApiError("not_available", "This gateway has no APNs key yet: see push.apns in docs/OPERATIONS.md.");
 			return cx.core.apns.deliver(d, { kind: "test", title: "nHermes", body: "Test notification from your gateway." });
+		},
+	},
+	{
+		name: "presence.set",
+		handle: (p, cx) => {
+			if (!cx.socket) throw new ApiError("invalid_params", "presence.set needs the WebSocket.");
+			const chats = p.optList("chats");
+			if (!chats) throw new ApiError("invalid_params", "chats is required (an empty list when no chat is in front).");
+			cx.socket.lookingAt(chats);
+			return { chats };
 		},
 	},
 ];

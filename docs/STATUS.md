@@ -96,7 +96,9 @@ Native push (phase E): automated against a local stand-in for Apple's HTTP/2 pus
 replacement, finished turns, scheduled results, a gone token removed, redaction. The app's handling checked in
 the iOS Simulator with simulated pushes: the banner, Approve once and Deny from the notification (the gateway
 ran or blocked the tool), a tap opening the chat. Across a network: the connected gateway notifies for a
-member's profile and the member stays quiet (`test/federation/push.test.ts`). Live (2026-10-23, the main
+member's profile and the member stays quiet (`test/federation/push.test.ts`). A finished turn in a chat the owner has on
+screen is not pushed, and is again once the app says otherwise or its connection drops (`test/notify/presence.test.ts`,
+automated only). Live (2026-10-23, the main
 gateway with the owner's APNs key): the iPhone and the Mac app registered on connect and Apple accepted a
 test notification for each; an approval reached the iPhone as a notification and approving it there ran the
 tool. Not checked live yet: the banner on the Mac, an approval's quiet replacement once answered, a finished
