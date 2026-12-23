@@ -16,8 +16,11 @@ export const PRIORITIES: readonly Priority[] = ["low", "medium", "high"];
 
 /** Where a bot looks. Only chats today; a new kind is a new ObservationSource (src/bots/sources.ts). */
 export type SourceConfig = { kind: "chats"; profiles: string[] };
-/** An MCP server a bot may read (src/bots/servers.ts): the chosen tools (null: every read-only one), and where it was then. */
-export type ServerGrant = { name: string; tools: string[] | null; at: string };
+/**
+ * An MCP server a bot may read (src/bots/servers.ts): the chosen tools (null: every read-only one), and where it was then.
+ * `since` is when it was turned on, kept until a look that was told of it has finished.
+ */
+export type ServerGrant = { name: string; tools: string[] | null; at: string; since?: number };
 /** A look the bot set itself: `rest` when nothing needs it before then, so its usual looks are skipped. */
 export type LookAhead = { at: number; reason: string; rest: boolean };
 export type Appearance = { hue: number; shape: number; eyes: "round" | "sleepy" | "bright" };

@@ -7,6 +7,7 @@ import { type AssistantMessage, type FauxProviderHandle, fauxAssistantMessage, f
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { Core } from "../../src/app.ts";
 import type { McpServerConfig } from "../../src/config.ts";
+import { parseAhead, parseServers } from "../../src/bots/store.ts";
 import { registerSecret } from "../../src/log.ts";
 import { fauxModels, mcpServerConfig, tempDir, testConfig, testCore } from "../helpers.ts";
 import { FakeMcpServer } from "../mcp/server.ts";
@@ -77,6 +78,8 @@ function makeBot(core: Core): string {
 	return id;
 }
 const due = (core: Core) => core.db.run("UPDATE opportunities SET review_at = 1");
+/** A time as a bot writes it. */
+const localTime = (core: Core) => (at: number) => new Date(at * 1000).toLocaleString("sv-SE", { timeZone: core.config.timezone }).replace(" ", "T").slice(0, 16);
 
 test("a bot reads a server only once the owner turns it on for it, and only what is marked read-only", async () => {
 	const { core, faux, mcp, close } = await setup();
@@ -197,7 +200,7 @@ test("a bot with a server looks every time, sets itself looks, and may rest; one
 		const [idle, bot] = [core.bots.create({ profile: "main", name: "Quiet" }).row.id, core.bots.create({ profile: "main", name: "Pip" }).row.id];
 		core.bots.update(bot, { servers: await core.bots.servers.check([{ name: "listings" }]) });
 		assert.ok(core.bots.require(bot).next_run_at! <= Date.now() / 1000, "a server just turned on is looked into at once");
-		const local = (at: number) => new Date(at * 1000).toLocaleString("sv-SE", { timeZone: core.config.timezone }).replace(" ", "T").slice(0, 16);
+		const local = localTime(core);
 		const now = Date.now() / 1000;
 		/** The heartbeat finds these bots due; answers what each model call was told last. */
 		const beat = async (answer: (step: number) => AssistantMessage) => {
@@ -235,5 +238,75 @@ test("a bot with a server looks every time, sets itself looks, and may rest; one
 		assert.equal(cycles(idle), 0);
 	} finally {
 		await close();
+	}
+});
+
+test("a rest ends when the bot takes it back or the owner turns on another server, and the next look is told of that server once", async () => {
+	const second = await FakeMcpServer.start([{ name: "list_reminders", description: "What they wrote down" }]);
+	const { core, faux, close } = await setup({}, [mcpServerConfig("reminders", second.url, { tools: { include: ["*"], exclude: [], readOnly: ["list_*"] } })]);
+	try {
+		await new Promise<void>((resolve) => {
+			const check = () => (core.toolGroups.get("mcp:reminders")?.length ? resolve() : undefined);
+			core.mcp.onToolsChanged(check);
+			check();
+		});
+		const local = localTime(core);
+		const now = Date.now() / 1000;
+		const [tonight, later] = [local(now + 8 * 3600), local(now + 5 * 86400)];
+		const bot = core.bots.create({ profile: "main", name: "Pip" }).row.id;
+		const give = async (...names: string[]) => core.bots.update(bot, { servers: await core.bots.servers.check(names.map((name) => ({ name })), parseServers(core.bots.require(bot))) });
+		const ahead = () => parseAhead(core.bots.require(bot)).map((a) => [a.reason, a.rest]);
+		const rest = () => call("look_again", { when: tonight, reason: "Quiet until tonight.", rest: true });
+		const NEW = "Servers the owner just turned on for you";
+		/** What the heartbeat's look, if there is one, was told first. */
+		const beat = async (...steps: AssistantMessage[]): Promise<string | undefined> => {
+			const told: string[] = [];
+			faux.setResponses([...steps, reply("Done.")].map((s) => (context: { messages: unknown[] }) => (told.push(JSON.stringify(context.messages)), s)) as never);
+			await core.bots.tick();
+			await core.bots.idle();
+			return told[0];
+		};
+		const atItsInterval = () => core.db.run("UPDATE bots SET next_run_at = next_run_at - 3600 WHERE id = ?", bot);
+
+		await give("listings");
+		assert.match((await beat(call("look_again", { when: later, reason: "The sale ends." }), rest()))!, new RegExp(`${NEW}\\\\n- listings`));
+		assert.deepEqual(ahead(), [["Quiet until tonight.", true], ["The sale ends.", false]]);
+		atItsInterval();
+		assert.equal(await beat(), undefined, "resting");
+
+		const seen = await look(core, faux, bot, [call("cancel_look", { when: local(now + 3 * 3600) }), call("cancel_look", { when: tonight })]);
+		assert.doesNotMatch(seen[0]!.prompt, new RegExp(NEW), "told once");
+		assert.match(seen[1]!.last, /no look set at that time/);
+		assert.match(seen[2]!.last, /Taken back\. Your own looks: .*The sale ends\.$/m);
+		assert.deepEqual(ahead(), [["The sale ends.", false]]);
+		assert.doesNotMatch(core.bots.view(bot).statusText, /Resting/);
+		atItsInterval();
+		assert.ok(await beat(rest()), "no longer resting: it looks although nothing is new");
+
+		await give("listings");
+		assert.deepEqual(ahead()[0], ["Quiet until tonight.", true], "saving the same servers changes nothing");
+		await give("listings", "reminders");
+		assert.deepEqual(ahead(), [["Quiet until tonight.", false], ["The sale ends.", false]], "what it set stays, without the rest");
+		assert.ok(core.bots.require(bot).next_run_at! <= Date.now() / 1000);
+		assert.match((await beat(fauxAssistantMessage([], { stopReason: "error", errorMessage: "boom" })))!, new RegExp(`${NEW}\\\\n- reminders`), "only the new one");
+		core.db.run("UPDATE bots SET next_run_at = 1 WHERE id = ?", bot);
+		assert.match((await beat())!, new RegExp(NEW), "a look that failed is told again");
+
+		// Turned on while a look is going, which then chooses to rest: that look knew nothing of it, so another follows at once.
+		await give("listings");
+		await look(core, faux, bot, [async () => (await give("listings", "reminders"), rest())] as never);
+		assert.deepEqual(ahead()[0], ["Quiet until tonight.", true]);
+		assert.ok(core.bots.require(bot).next_run_at! <= Date.now() / 1000);
+		assert.match((await beat())!, new RegExp(`${NEW}\\\\n- reminders`));
+		assert.ok(core.bots.require(bot).next_run_at! > Date.now() / 1000 + 3000, "and then at its interval again");
+		const usual = core.bots.require(bot).next_run_at!;
+		core.bots.lookAgain(bot, { at: now + 1200, reason: "Back in stock?", rest: false });
+		assert.equal(core.bots.require(bot).next_run_at, now + 1200);
+		core.bots.cancelLook(bot, now + 1200);
+		assert.ok(Math.abs(core.bots.require(bot).next_run_at! - usual) < 1, "without it, its next look is when it was");
+		assert.ok(!("since" in core.bots.view(bot).servers[0]!) && parseServers(core.bots.require(bot)).every((g) => g.since === undefined));
+	} finally {
+		await close();
+		await second.stop();
 	}
 });

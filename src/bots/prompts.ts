@@ -141,13 +141,14 @@ function markLine(o: OpportunityRow): string {
 }
 
 /** The message a background look starts with: what there is to know, not what to do about it. */
-export function lookPrompt(o: { news: NewsItem[]; more: boolean; due: OpportunityRow[]; marks: OpportunityRow[]; set: LookAhead[]; thread: { from: string; at: number; text: string }[]; now: number; timezone: string }): string {
+export function lookPrompt(o: { news: NewsItem[]; more: boolean; due: OpportunityRow[]; marks: OpportunityRow[]; set: LookAhead[]; servers: string[]; thread: { from: string; at: number; text: string }[]; now: number; timezone: string }): string {
 	const tz = o.timezone;
 	const out = [`[Background look, ${when(o.now, tz)}]`];
 	out.push("", "## New messages since your last look", "One line per chat; read_chat with the ref opens it at its first new message.");
 	if (o.news.length === 0) out.push("(none)");
 	for (const n of o.news) out.push(`- ${n.ref} ${JSON.stringify(n.title)} with ${n.from}, ${when(n.at, tz)}: ${n.detail}`);
 	if (o.more) out.push("More is new than fits here; the rest comes with your next look.");
+	if (o.servers.length) out.push("", "## Servers the owner just turned on for you", ...o.servers.map((s) => `- ${s}`));
 	if (o.set.length) out.push("", "## You set yourself this look", ...o.set.map((a) => `- ${a.reason}`));
 	if (o.due.length) out.push("", "## On your list, back today because you chose this date", ...o.due.map((d) => `- ${d.id} ${d.title}${d.next_action ? `. Your next step: ${clip(d.next_action, 200)}` : ""}`));
 	if (o.marks.length) out.push("", "## What they marked on your list since your last look", "Useful means more like this. Not useful has closed the item. Either says something about what they want from you beyond that one item.", ...o.marks.map(markLine));

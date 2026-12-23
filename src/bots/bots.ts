@@ -230,8 +230,11 @@ export class Bots {
 			fields.interval_s = interval;
 			fields.next_run_at = Math.min(row.next_run_at ?? at, (row.last_checked_at ?? at) + interval);
 		}
-		// Something new to look into: at once, as when it was made.
-		if (input.servers?.some((g) => !parseServers(row).some((h) => h.name === g.name))) fields.next_run_at = at;
+		// Something new to look into: at once, as when it was made. A rest was chosen without it, so its usual looks go on.
+		if (input.servers?.some((g) => !parseServers(row).some((h) => h.name === g.name))) {
+			fields.next_run_at = at;
+			fields.ahead = JSON.stringify(parseAhead(row).map((a) => ({ ...a, rest: false })));
+		}
 		if (input.enabled !== undefined && Boolean(row.enabled) !== input.enabled) {
 			fields.enabled = input.enabled ? 1 : 0;
 			if (input.enabled) {
@@ -627,10 +630,12 @@ export class Bots {
 	/**
 	 * When a bot looks next: its interval, or sooner at a time it set itself. A rest does not put off the check at its
 	 * interval, which costs nothing and finds new messages; it only keeps that check from becoming a look (`look`).
+	 * A server turned on during a look, which was not told of it, is looked into right after.
 	 */
-	private nextRun(id: string, intervalS: number): number {
+	private nextRun(id: string, intervalS: number, from = this.now()): number {
 		const row = this.store.get(id);
-		return Math.min(this.now() + intervalS, ...(row ? parseAhead(row).map((a) => Math.max(a.at, this.now())) : []));
+		if (row && this.servers.fresh(row).length) return this.now();
+		return Math.min(from + intervalS, ...(row ? parseAhead(row).map((a) => Math.max(a.at, this.now())) : []));
 	}
 
 	/** The bot sets itself a look. Answers what it has set now. */
@@ -643,6 +648,19 @@ export class Bots {
 		return all;
 	}
 
+	/** The bot takes back a look it set itself, and the rest that came with it. Answers what it has set now. */
+	cancelLook(id: string, at: number): LookAhead[] {
+		const row = this.require(id);
+		const all = parseAhead(row);
+		const gone = all.filter((a) => Math.abs(a.at - at) < 60);
+		if (gone.length === 0) throw new OpportunityError("you have no look set at that time");
+		const kept = all.filter((a) => !gone.includes(a));
+		this.store.update(id, { ahead: JSON.stringify(kept) });
+		if (gone.some((a) => a.at === row.next_run_at)) this.store.update(id, { next_run_at: this.nextRun(id, row.interval_s, row.last_checked_at ?? this.now()) });
+		this.changed(id);
+		return kept;
+	}
+
 	private async look(row: BotRow, trigger: "schedule" | "manual", run: Running): Promise<void> {
 		const start = this.now();
 		const news = await this.news(row);
@@ -653,8 +671,8 @@ export class Bots {
 		if (run.controller.signal.aborted || this.stopped) return;
 		// What it cannot see from here is what a server has: with one, it looks every time, unless it chose to rest.
 		const curious = this.servers.has(row) && !later.some((a) => a.rest);
-		// Nothing new, nothing due, nothing marked and no reason of its own: no model call, no cycle row.
-		if (trigger === "schedule" && !curious && set.length === 0 && news.items.length === 0 && due.length === 0 && this.store.newMarks(row.id).length === 0) {
+		// Nothing new, nothing due, nothing marked, no server just turned on and no reason of its own: no model call, no cycle row.
+		if (trigger === "schedule" && !curious && this.servers.fresh(row).length === 0 && set.length === 0 && news.items.length === 0 && due.length === 0 && this.store.newMarks(row.id).length === 0) {
 			this.store.advance(row.id, news.advance);
 			this.store.update(row.id, { last_checked_at: this.now(), next_run_at: this.nextRun(row.id, row.interval_s), waiting_since: null });
 			return;
@@ -678,7 +696,9 @@ export class Bots {
 			await sessions.live(work.id);
 			await engine.reset(work.conversation_id);
 			const thread = await this.thread(row, LIMITS.thread);
-			const prompt = lookPrompt({ news: news.items, more: news.more, due, marks: this.store.newMarks(row.id), set, thread, now: start, timezone: this.d.timezone });
+			// Read again: what was turned on before this look began is counted as told when it finishes (`follow`).
+			const servers = this.servers.fresh(this.store.get(row.id) ?? row);
+			const prompt = lookPrompt({ news: news.items, more: news.more, due, marks: this.store.newMarks(row.id), set, servers, thread, now: start, timezone: this.d.timezone });
 			const sub = await engine.submit(work.conversation_id, redact(prompt), { requestId: `bot:${occurrence}`, whenBusy: "followUp", from: { from: { kind: "bot", bot: row.id }, header: "" } });
 			this.store.submitted(cycleId, sub.submissionId);
 			await this.follow(row, cycleId, work, sub.submissionId, run, news.more);
@@ -713,9 +733,13 @@ export class Bots {
 				const summary = redact(await engine.answerText(work.conversation_id, end.answer as number)).replace(/\s+/g, " ").trim();
 				this.store.endCycle(cycleId, "ok", { summary: summary.length > 500 ? `${summary.slice(0, 499)}…` : summary, usage });
 				const at = this.now();
-				// The looks it had set itself up to now are done; one that failed would have found them again.
+				// The looks it had set itself up to now are done, and the servers turned on by then are known to it; one that
+				// failed would have found them again.
 				const kept = this.store.get(row.id);
-				if (kept) this.store.update(row.id, { ahead: JSON.stringify(parseAhead(kept).filter((a) => a.at > cycle.started_at)) });
+				if (kept) {
+					const mcp = parseServers(kept).map(({ since, ...g }) => (since !== undefined && since > cycle.started_at ? { ...g, since } : g));
+					this.store.update(row.id, { ahead: JSON.stringify(parseAhead(kept).filter((a) => a.at > cycle.started_at)), mcp: JSON.stringify(mcp) });
+				}
 				this.store.update(row.id, { last_cycle_at: at, last_checked_at: at, failures: 0, last_error: "", next_run_at: more ? at + LIMITS.moreS : this.nextRun(row.id, this.store.get(row.id)?.interval_s ?? row.interval_s), waiting_since: null });
 				const c = this.store.cycle(cycleId);
 				log.info("a bot looked", { bot: row.id, chats: c?.chats, steps: c?.steps, created: c?.created, updated: c?.updated, closed: c?.closed });

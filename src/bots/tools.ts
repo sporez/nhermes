@@ -15,12 +15,12 @@ import { formatItem } from "../memory/memory.ts";
 import { when } from "./prompts.ts";
 import { LIMITS } from "./settings.ts";
 import { chatRef, parseChatRef } from "./sources.ts";
-import { type BotRow, type Evidence, OpportunityError, type OpportunityPatch, type OpportunityRow, PRIORITIES, type Priority } from "./store.ts";
+import { type BotRow, type Evidence, type LookAhead, OpportunityError, type OpportunityPatch, type OpportunityRow, PRIORITIES, type Priority } from "./store.ts";
 
 export const TOOL_LIMITS = { title: 120, description: 500, relevance: 600, nextAction: 400, reason: 300, quote: 300, notes: 8000, note: 1500, handoff: 4000, page: 24_000, message: 6000, createsPerLook: 8 };
 
 const READ = ["list_chats", "find_messages", "read_chat", "find_memories", "list_opportunities"];
-const KEEP = ["add_opportunity", "update_opportunity", "close_opportunity", "save_notes", "look_again"];
+const KEEP = ["add_opportunity", "update_opportunity", "close_opportunity", "save_notes", "look_again", "cancel_look"];
 
 /** The tools of a bot's chat, and of its background looks. */
 export function botToolNames(kind: "chat" | "work", reachOut: boolean): string[] {
@@ -309,9 +309,11 @@ export function botsFeature(late: LateServices): Feature {
 		},
 	});
 
+	const ownLooks = (all: LookAhead[]) => `Your own looks: ${all.map((a) => `${when(a.at, tz)}${a.rest ? " (resting until then)" : ""}, ${a.reason}`).join("; ") || "none"}`;
+
 	const lookAgain = defineTool({
 		name: "look_again",
-		description: "Set yourself a background look at a time that matters: a sale that ends tonight, something the owner asked you to come back to. Your usual looks go on as well; with rest: true they are skipped until then, for when nothing needs you before (new messages still wake you).",
+		description: "Set yourself a background look at a time that matters: a sale that ends tonight, something the owner asked you to come back to. Your usual looks go on as well; with rest: true they are skipped until then, for when nothing needs you before (new messages still wake you). cancel_look takes one back.",
 		parameters: Type.Object({
 			when: Type.String({ description: `The owner's local time, YYYY-MM-DDTHH:MM; at least ${LIMITS.aheadMinS / 60} minutes from now` }),
 			reason: Type.String({ description: "What to look at then, in a sentence: it is all you will be told. The owner can see it" }),
@@ -326,8 +328,19 @@ export function botsFeature(late: LateServices): Feature {
 			if (at > now + (args.rest ? LIMITS.restMaxS : LIMITS.aheadMaxS)) throw new Error(args.rest ? `you can rest for at most ${LIMITS.restMaxS / 3600} hours` : "that is too far off; put it on your list with reviewInDays");
 			const reason = clean(args.reason, TOOL_LIMITS.reason);
 			if (!reason) throw new Error("give yourself the reason");
-			const all = late.bots().lookAgain(bot.id, { at, reason, rest: args.rest === true });
-			return out(`Set. Your own looks: ${all.map((a) => `${when(a.at, tz)}${a.rest ? " (resting until then)" : ""}, ${a.reason}`).join("; ")}`);
+			return out(`Set. ${ownLooks(late.bots().lookAgain(bot.id, { at, reason, rest: args.rest === true }))}`);
+		},
+	});
+
+	const cancelLook = defineTool({
+		name: "cancel_look",
+		description: "Take back a look you set yourself, when its reason is gone or you no longer want to rest: a rest ends with it, and your usual looks go on.",
+		parameters: Type.Object({ when: Type.String({ description: "Its time, as it was set: the owner's local time, YYYY-MM-DDTHH:MM" }) }),
+		execute: async (args, api) => {
+			const { bot } = caller(api.conversationId as number);
+			const at = day(args.when);
+			if (at === undefined) throw new Error("say which one by its time, as YYYY-MM-DDTHH:MM");
+			return out(`Taken back. ${ownLooks(late.bots().cancelLook(bot.id, at))}`);
 		},
 	});
 
@@ -376,7 +389,7 @@ export function botsFeature(late: LateServices): Feature {
 		},
 	});
 
-	const tools = [listChats, findMessages, readChat, findMemories, add, update, close, list, saveNotes, lookAgain, tell, show, handoff] as ToolRegistration[];
+	const tools = [listChats, findMessages, readChat, findMemories, add, update, close, list, saveNotes, lookAgain, cancelLook, tell, show, handoff] as ToolRegistration[];
 	return {
 		bots: tools,
 		extensions: [

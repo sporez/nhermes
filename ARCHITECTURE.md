@@ -436,7 +436,7 @@ instructions and memory are read live; editing a bot never writes config.yaml.
 - **Heartbeat** (`bots.ts`): one timer in the gateway process (30 s) picks due, enabled bots, one look at a time. A due
   look waits while any chat runs (at most 15 minutes); a bot over its rolling-day budget sleeps until it frees.
 - **What is new** (`sources.ts`): a `BotSource` lists what changed since its cursors, a line per chat and never the
-  content, and resolves the refs evidence cites. No news, no review due, nothing the owner marked and no look the bot set itself (`look_again`, `bots.ahead`) means no model
+  content, and resolves the refs evidence cites. No news, no review due, nothing the owner marked, no server just turned on and no look the bot set itself (`look_again`, `bots.ahead`) means no model
   call and no cycle row. A bot with an MCP server looks every time, since the gateway cannot tell what is new there. The bot
   then reads what it wants with its tools, over the search index, however old. A new source is a new `BotSource` with its
   own read-only tools; the prompt stays the same size however much data there is.

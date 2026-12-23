@@ -136,6 +136,12 @@ export class BotServers {
 		});
 	}
 
+	/** The servers it can use that no finished look was told of yet: turned on since. */
+	fresh(bot: BotRow): string[] {
+		const added = parseServers(bot).filter((g) => g.since !== undefined);
+		return added.length ? this.usable(bot).flatMap((u) => (added.some((g) => g.name === u.server.name) ? [u.server.name] : [])) : [];
+	}
+
 	/** For the bot's prompt: what is on now, in the owner's words. */
 	prompt(bot: BotRow): string | undefined {
 		const lines = this.usable(bot).map(({ server: s }) => `- ${s.name}${s.home ? ` (on ${s.home})` : ""}${s.description ? `: ${JSON.stringify(s.description)}` : ""}`);
@@ -178,7 +184,7 @@ export class BotServers {
 				const unknown = tools.find((t) => !known.has(t));
 				if (unknown) throw new BotError("invalid", `${unknown} is not a read-only tool of ${s.name}.`);
 			}
-			out.push({ name: w.name, tools: tools ? [...new Set(tools)] : null, at: before?.at ?? s!.at });
+			out.push({ name: w.name, tools: tools ? [...new Set(tools)] : null, at: before?.at ?? s!.at, since: before ? before.since : Date.now() / 1000 });
 		}
 		return out;
 	}
