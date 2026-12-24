@@ -76,6 +76,9 @@ laptop's `127.0.0.1`, such as MacBridge) is usable from every machine it is shar
      (they would need a streamed answer); on the member a long call shows as running until it ends.
    - **Logs:** the home logs every shared call with the member's name (`mcp call … for media`), never arguments;
      the member logs its side as for a local call.
+   - **Events** (`docs/MCP.md`, "Events") go the same way: the published view lists the kinds of event the server
+     reports, and a waiting member asks with `POST /federation/mcp/events` (`server`, `event`, `args`, `cursor`), under
+     the same checks. The home keeps nothing about who waits; the position is the member's.
 5. **Approvals are decided where the call starts, and only there.** The calling machine's profile and chat decide,
    with the read-only flags the home published (which come from the home owner's `tools.readOnly` and
    `trustReadOnlyHint`). The home does not ask again: sharing the server with that machine was the owner's

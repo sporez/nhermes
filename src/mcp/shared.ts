@@ -7,6 +7,8 @@ import { HttpError } from "../http.ts";
 import { logger } from "../log.ts";
 import { exposed, isReadOnly } from "../tools/mcp.ts";
 import type { CallResult } from "./connection.ts";
+import { exposedEvents } from "./event-source.ts";
+import type { EventsResult, McpEventType } from "./events.ts";
 import type { McpServers } from "./servers.ts";
 
 const log = logger("mcp");
@@ -35,6 +37,8 @@ export type SharedServer = {
 	/** The server has given a tool list at least once; without one, `tools` is empty because none are known. */
 	toolsKnown: boolean;
 	tools: SharedTool[];
+	/** The kinds of event it reports, when it reports any. */
+	events?: McpEventType[];
 };
 
 export type SharedMcpDeps = {
@@ -96,8 +100,17 @@ export class SharedMcp {
 		return r;
 	}
 
+	/** A member asking for the events of a server shared with it (POST /federation/mcp/events), under the same rules as a call. */
+	async pollEvents(member: string, server: string, event: string, args: Record<string, unknown>, cursor: string | null, signal: AbortSignal | undefined): Promise<EventsResult> {
+		const c = this.sharedWith(member).find((x) => x.name === server);
+		if (!c) throw new HttpError(403, `the MCP server "${server}" is not shared with ${member}`);
+		if (!exposedEvents(this.d.servers, c).some((e) => e.name === event)) throw new HttpError(404, `the MCP server "${server}" does not report "${event}" to ${member}`);
+		return this.d.servers.pollEvents(server, event, args, cursor, signal);
+	}
+
 	private publish(c: McpServerConfig): SharedServer {
 		const snap = this.d.servers.snapshot(c.name);
+		const events = exposedEvents(this.d.servers, c);
 		return {
 			name: c.name,
 			description: c.description ?? "",
@@ -119,6 +132,7 @@ export class SharedMcp {
 						readOnly: isReadOnly(c, t),
 					};
 				}),
+			...(events.length > 0 ? { events } : {}),
 		};
 	}
 

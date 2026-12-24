@@ -318,7 +318,10 @@ export class MemberChats {
 		const next = list.filter((w): w is WakeUpJson => {
 			const x = w as Partial<WakeUpJson> | null;
 			return typeof x?.id === "string" && typeof x.at === "number" && typeof x.note === "string" && typeof x.setAt === "number";
-		}).map(({ id, at, note, setAt }) => ({ id, at, note, setAt }));
+		}).map(({ id, at, note, setAt, on }) => {
+			const events = Array.isArray(on?.events) ? on.events.filter((e) => typeof e === "string") : [];
+			return { id, at, note, setAt, ...(typeof on?.server === "string" && events.length > 0 ? { on: { server: on.server, events } } : {}) };
+		});
 		if (JSON.stringify(next) === JSON.stringify(this.wakeUps(id))) return;
 		if (next.length) this.wakes.set(id, next);
 		else this.wakes.delete(id);

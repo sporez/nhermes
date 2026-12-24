@@ -2,19 +2,18 @@
 // (src/tools/mcp.ts); this file decides which of them a bot has: only a server turned on for it, only tools that are
 // read-only at that moment, only the chosen ones, and only while the server is where it was when the owner agreed.
 // Nothing here knows any particular server: what one is for is its description and its tools' own.
-import { lookup } from "node:dns/promises";
-import { BlockList, isIP } from "node:net";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 import type { McpServerConfig } from "../config.ts";
 import type { RemoteMcp } from "../federation/mcp-roster.ts";
 import { redact } from "../log.ts";
+import { isOutside } from "../mcp/own-network.ts";
 import type { McpServers } from "../mcp/servers.ts";
 import type { ToolGroups } from "../tools/index.ts";
 import type { McpTools } from "../tools/mcp.ts";
 import { BotError } from "./settings.ts";
 import { type BotRow, parseServers, type ServerGrant } from "./store.ts";
 
-export const SERVER_LIMITS = { perBot: 20, tools: 200, lookupMs: 2000 };
+export const SERVER_LIMITS = { perBot: 20, tools: 200 };
 
 export type BotServersDeps = {
 	configs: () => McpServerConfig[];
@@ -42,28 +41,6 @@ export type ServerInput = { name: string; tools?: string[] | null; allowOutside?
 export type ServerView = { name: string; tools: string[] | null; description: string; home: string | null; state: string; problem: string | null };
 
 type Found = { name: string; description: string; home: string | null; state: string; enabled: boolean; at: string; url?: string };
-
-const OWN = new BlockList();
-for (const [net, bits] of [["10.0.0.0", 8], ["172.16.0.0", 12], ["192.168.0.0", 16], ["127.0.0.0", 8], ["169.254.0.0", 16], ["100.64.0.0", 10]] as const) OWN.addSubnet(net, bits, "ipv4");
-for (const [net, bits] of [["::1", 128], ["fc00::", 7], ["fe80::", 10]] as const) OWN.addSubnet(net, bits, "ipv6");
-
-const own = (address: string) => OWN.check(address, isIP(address) === 6 ? "ipv6" : "ipv4");
-
-/** Whether a server's address is outside the owner's own networks. One that cannot be resolved counts as outside. */
-async function isOutside(url: string): Promise<boolean> {
-	const host = new URL(url).hostname.replace(/^\[|\]$/g, "");
-	if (isIP(host)) return !own(host);
-	let timer: NodeJS.Timeout | undefined;
-	try {
-		const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("timeout")), SERVER_LIMITS.lookupMs)));
-		const found = await Promise.race([lookup(host, { all: true }), late]);
-		return found.length === 0 || found.some((a) => !own(a.address));
-	} catch {
-		return true;
-	} finally {
-		clearTimeout(timer);
-	}
-}
 
 export class BotServers {
 	private readonly d: BotServersDeps;

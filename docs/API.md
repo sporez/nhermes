@@ -345,7 +345,9 @@ sets one with its `wake_me` tool to be woken later in the same chat instead of w
 `note` is posted into the chat as a message (`user.from` `{kind: "wake"}`, see Turns) and the profile carries on
 from there. `setAt` is when it was set; both are Unix milliseconds. A wake-up is at most a day away. The list
 changes with `session.updated`: when one is set, fires or is cancelled (`sessions.cancelWakeUp`, Stop, or the
-profile itself). One set before the gateway restarts is pending again once the gateway is back.
+profile itself). One set before the gateway restarts is pending again once the gateway is back. A wake-up with
+`on` (`{server, events}`: an MCP server by the name profiles know it by, and kinds of event it reports) also fires as
+soon as the server reports one of them; `at` is then the latest it fires.
 
 `ephemeral` and `context` are the chat's quick-chat options (feature `sessions.quick`, below).
 
@@ -421,8 +423,9 @@ answer, in order.
   profile handed it in the background (`delegate` with `wait: false`); `profile` is the profile's name as in the `delegate`
   call's `args.profile`, `task` what it was asked (up to 1000 characters), `call` the `delegate` call's tool item
   `id`, and `failed: true` when it could not finish, with the reason as the text. `{kind: "schedule", job,
-  name}`: a scheduled task's run, with the task's prompt as the text. `{kind: "wake", id, note, setAt}`: a
-  wake-up the chat's profile set (`id` and `setAt` as in the session's `wakeUps`), with its note as the text. The content is what was posted, without
+  name}`: a scheduled task's run, with the task's prompt as the text. `{kind: "wake", id, note, setAt, server?}`: a
+  wake-up the chat's profile set (`id` and `setAt` as in the session's `wakeUps`), with its note as the text;
+  `server` is the MCP server whose event it was, when one woke the profile before the wake-up's time. The content is what was posted, without
   the line the model reads before it.
 - Content blocks: `{type: "text", text}`, `{type: "attachment", attachment: {id, kind, name, pages?}}`
   (`kind`: `image`, `pdf`, `file`; `id` is `null` only when an old upload's file is gone).

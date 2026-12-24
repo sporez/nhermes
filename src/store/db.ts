@@ -554,6 +554,10 @@ const MIGRATIONS: readonly string[] = [
 	ALTER TABLE bots ADD COLUMN ahead TEXT NOT NULL DEFAULT '[]';
 	ALTER TABLE bot_cycles ADD COLUMN servers TEXT NOT NULL DEFAULT '[]';
 	`,
+	// 31: the kinds of event each MCP server reports, known like its tools.
+	`
+	ALTER TABLE mcp_snapshots ADD COLUMN events TEXT NOT NULL DEFAULT '[]';
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

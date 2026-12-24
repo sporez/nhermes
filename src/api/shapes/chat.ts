@@ -5,7 +5,7 @@ import { splitModel } from "../../config.ts";
 import type { Profile } from "../../core/profiles.ts";
 import type { ApprovalRequest, UsageSummary } from "../../core/events.ts";
 import type { SessionRow } from "../../core/sessions.ts";
-import type { WakeUp } from "../../core/wakeups.ts";
+import type { WakeOn, WakeUp } from "../../core/wakeups.ts";
 import { type ContentBlock, redactJson, type Turn, type TurnItem } from "../../core/turns.ts";
 import { redact } from "../../log.ts";
 import { LIMITS } from "../ops/gateway.ts";
@@ -86,10 +86,10 @@ export async function sessionJson(core: Core, row: SessionRow) {
 	};
 }
 
-/** A wake-up the chat's profile set (wake_me): `at` and `setAt` in Unix milliseconds. */
-export type WakeUpJson = { id: string; at: number; note: string; setAt: number };
+/** A wake-up the chat's profile set (wake_me): `at` and `setAt` in Unix milliseconds; `on`, the events it also waits for. */
+export type WakeUpJson = { id: string; at: number; note: string; setAt: number; on?: WakeOn };
 
-export const wakeUpJson = (w: WakeUp): WakeUpJson => ({ id: w.id, at: w.at, note: redact(w.note), setAt: w.setAt });
+export const wakeUpJson = (w: WakeUp): WakeUpJson => ({ id: w.id, at: w.at, note: redact(w.note), setAt: w.setAt, ...(w.on ? { on: w.on } : {}) });
 
 function contentJson(blocks: ContentBlock[]) {
 	return blocks.map((b) => {

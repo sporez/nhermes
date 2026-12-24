@@ -19,7 +19,10 @@ import type { McpServerConfig } from "../config.ts";
 import { cardableResult, pictureLine } from "../core/cards.ts";
 import { matchesGlob } from "../core/policy.ts";
 import type { RemoteMcp } from "../federation/mcp-roster.ts";
+import { clean } from "../federation/roster.ts";
 import type { CallOptions, CallResult } from "../mcp/connection.ts";
+import type { McpEventType } from "../mcp/events.ts";
+import type { Profile } from "../core/profiles.ts";
 import type { McpServers } from "../mcp/servers.ts";
 import { modelText } from "../mcp/outcome.ts";
 import { fitResult, MAX_RESULT_KB } from "../mcp/result-limit.ts";
@@ -94,6 +97,18 @@ export function resultContent(result: CallToolResult, maxBytes: number, args: un
 		out.push({ type: "text", text: extra ? `${body}\n\n${extra}` : body });
 	}
 	return [...out, ...images];
+}
+
+/** The events a server reports, for a profile that can wait for them (wake_me). Descriptions are the server's text: quoted, as data. */
+function eventLines(profile: Profile, events: McpEventType[] | undefined): string[] {
+	if (!events?.length || !profile.toolGroups.includes("schedule")) return [];
+	return [
+		"  It reports events; to be woken by one instead of checking again and again, use wake_me with `on`:",
+		...events.map((e) => {
+			const args = Object.keys((e.inputSchema.properties as Record<string, unknown> | undefined) ?? {}).slice(0, 12);
+			return `  - ${e.name}${e.description ? `: ${JSON.stringify(e.description)}` : ""}${args.length > 0 ? ` (args: ${args.map((a) => clean(a, 60)).join(", ")})` : ""}`;
+		}),
+	];
 }
 
 export type McpToolsDeps = {
@@ -241,7 +256,7 @@ export class McpTools {
 				if (!c.enabled) note = " It is turned off by the owner, so its tools are not available.";
 				else if (!this.d.servers.snapshot(c.name)) note = " No tools known yet: it has not connected since it was added. If a task needs it, say so.";
 				else if (c.exposure === "deferred") note = " Its tools are not listed up front: find them with tool_search.";
-				lines.push(`- ${c.name}: ${about}.${note}`);
+				lines.push(`- ${c.name}: ${about}.${note}`, ...eventLines(profile, c.enabled ? this.d.servers.snapshot(c.name)?.events.filter((e) => exposed(c, e.name)) : undefined));
 			}
 			for (const e of this.d.shared?.roster.list() ?? []) {
 				if (!profile.toolGroups.includes(`mcp:${e.localName}`)) continue;
@@ -249,7 +264,7 @@ export class McpTools {
 				let note = ` Runs on ${e.home}; if ${e.home} is offline its tools fail without doing anything.`;
 				if (!e.view.toolsKnown) note += ` No tools known yet: ${e.home} has not reported any. If a task needs it, say so.`;
 				else if (e.view.deferred) note += " Its tools are not listed up front: find them with tool_search.";
-				lines.push(`- ${e.localName}: ${about}.${note}`);
+				lines.push(`- ${e.localName}: ${about}.${note}`, ...eventLines(profile, e.view.events));
 			}
 			if (lines.length === 0) return undefined;
 			return [

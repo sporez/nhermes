@@ -188,7 +188,7 @@ work to such a profile gains nothing a card would not show. Work another machine
 | `web` | `web_fetch`, `http_request` | `fetch` with size/time limits; credentials as `{{secret:NAME}}` for env vars the profile lists under `secrets:`, scrubbed from results. `core/profile-keys.ts` owns those lists: the owner gives keys from Keys or a profile's settings, or allows the guard's card when a profile names a key it lacks; nHermes's own keys are never given |
 | `memory` | `remember`, `recall`, `forget`, `memory_list`, `memory_update`, `chat_search`, `chat_read` | Scoped to the profile; shared spaces only when granted; chats are the profile's own with the owner |
 | `skills` | `skill` (load a SKILL.md by name) | The prompt lists names + descriptions only |
-| `schedule` | `schedule_create/list/update/delete/run/history`, `wake_me`, `wake_cancel` | Same service the app's Scheduled section uses. `wake_me` (`src/tools/wake.ts`) wakes the profile later in the same chat: a background `nh.wake` task owned by the chat's conversation sleeps (Durable's task `sleep`), then posts the profile's note as a follow-up. The task is the only record; `core/wakeups.ts` lists the ones sleeping for clients, so a restart refills it as Durable resumes them, and Stop aborts them with the chat's other background work |
+| `schedule` | `schedule_create/list/update/delete/run/history`, `wake_me`, `wake_cancel` | Same service the app's Scheduled section uses. `wake_me` (`src/tools/wake.ts`) wakes the profile later in the same chat: a background `nh.wake` task owned by the chat's conversation sleeps (Durable's task `sleep`), then posts the profile's note as a follow-up. The task is the only record; `core/wakeups.ts` lists the ones sleeping for clients, so a restart refills it as Durable resumes them, and Stop aborts them with the chat's other background work. With `on` it also waits for an MCP server's event (`src/tools/wake-watch.ts`), whichever comes first |
 | `delegate` | `delegate` (ask another profile, wait or not) | Durable child conversations / peer HTTP |
 | `notify` | `notify` (push to the owner's devices, and/or Pushover) | |
 | `browser` | `browser_open/snapshot/click/type/select/press/scroll/back/wait/screenshot/tabs` | Playwright, persistent isolated profile per profile |
@@ -231,6 +231,9 @@ that refuses both is reported as set up wrong).
   (`mcp_changes`). A list is taken at every (re)connect and on `notifications/tools/list_changed`; a server
   that does not declare `tools.listChanged` is listed at its health check instead of pinged. A changed
   URL is a different server: its snapshot is dropped.
+- **Events** (`src/mcp/events.ts`): a server on the MCP Events extension says which kinds of event it reports. They
+  are kept in its snapshot, and while a wake-up waits for one the gateway polls the server, without the model
+  (`docs/MCP.md`, "Events").
 - A server URL comes only from the owner's config, never from a model, and may not be this gateway itself;
   redirects are refused so headers never follow one; the client declares no capabilities (no sampling,
   elicitation or roots).

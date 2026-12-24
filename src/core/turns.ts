@@ -75,12 +75,13 @@ export type Turn = {
 /**
  * Who posted a message that is not the owner's: a profile answering a task it was handed in the background
  * (`call`: the `delegate` call that handed it over; `failed`: it could not finish, and the text says why), a
- * scheduled task's run, or a wake-up the chat's profile set (`id`: the wake-up's; `setAt`: when, epoch ms).
+ * scheduled task's run, or a wake-up the chat's profile set (`id`: the wake-up's; `setAt`: when, epoch ms; `server`:
+ * the MCP server whose event it was, when one woke it before its time).
  */
 export type MessageFrom =
 	| { kind: "delegate"; profile: string; task: string; call?: string; failed?: true }
 	| { kind: "schedule"; job: string; name: string }
-	| { kind: "wake"; id: string; note: string; setAt: number }
+	| { kind: "wake"; id: string; note: string; setAt: number; server?: string }
 	/** A persistent bot's own background work asking it to tell the owner something, in its chat (src/bots/). */
 	| { kind: "bot"; bot: string };
 

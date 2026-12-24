@@ -308,6 +308,36 @@ another, and a call waits only on its own server.
   JSON Schema and coerces where it can. M0 tests this against schemas with `$ref`, `$defs` and
   `oneOf`.
 
+## Events: being told instead of asking
+
+A server can report what happens on it: the MCP Events extension (`io.modelcontextprotocol/events`, SEP-3415, beta).
+T3 Code reports that a thread's turn ended or that an agent waits for a person. A profile waits for such an event with
+`wake_me` and its `on` (`src/tools/wake.ts`), so work it started there wakes it when it is done, and nobody asks the
+model again and again in between.
+
+- **Finding out.** The extension exists only on 2026-07-28, and a server that speaks both revisions answers
+  `initialize` on the older one. So once a server is online it is asked over a second client on the stateless revision
+  (`server/discover`, then `events/list`). A server that refuses has no events. Tools stay on the first client. Both
+  clients share one token provider, so they never renew with the same refresh token.
+- **Kept like tools:** the kinds of event are in the server's snapshot (`mcp_snapshots.events`), and the owner's
+  `tools.include` and `tools.exclude` cover them by name. A server narrowed to a few tools therefore reports nothing
+  unless its events are named too. The prompt of a profile that has the server and `wake_me` lists them.
+- **Asking.** The gateway polls (`events/poll`) every 5 s while something waits, and not otherwise. A server outside the
+  owner's networks is asked no more often than it suggests (`nextPollMs`); one that cannot be reached, less and less
+  often, up to a minute apart. pi-mcp does not send the `Mcp-Name` header these calls need, so `src/mcp/events.ts` adds it.
+- **From now on.** A wait starts at the position the server gives when it is set, which is kept with the wake-up. After a
+  gateway restart the same question is asked again, so an event that came meanwhile still counts. What happened before
+  it was set does not: the tool tells the profile to set it before starting the work, or to check once after.
+- **When no event comes,** the profile is still woken, and told why: its time came (two hours when it gave none), the
+  server lost some of its events (T3 Code keeps them in memory, so a restart does that), or it can no longer be asked
+  (turned off, not shared any more, taken from the profile).
+- **Arguments are checked here first.** A server may ignore an argument it does not know (T3 Code does), and a misspelt
+  one would then wait for everyone's events. So a name the event's schema does not list is refused.
+- **What it sends is data.** An event's payload is redacted, capped and given to the model as data, in a message that is
+  never taken for the owner's words (`NOT_THE_OWNER`).
+- **Not used:** pushed streams (`events/stream`) and webhooks (`events/subscribe`). Polling needs no open connection or
+  address of ours, and a few seconds do not matter to work that takes minutes.
+
 ## Tool invocation and outcomes
 
 - **Names:** `mcp__<server>__<tool>`, characters outside `[A-Za-z0-9_]` become `_`, at most 64
@@ -640,3 +670,6 @@ touched; that layer is since removed). New code goes in new files at its own sea
   with a reset after it may have been written; a ping before a call on an idle connection takes that hit
   instead (see "Retries, timeouts and recovery"). MCP clients close after the engine at shutdown, so a call
   in flight is left to Durable's replay rule. Live checks are next.
+- 2026-12-24: events (see "Events"), on `wake_me`, for local and shared servers, with tests against the controllable
+  server (`test/mcp/events.test.ts`, `test/tools/wake-events.test.ts`, `test/federation/mcp-events.test.ts`) and one run
+  against a real T3 Code server.

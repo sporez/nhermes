@@ -59,7 +59,13 @@ profile's (`test/api/profiles.test.ts`, `test/federation/mcp.test.ts`). Wake-ups
 chat at its time as a `wake` message the owner filter never counts as the owner's, pending again and fired after a
 restart, cancelled by Stop and by `sessions.cancelWakeUp`, the session's `wakeUps`, and the limits (10 s to 24 h, 5
 per chat, 20 in a row without the owner writing) (`test/tools/wake.test.ts`); a member's profile's wake-ups shown and
-cancelled through this gateway (`test/api/members.test.ts`). Not yet live. Compaction: the summary shown as a notice
+cancelled through this gateway (`test/api/members.test.ts`). Not yet live. Wake-ups for an MCP server's event
+(`test/tools/wake-events.test.ts`, `test/mcp/events.test.ts`): fired by it, with the payload for the model alone and no
+model call while waiting; at the time given when none comes; when the server forgot its events; when it came while the
+server or the gateway was away; Stop, Cancel and losing the server; waits that cannot work refused; the same for a shared
+server, asked only for a member it is shared with (`test/federation/mcp-events.test.ts`). Live (2026-12-24, T3 Code
+0.1.18 nightly on a throwaway data directory, faux model here): a chat was woken 5 s after a thread's turn ended there.
+Not yet live on a deployed gateway or between machines. Compaction: the summary shown as a notice
 and never as the owner's message, live and in history alike, for `/compact` on an idle chat, one in the background
 that lands after the answer, and one a run waits for, whose turn keeps the rest of its reply; nothing to compress and
 a failed one said so; a notice written during a run no longer hides that reply in history

@@ -11,7 +11,8 @@
 // `events-question.jsonl` and `turns-question.json` a turn that asks the owner a question and carries on with
 // the answer (`approvals-question.json`, `subscribe-question.json` while it waits), and `submit-answered.json` a
 // typed reply taken as a question's answer. Wake-ups: `turns-wake.json` (a turn a wake-up started, `user.from`
-// `wake`), `session-wakeup.json` and `event-session-wakeup.json` (a chat with one pending) and `wakeup-cancel.json`. Compaction:
+// `wake`), `session-wakeup.json` and `event-session-wakeup.json` (a chat with one pending) and `wakeup-cancel.json`; one that
+// waits for an MCP server's event, pending in `session-wakeup-event.json` and fired by it in `turns-wake-event.json`. Compaction:
 // `events-compact.jsonl` (`/compact` on an idle chat: begun, its turn, over) and `turns-compact.json` (the last turn).
 // Provider sign-ins, from a third gateway with fake providers:
 // `logins.json` (signed in with an expiry, a key, not signed in, a last failure, one open sign-in, a
@@ -189,7 +190,7 @@ const gateway = async (name: string, profiles: Parameters<typeof testConfig>[1],
 	const d = join(dir, name);
 	const config = testConfig(d, profiles, { node: { name }, ...extra });
 	// wake_me reads a clock 9.8 s behind, so a "10s" wake-up fires at once.
-	const core = await createCore(config, { models: fake.models, renderPdf: async () => [pngBytes(10, 14)], spaces: { run: cua }, features: () => [{ groups: new Map([["reminders", [reminders, screenshot]]]) }], wakeClock: () => Date.now() - 9_800 });
+	const core = await createCore(config, { models: fake.models, renderPdf: async () => [pngBytes(10, 14)], spaces: { run: cua }, features: () => [{ groups: new Map([["reminders", [reminders, screenshot]]]) }], wakeClock: () => Date.now() - 9_800, wakePollMs: 50 });
 	const server = await startServer(core, { host: "127.0.0.1", port: 0 });
 	return { core, server, config, faux, fake, api: http(server.port) };
 };
@@ -213,6 +214,7 @@ const maps = await FakeOAuthServer.start([{ name: "route", description: "Plan a 
 const d = await gateway("epsilon", [{ name: "main", displayName: "Main", default: true, tools: [...DEFAULT_TOOL_GROUPS, "mcp:pay"] }], { mcp: { servers: [mcpServerConfig("pay", pay.url, { auth: { type: "oauth" }, description: "Pay-per-call search" }), mcpServerConfig("maps", maps.url, { auth: { type: "oauth", scope: "routes" } })] } });
 // Two more, for a server one of them runs and shares with the other.
 const cal = await FakeMcpServer.start([{ name: "list_events", description: "List the calendar's events" }, { name: "add_event", description: "Add an event" }]);
+cal.eventTypes = [{ name: "calendar.changed", description: "Someone changed the calendar." }];
 const zeta = await gateway("zeta", [{ name: "main", displayName: "Main", default: true }], { mcp: { servers: [mcpServerConfig("cal", cal.url, { description: "The family calendar", share: ["eta"], tools: { include: ["*"], exclude: [], readOnly: ["list_*"] } })] } });
 const eta = await gateway("eta", [{ name: "main", displayName: "Main", default: true }, { name: "kiosk", displayName: "Kiosk" }]);
 try {
@@ -575,6 +577,25 @@ try {
 	await zeta.api(`PATCH /bots/${wren.bot.id}`, { mcpServers: [{ name: "cal", tools: ["list_events"] }] });
 	zeta.core.bots.lookAgain(wren.bot.id, { at: Date.now() / 1000 + 6 * 3600, reason: "The sale ends tonight." });
 	save("bot-with-server.json", await zeta.api(`GET /bots/${wren.bot.id}`));
+	// A chat that waits for the server to report something, and is woken by it.
+	for (let i = 0; i < 200 && !zeta.core.mcp.snapshot("cal")?.events.length; i++) await new Promise((r) => setTimeout(r, 25));
+	zeta.core.profiles.get("main")!.toolGroups.push("mcp:cal");
+	const family = await ApiSocketClient.connect(zeta.server.port);
+	const { session: watching } = await family.call<{ session: { id: string } }>("sessions.create", { profileId: "main" });
+	await family.call("sessions.subscribe", { id: watching.id });
+	const watchTurns = (n: number) => (e: { event: string }) => e.event === "turn.finished" && family.events.filter((x) => x.event === "turn.finished").length === n;
+	zeta.faux.setResponses([
+		fauxAssistantMessage([fauxToolCall("wake_me", { on: { server: "cal", events: ["calendar.changed"] }, note: "See what changed in the calendar." })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxText("I'll look when it changes.")]),
+		fauxAssistantMessage([fauxText("Dinner moved to Friday.")]),
+	]);
+	await family.call("sessions.submit", { id: watching.id, text: "Tell me when the calendar changes", requestId: "fixture-watch" });
+	await family.waitEvent(watchTurns(1), 15000);
+	save("session-wakeup-event.json", await zeta.api(`GET /sessions/${watching.id}`));
+	cal.report("calendar.changed", { title: "Dinner" });
+	await family.waitEvent(watchTurns(2), 15000);
+	save("turns-wake-event.json", await zeta.api(`GET /sessions/${watching.id}/turns`));
+	await family.close();
 	await zeta.server.close();
 	await eta.core.roster.sync();
 	save("mcp-shared-offline.json", await eta.api("GET /mcp/servers/cal-zeta"));

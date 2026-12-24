@@ -40,6 +40,7 @@ import { AppDb } from "./store/db.ts";
 import { MemoryStore } from "./memory/memory.ts";
 import type { Tuning } from "./mcp/connection.ts";
 import { McpAuthStore } from "./mcp/auth-store.ts";
+import { type McpEventSource, mcpEventSource } from "./mcp/event-source.ts";
 import { McpServers } from "./mcp/servers.ts";
 import { SharedMcp } from "./mcp/shared.ts";
 import { callShared } from "./mcp/remote.ts";
@@ -200,6 +201,8 @@ export type CoreOptions = {
 	botTickMs?: number;
 	/** The clock wake_me sets times from (tests move it). */
 	wakeClock?: () => number;
+	/** How often a wake-up that waits for an MCP server's event asks for it (tests make it short). Milliseconds. */
+	wakePollMs?: number;
 };
 
 /** Services features may reach at call time (they are created after the engine opens). */
@@ -333,6 +336,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	});
 	sharedMcp = new SharedMcp({ servers: mcp, configs: () => config.mcp.servers, members });
 	mcpTools = new McpTools({ servers: mcp, toolGroups, configs: () => config.mcp.servers, noCards: (id) => Boolean(sessions?.byConversation(id)?.bot_id), shared: { roster: mcpRoster, call: (entry, tool, args, opts) => callShared(members, entry, tool, args, opts) } });
+	const mcpEvents: McpEventSource = mcpEventSource({ servers: mcp, configs: () => config.mcp.servers, roster: mcpRoster, members });
 	mcpRoster.onChange(() => mcpTools?.republish());
 	mcp.onToolsChanged(() => mcpTools?.republish());
 	const late: LateServices = { sessions: () => sessions!, chatIndex: () => chatIndex, profiles: () => profiles, attachments: () => attachments, agentFor, bots: () => bots!, mcpTool: (name) => mcpTools?.lookup(name), memory: () => memory, config, db, hub, spaces: () => spaces, ownPorts };
@@ -403,7 +407,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		cardsFeature(late),
 		askFeature(late, { approvals: () => approvals, attentionSession: (id) => rootSession(sessions!, id), deadline: (id) => scheduler?.questionDeadline(id) }),
 		scheduleFeature(late, () => scheduler!, () => notifier),
-		wakeFeature(late, { wakeUps: () => wakeUps, now: options.wakeClock }),
+		wakeFeature(late, { wakeUps: () => wakeUps, events: mcpEvents, now: options.wakeClock, pollMs: options.wakePollMs }),
 		webFeature(late),
 		browserFeature(late, () => browsers),
 		desktop,

@@ -49,6 +49,11 @@ export function federationRoutes(core: Core): Router {
 		if (typeof b.server !== "string" || typeof b.tool !== "string") throw new HttpError(400, "server and tool are required");
 		return core.sharedMcp.call(member(q).name, b.server, b.tool, obj(b.args), q.signal);
 	});
+	r.on("POST", "/federation/mcp/events", (q) => {
+		const b = obj(q.body);
+		if (typeof b.server !== "string" || typeof b.event !== "string") throw new HttpError(400, "server and event are required");
+		return core.sharedMcp.pollEvents(member(q).name, b.server, b.event, obj(b.args), typeof b.cursor === "string" ? b.cursor : null, q.signal);
+	});
 	r.on("POST", "/federation/mcp/changed", (q) => (void core.mcpRoster.refresh(member(q).node_id).catch(() => {}), { ok: true }));
 	r.on("POST", "/federation/introduce", (q) => federationCall(() => (m.introduce(member(q), obj(q.body)), { ok: true })));
 	r.on("POST", "/federation/forget", (q) => federationCall(() => (m.forget(member(q), obj(q.body)), { ok: true })));

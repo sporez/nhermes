@@ -20,13 +20,18 @@
 // - A server that does not declare `tools.listChanged` cannot say its list changed (a stateless server has no
 //   stream to say it on, and its list may follow the access it grants this client), so the idle health check
 //   lists its tools instead of pinging, about once every `healthCheckS`.
-import { type CallToolResult, McpClient, McpInitializeRejectedError, type Tool as McpTool, StreamableHttpTransport } from "@earendil-works/pi-mcp";
+// - Events (src/mcp/events.ts) exist only on the stateless revision, and a server that speaks both answers
+//   `initialize` on the older one. So once online the server is asked over a second client whether it has events, and
+//   that client polls them. It lives and dies with the first, decides nothing about availability, and calls no tool.
+import { type CallToolResult, McpClient, McpInitializeRejectedError, type Tool as McpTool, STATELESS_PROTOCOL_VERSION, StreamableHttpTransport } from "@earendil-works/pi-mcp";
 import { createMcpAuthProvider, type McpAuthProvider, type McpOAuthSettings, type OAuthChallenge } from "@earendil-works/pi-mcp/oauth";
 import type { McpServerConfig } from "../config.ts";
 import { logger, redact } from "../log.ts";
 import type { McpAuthStore } from "./auth-store.ts";
+import { type EventsResult, listEvents, type McpEventType, neverAnswers, pollEvents, withEventName } from "./events.ts";
 import { CLIENT_NAME } from "./oauth.ts";
 import { type Classified, classify, errorText, meansUnreachable, NEEDS_SIGN_IN } from "./outcome.ts";
+import { isOutside } from "./own-network.ts";
 
 const log = logger("mcp");
 
@@ -104,6 +109,8 @@ export type ConnectionDeps = {
 	random?: () => number;
 	onState: (connection: McpConnection) => void;
 	onTools: (connection: McpConnection, tools: DiscoveredTools) => void;
+	/** The kinds of event the server reports, asked once per connection. */
+	onEvents?: (connection: McpConnection, types: McpEventType[]) => void;
 };
 
 export class MissingKey extends Error {
@@ -136,6 +143,10 @@ export class McpConnection {
 	/** Our requests in flight per client, so a replaced client is closed only once they settle. */
 	private readonly inflight = new Map<McpClient, number>();
 	private readonly retired = new Set<McpClient>();
+	/** The client events are asked with, opened when first needed; the main client itself when that is stateless. */
+	private events: Promise<McpClient> | undefined;
+	/** Whether the server is somewhere else than on the owner's own networks (src/mcp/own-network.ts). */
+	private outside = true;
 	private attempt: Promise<void> | undefined;
 	private lastAttemptAt = 0;
 	private failures = 0;
@@ -268,9 +279,25 @@ export class McpConnection {
 		return this.send(tool, args, opts, started, true);
 	}
 
+	/** The events of one kind after `cursor` (null: from now). A server that is not online is left to its own reconnects. */
+	async pollEvents(name: string, args: Record<string, unknown>, cursor: string | null, signal?: AbortSignal): Promise<EventsResult> {
+		if (this.stateValue !== "online" || !this.client) return { ok: false, gone: false, message: this.lastError ?? "not connected" };
+		try {
+			const client = await this.eventsClient(this.client);
+			const { nextPollMs, ...poll } = await pollEvents(client, name, args, cursor, { timeoutMs: this.t.pingTimeoutMs, ...(signal ? { signal } : {}) });
+			// How rarely a server would like to be asked protects a public one; the owner's own (T3 Code says 30 s) would
+			// only make a waiting profile late.
+			return { ok: true, poll: { ...poll, ...(this.outside && nextPollMs !== undefined ? { nextPollMs } : {}) } };
+		} catch (error) {
+			const c = this.classified(error);
+			return { ok: false, gone: neverAnswers(c), message: redact(c.message) };
+		}
+	}
+
 	async close(): Promise<void> {
 		this.closed = true;
 		this.clearTimers();
+		this.dropEvents();
 		const clients = [...(this.client ? [this.client] : []), ...this.retired];
 		this.client = undefined;
 		this.retired.clear();
@@ -365,6 +392,55 @@ export class McpConnection {
 		}
 	}
 
+	/** Asks a server that just came online for its kinds of event. One that refuses the stateless revision has none. */
+	private async discoverEvents(client: McpClient): Promise<void> {
+		let types: McpEventType[] = [];
+		try {
+			types = await listEvents(await this.eventsClient(client), { timeoutMs: this.t.connectBudgetMs });
+			if (types.length > 0) this.outside = await isOutside(this.cfg.url);
+		} catch (error) {
+			const c = this.classified(error);
+			log.debug("mcp server reports no events", { server: this.name, error: c.message });
+			// No answer is not an answer: what was known stays.
+			if (c.kind !== "rejected") return;
+		}
+		if (this.client === client && !this.closed) this.d.onEvents?.(this, types);
+	}
+
+	private eventsClient(main: McpClient): Promise<McpClient> {
+		if (main.protocolVersion === STATELESS_PROTOCOL_VERSION) return Promise.resolve(main);
+		if (this.events) return this.events;
+		const client = new McpClient({ name: "nhermes", version: this.d.version, protocol: STATELESS_PROTOCOL_VERSION, requestTimeoutMs: this.t.connectBudgetMs });
+		const opened = client.connect(this.transport(this.d.headers(this.cfg))).then(() => client);
+		const forget = () => {
+			if (this.events === opened) this.events = undefined;
+		};
+		client.onClose(forget);
+		opened.catch(() => {
+			forget();
+			void client.close().catch(() => undefined);
+		});
+		this.events = opened;
+		return opened;
+	}
+
+	private dropEvents(): void {
+		const events = this.events;
+		this.events = undefined;
+		void events?.then((c) => c.close()).catch(() => undefined);
+	}
+
+	private transport(headers: Record<string, string>): StreamableHttpTransport {
+		const fetchImpl = this.d.fetch ?? globalThis.fetch;
+		return new StreamableHttpTransport({
+			url: this.cfg.url,
+			headers,
+			...(this.cfg.auth ? { authProvider: this.authProvider() } : {}),
+			// Headers carry the server's key: never follow a redirect with them.
+			fetch: withEventName((input, init) => fetchImpl(input, { ...init, redirect: "error" })),
+		});
+	}
+
 	private retire(client: McpClient): void {
 		if ((this.inflight.get(client) ?? 0) === 0) void client.close().catch(() => undefined);
 		else this.retired.add(client);
@@ -400,15 +476,10 @@ export class McpConnection {
 			this.refusedToken = false;
 			return this.fail("needs_sign_in", NEEDS_SIGN_IN);
 		}
-		const fetchImpl = this.d.fetch ?? globalThis.fetch;
+		this.dropEvents();
+		this.provider = undefined;
 		const client = new McpClient({ name: "nhermes", version: this.d.version, requestTimeoutMs: this.t.connectBudgetMs });
-		const transport = new StreamableHttpTransport({
-			url: this.cfg.url,
-			headers,
-			...(auth ? { authProvider: this.authProvider() } : {}),
-			// Headers carry the server's key: never follow a redirect with them.
-			fetch: (input, init) => fetchImpl(input, { ...init, redirect: "error" }),
-		});
+		const transport = this.transport(headers);
 		let timedOut = false;
 		const budget = setTimeout(() => {
 			timedOut = true;
@@ -445,6 +516,7 @@ export class McpConnection {
 			this.setState("online");
 			log.info(wasOffline && downFor !== undefined ? "mcp server is back" : "mcp server connected", { server: this.name, tools: tools.length, protocol: client.protocolVersion, ...(downFor !== undefined ? { downForS: downFor } : {}) });
 			this.scheduleHealth();
+			if (this.d.onEvents) void this.discoverEvents(client);
 		} catch (error) {
 			await client.close().catch(() => undefined);
 			if (this.closed) return;
@@ -461,10 +533,13 @@ export class McpConnection {
 		}
 	}
 
-	/** Sends the stored token and renews it; never starts a sign-in (that is the owner's, in the panel or the app). */
+	/**
+	 * Sends the stored token and renews it; never starts a sign-in (that is the owner's, in the panel or the app). One per
+	 * connection, shared by its clients, so two of them never renew with the same refresh token.
+	 */
 	private authProvider(): McpAuthProvider {
 		const { store, settings } = this.d.oauth;
-		this.provider = createMcpAuthProvider({
+		this.provider ??= createMcpAuthProvider({
 			serverUrl: this.cfg.url,
 			store: store.forServer(this.name),
 			settings: () => settings(this.cfg),
@@ -489,6 +564,7 @@ export class McpConnection {
 	/** The server stopped answering: try again at once, then back off. */
 	private lost(reason: string): void {
 		if (this.closed) return;
+		this.dropEvents();
 		const client = this.client;
 		this.client = undefined;
 		this.fresh = false;
@@ -501,6 +577,7 @@ export class McpConnection {
 	}
 
 	private fail(state: "offline" | "needs_key" | "needs_sign_in" | "failed", message: string): void {
+		this.dropEvents();
 		const client = this.client;
 		this.client = undefined;
 		this.fresh = false;

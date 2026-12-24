@@ -9,13 +9,15 @@ import { type McpServerConfig, secretRefs } from "../config.ts";
 import { logger, registerSecret } from "../log.ts";
 import type { AppDb } from "../store/db.ts";
 import { McpAuthStore } from "./auth-store.ts";
+import type { EventsResult, McpEventType } from "./events.ts";
 import { oauthSettings } from "./oauth.ts";
 import { type CallOptions, type CallResult, type ConnectionStatus, type DiscoveredTools, McpConnection, MissingKey, type Tuning } from "./connection.ts";
 
 const log = logger("mcp");
 const MAX_CHANGES = 50;
 
-export type Snapshot = DiscoveredTools & { url: string; discoveredAt: number; connectedAt?: number };
+/** `events`: the kinds of event the server reports (src/mcp/events.ts), known like its tools. */
+export type Snapshot = DiscoveredTools & { url: string; discoveredAt: number; connectedAt?: number; events: McpEventType[] };
 
 export type ToolChange = { at: number; added: string[]; removed: string[]; changed: string[] };
 
@@ -86,7 +88,7 @@ function connectionKey(c: McpServerConfig): string {
 	return JSON.stringify([c.url, c.headers, c.enabled, c.auth]);
 }
 
-type SnapshotRow = { server: string; url: string; discovered_at: number; connected_at: number | null; server_info: string; protocol_version: string; instructions: string; tools: string };
+type SnapshotRow = { server: string; url: string; discovered_at: number; connected_at: number | null; server_info: string; protocol_version: string; instructions: string; tools: string; events: string };
 
 export class McpServers {
 	private readonly d: McpServersDeps;
@@ -111,6 +113,7 @@ export class McpServers {
 					protocolVersion: r.protocol_version,
 					instructions: r.instructions,
 					tools: JSON.parse(r.tools) as McpTool[],
+					events: JSON.parse(r.events) as McpEventType[],
 				});
 			} catch (error) {
 				log.warn("ignoring an unreadable MCP tool snapshot", { server: r.server, error: String(error) });
@@ -160,6 +163,9 @@ export class McpServers {
 				},
 				onTools: (x, tools) => {
 					if (this.conns.get(x.name)?.conn === x) this.store(x.config, tools);
+				},
+				onEvents: (x, types) => {
+					if (this.conns.get(x.name)?.conn === x) this.storeEvents(x.name, types);
 				},
 			});
 			this.conns.set(c.name, { conn, key });
@@ -237,6 +243,13 @@ export class McpServers {
 		return conn.call(tool, args, opts);
 	}
 
+	/** The events of one kind a server has after `cursor` (null: from now). */
+	async pollEvents(server: string, event: string, args: Record<string, unknown>, cursor: string | null, signal?: AbortSignal): Promise<EventsResult> {
+		const conn = this.conns.get(server)?.conn;
+		if (!conn) return { ok: false, gone: false, message: "not connected" };
+		return conn.pollEvents(event, args, cursor, signal);
+	}
+
 	async test(server: string): Promise<{ ok: boolean; error?: string }> {
 		const conn = this.conns.get(server)?.conn;
 		if (!conn) return { ok: false, error: "the server is turned off or not configured" };
@@ -272,7 +285,7 @@ export class McpServers {
 	private store(config: McpServerConfig, found: DiscoveredTools): void {
 		const prev = this.snaps.get(config.name);
 		const now = Date.now();
-		const snap: Snapshot = { ...found, url: config.url, discoveredAt: now, connectedAt: now };
+		const snap: Snapshot = { ...found, url: config.url, discoveredAt: now, connectedAt: now, events: prev?.events ?? [] };
 		const before = new Map((prev?.tools ?? []).map((t) => [t.name, toolHash(t)]));
 		const after = new Map(found.tools.map((t) => [t.name, toolHash(t)]));
 		const added = [...after.keys()].filter((n) => !before.has(n));
@@ -296,6 +309,15 @@ export class McpServers {
 			if (prev) log.info("mcp server's tools changed", { server: config.name, added, removed, changed });
 			this.emitTools(config.name);
 		}
+	}
+
+	private storeEvents(server: string, events: McpEventType[]): void {
+		const snap = this.snaps.get(server);
+		if (!snap || JSON.stringify(snap.events) === JSON.stringify(events)) return;
+		this.snaps.set(server, { ...snap, events });
+		this.d.db.run("UPDATE mcp_snapshots SET events = ? WHERE server = ?", JSON.stringify(events), server);
+		log.info("mcp server reports events", { server, events: events.map((e) => e.name) });
+		this.emitTools(server);
 	}
 
 	private emitTools(server: string): void {

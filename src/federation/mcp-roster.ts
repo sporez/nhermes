@@ -3,6 +3,7 @@
 // home is offline stays listed with its tools. A server appears here as `<server>-<home>`. Everything in an answer is
 // text from another machine: names are checked, text is cleaned and capped, a tool with a huge or non-object schema
 // is dropped. The shared tools themselves are made from `list()` (src/tools/mcp.ts).
+import { cleanEventTypes } from "../mcp/events.ts";
 import { MAX_RESULT_KB, MIN_RESULT_KB } from "../mcp/result-limit.ts";
 import type { SharedServer, SharedTool } from "../mcp/shared.ts";
 import { logger } from "../log.ts";
@@ -44,6 +45,7 @@ function sanitize(raw: unknown): SharedServer | undefined {
 		tools.push({ name: x.name, ...(title ? { title } : {}), description: clean(x.description, MAX_TOOL_DESCRIPTION), inputSchema: schema as Record<string, unknown>, readOnly: x.readOnly === true });
 	}
 	const timeoutS = num(r.timeoutS, 1, 3600, 60);
+	const events = cleanEventTypes(r.events).map((e) => ({ ...e, description: clean(e.description, 300) }));
 	return {
 		name: r.name,
 		description: clean(r.description, 500),
@@ -54,6 +56,7 @@ function sanitize(raw: unknown): SharedServer | undefined {
 		maxTimeoutS: num(r.maxTimeoutS, timeoutS, 86_400, Math.max(300, timeoutS)),
 		toolsKnown: r.toolsKnown === true,
 		tools,
+		...(events.length > 0 ? { events } : {}),
 	};
 }
 

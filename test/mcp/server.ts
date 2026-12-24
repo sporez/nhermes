@@ -4,6 +4,8 @@
 // bearer token, expire the session, change the tool list, and choose per tool how a call behaves.
 // Every request it receives is counted and emitted, so a test can wait on it and prove that nothing
 // was retried or replayed.
+// With `eventTypes` set it also speaks the stateless revision (2026-07-28) for the MCP Events extension: discover,
+// events/list and events/poll, refusing a call whose `Mcp-Name` header does not name its event, as servers do.
 import { EventEmitter } from "node:events";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
@@ -29,6 +31,8 @@ export type Behavior =
 	/** Opens an SSE response stream for the answer, then closes the connection without answering. */
 	| { sseDrop: true }
 	| { delayMs: number; text: string };
+
+export type FakeEventType = { name: string; description?: string; inputSchema?: Record<string, unknown>; delivery?: string[] };
 
 export type Call = { name: string; args: Record<string, unknown>; session: string | undefined };
 
@@ -57,6 +61,17 @@ export class FakeMcpServer {
 	requests = 0;
 	/** Answers a request before the server does (an OAuth server's own endpoints and bearer checks); true when it did. */
 	gate: ((req: IncomingMessage, res: ServerResponse, body: string) => boolean) | undefined;
+	/** The kinds of event it reports; undefined: it has no events, and refuses the stateless revision. */
+	eventTypes: FakeEventType[] | undefined;
+	/** Every events/poll it answered or refused, as asked. */
+	readonly polls: { name: string; args: Record<string, unknown>; cursor: string | null }[] = [];
+	/** An argument no event takes: a poll with it is refused as invalid. */
+	badArgument = "nonsense";
+	/** How long it would like a client to wait before asking again. */
+	nextPollMs: number | undefined;
+	private reported: { seq: number; name: string; data: Record<string, unknown> }[] = [];
+	private epoch = 1;
+	private seq = 0;
 	/** Headers of the last request (to check what the client sent). */
 	lastHeaders: Record<string, string | string[] | undefined> = {};
 	private server: Server | undefined;
@@ -129,9 +144,21 @@ export class FakeMcpServer {
 		if (this.listChanged) for (const res of this.streams) res.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })}\n\n`);
 	}
 
-	/** Resolves with the next request of this kind ("call", "cancel", "ping", "initialize", "list", "get"). */
+	/** Resolves with the next request of this kind ("call", "cancel", "ping", "initialize", "list", "get", "poll"; "probe": any on the stateless revision). */
 	next<T = unknown>(event: string): Promise<T> {
 		return new Promise((resolve) => this.events.once(event, resolve));
+	}
+
+	/** Something happens. An argument of a poll that is a list keeps events whose field of that name (without the "s") is in it. */
+	report(name: string, data: Record<string, unknown> = {}): void {
+		this.reported.push({ seq: ++this.seq, name, data });
+	}
+
+	/** Forgets what happened, as a server that keeps its events in memory does when it restarts. */
+	forgetEvents(): void {
+		this.reported = [];
+		this.seq = 0;
+		this.epoch++;
 	}
 
 	callsOf(name: string): Call[] {
@@ -185,6 +212,10 @@ export class FakeMcpServer {
 			res.writeHead(400);
 			res.end("bad json");
 			return;
+		}
+		if (req.headers["mcp-protocol-version"] === "2026-07-28") {
+			this.events.emit("probe");
+			if (this.eventTypes) return this.stateless(req, res, msg);
 		}
 		if (msg.method === "initialize") {
 			this.initializes++;
@@ -261,6 +292,32 @@ export class FakeMcpServer {
 			return;
 		}
 		this.json(res, { jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } });
+	}
+
+	private stateless(req: IncomingMessage, res: ServerResponse, msg: Rpc): void {
+		const answer = (result: Record<string, unknown>) => this.json(res, { jsonrpc: "2.0", id: msg.id, result: { resultType: "complete", ...result } });
+		const refuse = (status: number, code: number, message: string) => {
+			res.writeHead(status, { "content-type": "application/json" });
+			res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code, message } }));
+		};
+		const p = msg.params ?? {};
+		if (msg.method === "server/discover") return answer({ supportedVersions: [this.protocolVersion, "2026-07-28"], capabilities: { tools: {}, extensions: { "io.modelcontextprotocol/events": {} } } });
+		if (msg.method === "events/list") return answer({ events: this.eventTypes!.map((t) => ({ delivery: ["poll", "push"], payloadSchema: { type: "object" }, inputSchema: { type: "object", properties: {} }, ...t })) });
+		if (msg.method !== "events/poll") return refuse(404, -32601, `Method not found: ${msg.method}`);
+		const name = String(p.name);
+		if (req.headers["mcp-method"] !== msg.method || req.headers["mcp-name"] !== name) return refuse(400, -32020, "Mcp-Name header does not match request parameters");
+		const args = (p.arguments ?? {}) as Record<string, unknown>;
+		const cursor = (p.cursor ?? null) as string | null;
+		this.polls.push({ name, args, cursor });
+		this.events.emit("poll", name);
+		if (!this.eventTypes!.some((t) => t.name === name)) return refuse(200, -32023, `Unknown event: ${name}`);
+		if (this.badArgument in args) return refuse(200, -32602, `Unknown argument ${this.badArgument}`);
+		const [epoch, seq] = (cursor ?? "").split(".").map(Number);
+		const known = cursor === null || epoch === this.epoch;
+		const after = cursor === null ? this.seq : known ? seq! : 0;
+		const wanted = (e: { name: string; data: Record<string, unknown> }) => e.name === name && Object.entries(args).every(([k, v]) => !Array.isArray(v) || v.includes(e.data[k.replace(/s$/, "")]));
+		const events = this.reported.filter((e) => e.seq > after && wanted(e)).map((e) => ({ eventId: `evt_${this.epoch}_${e.seq}`, name, timestamp: "2026-12-24T12:00:00.000Z", data: e.data }));
+		answer({ events, cursor: `${this.epoch}.${this.seq}`, truncated: !known, hasMore: false, ...(this.nextPollMs === undefined ? {} : { nextPollMs: this.nextPollMs }) });
 	}
 
 	private json(res: ServerResponse, body: unknown, headers: Record<string, string> = {}): void {

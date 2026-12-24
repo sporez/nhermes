@@ -47,8 +47,11 @@ test("a server that signs in sends its token, and renews it before it runs out a
 	const s = await setup(fake);
 	try {
 		await s.signIn();
+		// Once online the server is asked, on the side, whether it has events: that request counts too.
+		const probed = fake.mcp.next("probe");
 		s.servers.start();
 		await reach(s.servers, "pay", "online");
+		await probed;
 		assert.ok((await s.servers.call("pay", "echo", {}, { readOnly: true })).ok);
 		assert.equal(fake.mcp.lastHeaders.authorization, `Bearer ${fake.accessToken}`);
 		assert.equal(s.refreshes().length, 0, "a token that is good is not renewed");
