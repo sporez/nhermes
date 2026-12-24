@@ -6,11 +6,9 @@
 //  - wait: false → the child is owned by a background anchor task; a durable reporter task waits for the
 //                  answer and posts it back into the caller's conversation as a follow-up message.
 //                  For a profile on another machine the reporter talks to that machine (remoteReporter).
-import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import {
 	type AgentChange,
-	AssistantEntry,
 	type ConversationId,
 	configure,
 	defineExtension,
@@ -22,7 +20,6 @@ import {
 import type { ApprovalMode } from "../config.ts";
 import { type Approvals, fromMachine } from "../core/approvals.ts";
 import type { Profile, Profiles } from "../core/profiles.ts";
-import { withCardNotes } from "../core/cards.ts";
 import { type ChatScope, chatScope, type Sessions, type SessionRow } from "../core/sessions.ts";
 import { type MessageFrom, userEntry } from "../core/turns.ts";
 import type { Members } from "../federation/members.ts";
@@ -57,10 +54,6 @@ function peerTarget(deps: DelegateDeps, target: Profile, mode?: ApprovalMode, qu
 	const t = deps.members().target(target.remote.nodeId);
 	if (!t) throw new Error(`${target.remote.node} is no longer a member of the network`);
 	return { ...t, profile: target.remote.profile, ...(mode ? { mode } : {}), ...quick };
-}
-
-function textOf(message: AssistantMessage | undefined): string {
-	return withCardNotes((message?.content ?? []).flatMap((c) => (c.type === "text" ? [c.text] : [])).join(""), message?.content);
 }
 
 /** What a delegated task came to: the profile's answer, or why it could not finish. */
@@ -121,13 +114,10 @@ const reporter = (deps: DelegateDeps) => defineTask<ReporterInput, ReporterState
 			const child = (await runtime.conversation(task.input.childId as ConversationId, ctx))!;
 			const sub = await child.submit({ type: "input", content: task.input.task, requestId: `delegate:${task.id}` }, ctx);
 			const settled = await sub.wait(ctx);
-			await runtime.commit(async (tx) => {
-				const next = (report?: Report) => ({ status: "running", checkpoint: { phase: "report", report } }) as const;
-				if (settled.status === "unanswered") return next(settled.reason === "aborted" ? undefined : failure(settled.reason));
-				if (settled.type !== "input") return next();
-				const answer = (await tx.entry(AssistantEntry, settled.answer))?.model?.[0] as AssistantMessage | undefined;
-				return next({ text: textOf(answer) });
-			}, ctx);
+			let report: Report | undefined;
+			if (settled.status === "unanswered") report = settled.reason === "aborted" ? undefined : failure(settled.reason);
+			else if (settled.type === "input") report = { text: await deps.sessions().answerFor(task.input.childId, settled.answer as number) };
+			await runtime.commit(() => ({ status: "running", checkpoint: { phase: "report", report } }), ctx);
 		},
 		report: async (task, runtime, ctx) => {
 			const report = task.state.checkpoint.report;
@@ -330,8 +320,7 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 			const settled = await sub.wait(ctx);
 			if (settled.status === "unanswered") throw new Error(`${target.name} did not finish: ${settled.reason}`);
 			if (settled.type !== "input") throw new Error("unexpected settlement");
-			const answer = await api.commit(async (tx) => (await tx.entry(AssistantEntry, settled.answer))?.model?.[0] as AssistantMessage | undefined, ctx);
-			return { output: [{ type: "text", text: `${target.name} answered (session ${row.id}):\n\n${textOf(answer)}` }] };
+			return { output: [{ type: "text", text: `${target.name} answered (session ${row.id}):\n\n${await sessions.answerFor(childId, settled.answer as number)}` }] };
 		},
 	});
 	return {

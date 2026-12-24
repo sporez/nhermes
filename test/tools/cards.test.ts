@@ -204,7 +204,7 @@ const probe = defineTool({
 	execute: async (_args, api) => ({ output: [{ type: "text" as const, text: `one item\n\n${cardableLine(api.callId)}` }], details: { structured: { items: [{ id: "i1", title: "Milk" }] } } }),
 });
 
-test("a delegated profile's card reaches the caller as its caption", async () => {
+test("a delegated profile's cards reach the caller with what they say", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const config = testConfig(dir, [
@@ -218,12 +218,14 @@ test("a delegated profile's card reaches the caller as its caption", async () =>
 		faux.setResponses([
 			fauxAssistantMessage([tool("delegate", { profile: "ops", task: "list it" }, "call_delegate")], { stopReason: "toolUse" }),
 			ask(tool("probe", {}, "call_probe")), // ops
+			// ops shows one card along the way (the call beside it keeps the run going), and one with its answer.
+			fauxAssistantMessage([tool("show", { card: { kind: "list", title: "Turning points", items: [{ title: "Mar 14", detail: "A birthday gift" }] }, caption: "January to June" }, "call_built"), tool("probe", {}, "call_again")], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Here is the list."), tool("show", { from: cardHandle("call_probe"), caption: "Shopping: 1 item" }, "call_show")], { stopReason: "toolUse" }), // ops, ends its run
 			fauxAssistantMessage([fauxText("Ops showed it.")]),
 		]);
 		await core.sessions.submit(s.id, "ask ops");
 		await c.until((e) => e.type === "run.finished", 10000);
-		assert.match(resultText(c.events, "call_delegate"), /ops answered .*:\n\nHere is the list\.\n\n\[Card: Shopping: 1 item\]$/s);
+		assert.match(resultText(c.events, "call_delegate"), /ops answered .*:\n\nHere is the list\.\n\n\[Card: January to June\]\nTurning points\n- Mar 14: A birthday gift\n\n\[Card: Shopping: 1 item\]\n```yaml\nitems:\n  - id: i1\n    title: Milk\n```$/s);
 	} finally {
 		await core.close();
 		await cleanup();

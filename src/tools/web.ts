@@ -7,33 +7,12 @@ import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
 import { SECRET_REF } from "../core/profile-keys.ts";
 import { cardableResult } from "../core/cards.ts";
+import { htmlToText } from "../core/html-text.ts";
 import { pageMeta } from "../core/page-meta.ts";
 import { redact, registerSecret } from "../log.ts";
 import { isOwnPanel, PANEL_REFUSED } from "./own-gateway.ts";
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
-
-export function htmlToText(html: string): string {
-	return html
-		.replace(/<(script|style|noscript|svg|head)[\s\S]*?<\/\1>/gi, " ")
-		.replace(/<br\s*\/?>/gi, "\n")
-		.replace(/<\/(p|div|h[1-6]|li|tr|section|article|header|footer|pre|blockquote|table|ul|ol)>/gi, "\n")
-		.replace(/<(p|div|h[1-6]|tr|section|article|header|footer|pre|blockquote|table|ul|ol)(\s[^>]*)?>/gi, "\n")
-		.replace(/<\/(td|th)>/gi, " | ")
-		.replace(/<li[^>]*>/gi, "- ")
-		.replace(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, label: string) => `${label.replace(/<[^>]+>/g, "")} (${href})`)
-		.replace(/<[^>]+>/g, "")
-		.replace(/&nbsp;/g, " ")
-		.replace(/&amp;/g, "&")
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/&quot;/g, '"')
-		.replace(/&#39;/g, "'")
-		.replace(/[ \t]+/g, " ")
-		.replace(/^ +| +$/gm, "")
-		.replace(/\n\s*\n\s*\n+/g, "\n\n")
-		.trim();
-}
 
 async function readLimited(res: Response, signal: AbortSignal): Promise<{ text: string; truncated: boolean }> {
 	const reader = res.body?.getReader();

@@ -58,7 +58,7 @@ test("another gateway runs a task: answer, relayed approval, reconnect without d
 	}
 });
 
-test("a card the other gateway's profile showed comes back as its caption", async () => {
+test("a card the other gateway's profile showed comes back with what it says", async () => {
 	const { dir, cleanup } = await tempDir();
 	const pf = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }], tokensPerSecond: 300 });
 	const pm = createModels();
@@ -82,7 +82,7 @@ test("a card the other gateway's profile showed comes back as its caption", asyn
 			fauxAssistantMessage([fauxText("Here is the list."), fauxToolCall("show", { from: cardHandle("call_probe"), caption: "Shopping: 1 item" })], { stopReason: "toolUse" }),
 		]);
 		const r = await runOnPeer({ url: `http://127.0.0.1:${peer.port}`, token: TOKEN, profile: "nasbot" }, "list it", { key: "delegate:test-2", onApproval: async () => ({ choice: "deny" }) });
-		assert.match(r.text, /Here is the list\.\n\n\[Card: Shopping: 1 item\]$/s);
+		assert.match(r.text, /Here is the list\.\n\n\[Card: Shopping: 1 item\]\n```yaml\nitems:\n  - id: i1\n    title: Milk\n```$/s);
 	} finally {
 		await peer.close();
 		await peerCore.close();

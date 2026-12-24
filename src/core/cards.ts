@@ -178,7 +178,7 @@ export function pictureLine(callId: string): string {
 	return `(The owner can be shown this picture: ${SHOW_TOOL} {from: "${cardHandle(callId)}"})`;
 }
 
-/** A card's stand-in where cards are not drawn (push text, job summaries, reports, transcripts). */
+/** A card's stand-in where cards are not drawn (push text, job summaries, transcripts). Another profile reads `cardText`. */
 export function cardNote(caption: string): string {
 	return `[Card: ${caption}]`;
 }

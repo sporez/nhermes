@@ -5,7 +5,7 @@
 // survives a dropped connection: the client reconnects and follows the remote chat again. Approval requests
 // from the other machine are handed to a callback (this gateway asks its owner) and answered there.
 import { type ForwardedAnswer, type ForwardedRequest, forwardedRequest } from "../core/approvals.ts";
-import { cardNote } from "../core/cards.ts";
+import { cardText } from "../core/card-text.ts";
 import type { ApprovalMode } from "../config.ts";
 import { logger } from "../log.ts";
 import type { ApiEvent } from "../api/socket.ts";
@@ -28,7 +28,7 @@ function createParams(t: PeerTarget): Record<string, unknown> {
 /** A request from the other machine (an approval or its profile's question), asked of this gateway's owner; the answer goes back. */
 export type PeerApproval = (request: ForwardedRequest) => Promise<ForwardedAnswer>;
 
-type RemoteTurn = { id: string; status: string; error?: string; items: { type: string; text?: string; caption?: string }[] };
+type RemoteTurn = { id: string; status: string; error?: string; items: { type: string; text?: string; kind?: string; caption?: string; data?: unknown }[] };
 
 const machineOf = (t: PeerTarget) => {
 	try {
@@ -38,9 +38,9 @@ const machineOf = (t: PeerTarget) => {
 	}
 };
 
-/** The reply text of a turn: its reply parts, as the run's answer, and the captions of the cards it showed. */
+/** The reply text of a turn: its reply parts, as the run's answer, and what the cards it showed say. */
 function answerOf(turn: RemoteTurn | undefined): string | undefined {
-	const parts = turn?.items.flatMap((i) => (i.type === "text" && i.text ? [i.text] : i.type === "card" && i.caption ? [cardNote(i.caption)] : [])) ?? [];
+	const parts = turn?.items.flatMap((i) => (i.type === "text" && i.text ? [i.text] : i.type === "card" && i.caption ? [cardText({ kind: i.kind ?? "", caption: i.caption, data: i.data })] : [])) ?? [];
 	return parts.length > 0 ? parts.join("\n\n") : undefined;
 }
 

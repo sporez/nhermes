@@ -307,7 +307,7 @@ export class Rooms {
 		const off = this.watchApprovals(room, member, session, coords);
 		try {
 			const rec = await this.d.engine.waitSubmission(submission);
-			if (rec.type === "input" && rec.status === "done") return redact(await this.d.engine.answerText(session.conversation_id, rec.answer as number)).trim();
+			if (rec.type === "input" && rec.status === "done") return redact(await this.d.sessions.answerFor(session.conversation_id, rec.answer as number)).trim();
 			if (rec.status === "unanswered") throw new Error(rec.reason === "aborted" ? "stopped" : typeof rec.detail === "string" && rec.detail ? rec.detail : rec.reason);
 			throw new Error(`unexpected submission state ${rec.status}`);
 		} catch (error) {

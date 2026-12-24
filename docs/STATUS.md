@@ -286,11 +286,17 @@ transcript, narrowing with `only`, plain errors for an unknown handle, a result 
 matching nothing and a handle two results share; the run ending with the reply that shows the card (no further
 model call) while a batch with other tools continues; the card as the same turn item live (`item.started` and
 `item.finished`, no tool step for `show`) and in history; captions in a run's text, an answer's text and the
-transcript rows, and in a delegation's report from a local profile and from a peer gateway's profile
-(`test/remote/peer.test.ts`); `show` offered to profiles whose `tools:` list does not name it. `scripts/api-fixtures.ts`
+transcript rows; `show` offered to profiles whose `tools:` list does not name it. `scripts/api-fixtures.ts`
 writes `events-card.jsonl` and `turns-card.json`. In the nHermes app (Mac and iPhone), 2026-10-23, against two
 throwaway gateways with the faux model and a fake MacBridge: cards under the reply, `only`, a bad handle, captions in
 the chat preview. Not verified: with a real MacBridge server and a real model.
+
+Cards between profiles (2026-12-24), automated with the faux model: a profile that handed over a task reads what the
+other profile's cards say, not only their captions, from a local profile (also a card shown before its last message,
+`test/tools/cards.test.ts`) and from a peer gateway's (`test/remote/peer.test.ts`); each card kind as text, unknown
+or malformed cards from another machine, and the cut at 20,000 characters (`test/core/card-text.test.ts`). Found live:
+a member's findings were in a list card, the caller got its title alone and had the work done a second time. Not
+verified live since the fix.
 
 Phase 2 (2026-10-24), automated with the faux model and a fake MCP server, against the branch's code: the handle line
 naming the card (`test/tools/cards.test.ts`: dedicated card by tool name, the generic List and Facts shape rule with

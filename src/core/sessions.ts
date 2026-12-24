@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import type { AgentChange, ConvId, Engine, EntryRecord, SubmitOptions, UserInput, WaitingChange } from "../engine/engine.ts";
 import type { ApprovalMode } from "../config.ts";
 import { logger, redact } from "../log.ts";
+import { cardText } from "./card-text.ts";
 import type { ChatTitles } from "./chat-titles.ts";
 import type { AppDb } from "../store/db.ts";
 import type { Approvals } from "./approvals.ts";
@@ -580,6 +581,19 @@ export class Sessions {
 		const live = await this.live(id);
 		const entries = await this.engine.entries(session.conversation_id);
 		return { turns: projectTurns(entries, { running: live.running, partial: live.partial() }), running: live.running };
+	}
+
+	/**
+	 * What a run answered, for another profile to read: the text of its answer (an entry id) and what the cards it
+	 * showed say. Where the owner is only told about an answer, `engine.answerText` gives the cards' captions.
+	 */
+	async answerFor(convId: ConvId, answer: number): Promise<string> {
+		const entries = await this.engine.entries(convId);
+		const text = textOf(entries.find((e) => (e.id as number) === answer)?.model?.[0]?.content);
+		// The turn the answer ended: a later message may have opened another one already.
+		const turn = projectTurns(entries.filter((e) => e.kind !== "nh.notice")).findLast((t) => t.user && Number(t.id.slice(1)) < answer);
+		const cards = (turn?.items ?? []).flatMap((i) => (i.type === "card" && i.kind !== "question" ? [cardText(i)] : []));
+		return [text, ...cards].filter(Boolean).join("\n\n");
 	}
 
 	/** Every transcript entry of a conversation, oldest first (for tools that look back in their own chat). */

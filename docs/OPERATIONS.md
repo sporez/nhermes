@@ -162,8 +162,10 @@ A profile can show the owner a card in the app instead of a wall of text. Every 
   before it is kept, and the app draws what is left with scripts off and no network.
 
 The owner sees the card with the profile's reply, and the profile is told what was shown, so it does not repeat it. Where the
-app cannot draw a card (a notification, a scheduled task's summary, another profile's report, a group chat), the card's
-caption stands in for it as `[Card: <caption>]`. Cards need an app that lists `cards` in the hello's `features`
+app cannot draw a card (a notification, a scheduled task's summary), the card's caption stands in for it as
+`[Card: <caption>]`. Another profile reading it (the answer to a task it handed over, on this machine or another, or a
+group chat) gets the caption and, as text, what the card says (up to 20,000 characters a card); a picture stays in the
+chat it was shown in. Cards need an app that lists `cards` in the hello's `features`
 (`docs/API.md` "Cards"). Nothing to configure.
 
 ### Questions
