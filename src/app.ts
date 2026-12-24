@@ -57,7 +57,7 @@ import { Devices } from "./notify/devices.ts";
 import { Presence } from "./notify/presence.ts";
 import { Push } from "./notify/push.ts";
 import { Skills } from "./skills/skills.ts";
-import { delegateExtension } from "./tools/delegate.ts";
+import { type Delegation, delegateExtension } from "./tools/delegate.ts";
 import { memoryFeature, memoryToolsLeftOut } from "./tools/memory.ts";
 import { projectTools } from "./tools/projects.ts";
 import { askFeature } from "./tools/ask.ts";
@@ -110,6 +110,8 @@ export type Core = {
 	bots: Bots;
 	/** Wake-ups profiles set in their chats (wake_me). */
 	wakeUps: WakeUps;
+	/** Stops one task a chat handed to another profile (src/tools/delegate.ts). */
+	stopTask: Delegation["stopTask"];
 	/** Group chats between this gateway's profiles. */
 	rooms: Rooms;
 	notifier: Notifier;
@@ -344,6 +346,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	const late: LateServices = { sessions: () => sessions!, chatIndex: () => chatIndex, profiles: () => profiles, attachments: () => attachments, agentFor, bots: () => bots!, mcpTool: (name) => mcpTools?.lookup(name), memory: () => memory, config, db, hub, spaces: () => spaces, ownPorts };
 
 	const delegation = delegateExtension({
+		engine: () => engine,
 		sessions: late.sessions,
 		profiles: late.profiles,
 		agentFor,
@@ -589,6 +592,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		scheduler,
 		bots,
 		wakeUps,
+		stopTask: delegation.stopTask,
 		rooms,
 		notifier,
 		localNotifier,

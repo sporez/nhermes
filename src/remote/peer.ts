@@ -4,6 +4,7 @@
 // there is idempotent (the submission's requestId becomes the other machine's Durable request id) and
 // survives a dropped connection: the client reconnects and follows the remote chat again. Approval requests
 // from the other machine are handed to a callback (this gateway asks its owner) and answered there.
+import { setTimeout as sleep } from "node:timers/promises";
 import { type ForwardedAnswer, type ForwardedRequest, forwardedRequest } from "../core/approvals.ts";
 import { cardText } from "../core/card-text.ts";
 import type { ApprovalMode } from "../config.ts";
@@ -53,6 +54,33 @@ export async function createPeerSession(t: PeerTarget, extra: { kind?: "room"; t
 	} finally {
 		c.close();
 	}
+}
+
+/** How often a stop is tried when the other machine cannot be reached, and the wait before the second try (then doubled). */
+const STOP_TRIES = 6;
+const STOP_RETRY_MS = 1000;
+
+/**
+ * Stops the work in a chat on the other gateway, for a task its caller's owner stopped here. Returns at once, so an
+ * offline machine does not hold up the owner's Stop; it is tried again for about half a minute.
+ */
+export function stopOnPeer(t: PeerTarget, sessionId: string): void {
+	void (async () => {
+		for (let attempt = 1; ; attempt++) {
+			let c: ApiClient | undefined;
+			try {
+				c = await ApiClient.open(t, machineOf(t));
+				await c.call("sessions.interrupt", { id: sessionId }, 10_000);
+				return;
+			} catch (error) {
+				const gone = error instanceof RemoteError && (error.code === "session_not_found" || error.code === "unauthorized");
+				if (gone || attempt >= STOP_TRIES) return log.warn("could not stop the task on the other machine", { url: t.url, session: sessionId, error: String(error) });
+			} finally {
+				c?.close();
+			}
+			await sleep(STOP_RETRY_MS * 2 ** (attempt - 1), undefined, { ref: false });
+		}
+	})();
 }
 
 /** Answers the other machine's approval requests for one chat while a task runs there; returns how to stop. */
@@ -150,7 +178,8 @@ export async function runOnPeer(
 			if (attempt === 0 && c === undefined && opts.failFast && code !== "unauthorized") throw new Error(/older nHermes/.test(msg) ? msg : opts.failFast);
 			if (code === "unauthorized" || code === "cancelled" || /run failed/.test(msg) || attempt >= (opts.maxAttempts ?? 20)) throw error;
 			log.warn("peer connection problem; retrying", { url: t.url, attempt, error: msg });
-			await new Promise((r) => setTimeout(r, Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5))));
+			// A Stop meanwhile ends the wait at once; the loop's first line then gives up.
+			await sleep(Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5)), undefined, { signal: opts.signal }).catch(() => undefined);
 		} finally {
 			stopRelay?.();
 			c?.close();

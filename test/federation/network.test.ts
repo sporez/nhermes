@@ -14,7 +14,7 @@ import { federationAdminRoutes } from "../../src/federation/routes.ts";
 import { type GatewayServer, startServer } from "../../src/server.ts";
 import { ApiClient, setPeerHeartbeat } from "../../src/remote/api-client.ts";
 import { ApiSocketClient } from "../api/client.ts";
-import { collect, pngBytes, tempDir, testConfig, testCore } from "../helpers.ts";
+import { collect, pngBytes, TOKEN, tempDir, testConfig, testCore } from "../helpers.ts";
 import { DEFAULT_TOOL_GROUPS } from "../../src/core/profiles.ts";
 
 type Gw = { core: Core; server: GatewayServer; faux: ReturnType<typeof fauxProvider>; port: number };
@@ -327,6 +327,130 @@ test("Stop in the calling chat stops a background task on the member too", async
 			await g.server.close();
 			await g.core.close();
 		}
+		await cleanup();
+	}
+});
+
+test("Stop while the calling profile waits for a member's profile stops the work there too", async () => {
+	const { dir, cleanup } = await tempDir();
+	const a = await gateway(dir, "alpha", [{ name: "main", default: true }]);
+	const b = await gateway(dir, "beta", [{ name: "nasbot", default: true }]);
+	try {
+		await link(a, b);
+		const s = await a.core.sessions.create("main");
+		a.faux.setResponses([fauxAssistantMessage([fauxToolCall("delegate", { profile: "nasbot-beta", task: "Scrub the pool and report", wait: true })], { stopReason: "toolUse" })]);
+		let started!: () => void;
+		const working = new Promise<void>((r) => (started = r));
+		b.faux.setResponses([
+			(_ctx, options) => {
+				started();
+				return new Promise<never>((_, reject) => options?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
+			},
+		]);
+		await a.core.sessions.submit(s.id, "have the NAS profile scrub the pool");
+		await working;
+		const onB = b.core.sessions.list("nasbot", { limit: 10, offset: 0, archived: "include", order: "recent" }).rows[0]!;
+
+		const evB = collect(b.core.hub, onB.id);
+
+		assert.equal(await a.core.sessions.interrupt(s.id), true);
+		const end = await evB.until((e) => e.type === "run.finished", 15000);
+		assert.equal(end.type === "run.finished" && end.status, "interrupted");
+		assert.equal((await a.core.sessions.turns(s.id)).turns.length, 1, "nothing came back to start another run");
+	} finally {
+		for (const g of [a, b]) {
+			await g.server.close();
+			await g.core.close();
+		}
+		await cleanup();
+	}
+});
+
+for (const wait of [true, false]) {
+	test(`one task a member's profile works on ${wait ? "while the caller waits" : "in the background"} is stopped there, and the caller's run goes on`, async () => {
+		const { dir, cleanup } = await tempDir();
+		const a = await gateway(dir, "alpha", [{ name: "main", default: true }]);
+		const b = await gateway(dir, "beta", [{ name: "nasbot", default: true }]);
+		try {
+			await link(a, b);
+			const s = await a.core.sessions.create("main");
+			const ev = collect(a.core.hub, s.id);
+			a.faux.setResponses([
+				fauxAssistantMessage([fauxToolCall("delegate", { profile: "nasbot-beta", task: "Scrub the pool and report", wait }, { id: "call_scrub" })], { stopReason: "toolUse" }),
+				fauxAssistantMessage([fauxText("Going on.")]),
+			]);
+			let started!: () => void;
+			const working = new Promise<void>((r) => (started = r));
+			b.faux.setResponses([
+				(_ctx, options) => {
+					started();
+					return new Promise<never>((_, reject) => options?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
+				},
+			]);
+			await a.core.sessions.submit(s.id, "have the NAS profile scrub the pool");
+			await working;
+			const evB = collect(b.core.hub, b.core.sessions.list("nasbot", { limit: 10, offset: 0, archived: "include", order: "recent" }).rows[0]!.id);
+
+			// As the app calls it.
+			const stop = () => fetch(`http://127.0.0.1:${a.server.port}/api/v1/sessions/${s.id}/tasks/call_scrub/stop`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}` } });
+			const answer = await stop();
+			assert.deepEqual([answer.status, await answer.json()], [200, { stopped: true }]);
+			const end = await evB.until((e) => e.type === "run.finished", 15000);
+			assert.equal(end.type === "run.finished" && end.status, "interrupted");
+			const done = await ev.until((e) => e.type === "run.finished", 15000);
+			assert.deepEqual(done.type === "run.finished" && [done.status, done.text], ["complete", "Going on."]);
+			await a.core.engine.waitForIdle(s.conversation_id);
+			const turns = (await a.core.sessions.turns(s.id)).turns;
+			assert.equal(turns.filter((t) => t.user).length, 1, "no report started another run");
+			assert.ok(turns.some((t) => t.items.some((i) => i.type === "notice" && i.call === "call_scrub")), "the chat says the task was stopped");
+			assert.equal((await stop()).status, 404, "nothing left to stop");
+		} finally {
+			for (const g of [a, b]) {
+				await g.server.close();
+				await g.core.close();
+			}
+			await cleanup();
+		}
+	});
+}
+
+test("a restart of the calling gateway while its profile waits does not stop the member's work: the same answer comes back", async () => {
+	const { dir, cleanup } = await tempDir();
+	const a = await gateway(dir, "alpha", [{ name: "main", default: true }]);
+	const b = await gateway(dir, "beta", [{ name: "nasbot", default: true }]);
+	let a2: Core | undefined;
+	try {
+		await link(a, b);
+		const s = await a.core.sessions.create("main");
+		a.faux.setResponses([fauxAssistantMessage([fauxToolCall("delegate", { profile: "nasbot-beta", task: "Long job", wait: true })], { stopReason: "toolUse" })]);
+		let started!: () => void;
+		const working = new Promise<void>((r) => (started = r));
+		let release!: () => void;
+		const gate = new Promise<void>((r) => (release = r));
+		b.faux.setResponses([async () => (started(), await gate, fauxAssistantMessage([fauxText("Long job done.")]))]);
+		await a.core.sessions.submit(s.id, "do the long job");
+		await working;
+		await a.server.close();
+		await a.core.close();
+
+		const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }], tokensPerSecond: 500 });
+		const models = createModels();
+		models.setProvider(faux.provider);
+		faux.setResponses([fauxAssistantMessage([fauxText("The long job is done.")])]);
+		a2 = await testCore(join(dir, "alpha"), { models, config: testConfig(join(dir, "alpha"), [{ name: "main", default: true }], { node: { name: "alpha" } }) });
+		await a2.roster.sync();
+		await a2.sessions.live(s.id);
+		release();
+		await a2.engine.waitForIdle(a2.sessions.require(s.id).conversation_id);
+		const call = (await a2.sessions.turns(s.id)).turns[0]?.items.find((i) => i.type === "tool");
+		assert.match(call?.type === "tool" ? (call.result ?? "") : "", /Long job done\./);
+		const onB = b.core.sessions.list("nasbot", { limit: 10, offset: 0, archived: "include", order: "recent" });
+		assert.equal(onB.total, 1, "one chat on beta");
+		assert.equal((await b.core.sessions.turns(onB.rows[0]!.id)).turns.at(-1)?.status, "complete");
+	} finally {
+		await a2?.close();
+		await b.server.close();
+		await b.core.close();
 		await cleanup();
 	}
 });

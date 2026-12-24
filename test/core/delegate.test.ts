@@ -152,6 +152,60 @@ test("Stop also stops a task handed to another profile in the background: its an
 	}
 });
 
+for (const wait of [true, false]) {
+	test(`stopping one task ${wait ? "its caller waits for" : "in the background"} ends that work alone: the caller's run and its other task go on`, async () => {
+		const { dir, cleanup } = await tempDir();
+		const { models, faux } = fauxModels();
+		const core = await testCore(dir, { models });
+		try {
+			const s = await core.sessions.create("main");
+			const conv = s.conversation_id;
+			const c = collect(core.hub, s.id);
+			let read = "";
+			let release!: () => void;
+			const gate = new Promise<void>((r) => (release = r));
+			const respond: FauxResponseFactory = async (ctx, options) => {
+				if (isChild(ctx, "Read the whole forum")) return hang(options);
+				if (isChild(ctx, "Rotate the logs")) return (await gate, fauxAssistantMessage([fauxText("Rotated 4 logs.")]));
+				const results = ctx.messages.filter((m) => m.role === "toolResult");
+				if (results.length === 0) return fauxAssistantMessage([fauxToolCall("delegate", { profile: "ops", task: "Rotate the logs", wait: false }, { id: "call_logs" }), fauxToolCall("delegate", { profile: "ops", task: "Read the whole forum", wait }, { id: "call_forum" })], { stopReason: "toolUse" });
+				read = JSON.stringify(results);
+				return fauxAssistantMessage([fauxText("Going on.")]);
+			};
+			faux.setResponses([respond, respond, respond, respond, respond, respond]);
+			await core.sessions.submit(s.id, "have ops read the forum and rotate the logs");
+			const child = () => core.sessions.list("ops", { limit: 10, offset: 0, archived: "include", order: "recent" }).rows.find((r) => r.title.includes("forum"));
+			if (wait) await c.until((e) => e.type === "tool.finished" && e.callId === "call_logs", 10000);
+			else await c.until((e) => e.type === "run.finished", 10000);
+			while (!child() || !(await core.engine.isBusy(child()!.conversation_id))) await new Promise((r) => setImmediate(r));
+
+			assert.equal(await core.stopTask(conv, "call_nothing"), false);
+			assert.equal(await core.stopTask(conv + 1, "call_forum"), false, "only in its own chat");
+			assert.equal(await core.stopTask(conv, "call_forum"), true);
+			const note = await c.until((e) => e.type === "notice", 10000);
+			assert.deepEqual(note.type === "notice" && [note.message, note.call], ["Stopped the task handed to Ops.", "call_forum"]);
+			if (wait) {
+				const end = await c.until((e) => e.type === "run.finished", 10000);
+				assert.equal(end.type === "run.finished" && end.status, "complete");
+				assert.match(read, /The owner stopped this task before Ops finished it\. Don't hand it over again/);
+			}
+			await core.engine.waitForIdle(child()!.conversation_id);
+			assert.equal(await core.stopTask(conv, "call_forum"), false, "already stopped");
+
+			release();
+			const report = await c.until((e) => e.type === "run.started" && e.prompt.startsWith("[Result from"), 10000);
+			assert.match(report.type === "run.started" ? report.prompt : "", /Rotated 4 logs\./, "the other task still answers");
+			await core.engine.waitForIdle(conv);
+			const { turns } = await core.sessions.turns(s.id);
+			assert.equal(turns.filter((t) => t.user?.from).length, 1, "the stopped one never reports");
+			assert.ok(turns.some((t) => t.items.some((i) => i.type === "notice" && i.call === "call_forum")), "history says it was stopped");
+		} finally {
+			await core.close();
+			await cleanup();
+		}
+	});
+}
+
 test("an approval inside a delegated task is asked in the root chat", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();

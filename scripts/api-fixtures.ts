@@ -43,6 +43,7 @@
 // Projects: `projects.json` (instructions and a shared note), `session-project.json` (assigned chat).
 // Quick chats: `session-quick.json` (not kept, memory off), `session-kept.json` (that chat kept) and
 // `sessions-quick.json` (the list filtered by `source: "quick"`).
+// One handed-over task stopped: `task-stop.json`, and `turns-task-stopped.json` (the call failed, its notice, the run going on).
 // Suggested replies: `session-suggestion.json` (one for the finished turn of `turns.json`).
 // Memory: `memory-spaces.json`, `memory.json` (a profile's items, pinned first), `memory-search.json`,
 // `memory-item.json` (one added), `memory-shared.json` (a shared space's) and `memory-delete.json`.
@@ -421,6 +422,24 @@ try {
 	const pendingWake = await a.api<{ session: { wakeUps: { id: string }[] } }>(`GET /sessions/${wakeChat.id}`);
 	save("session-wakeup.json", pendingWake);
 	save("wakeup-cancel.json", await a.api(`DELETE /sessions/${wakeChat.id}/wakeups/${pendingWake.session.wakeUps[0]!.id}`));
+
+	// A task `main` waits for, stopped on its own: the other profile works until then, and `main` carries on.
+	const { session: stopChat } = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "main" });
+	await app.call("sessions.subscribe", { id: stopChat.id });
+	const handed = Promise.withResolvers<void>();
+	a.faux.setResponses([
+		fauxAssistantMessage([fauxToolCall("delegate", { profile: "ops", task: "Read the whole forum" }, { id: "call_task" })], { stopReason: "toolUse" }),
+		(_ctx, options) => {
+			handed.resolve();
+			return new Promise<never>((_, reject) => options?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
+		},
+		fauxAssistantMessage([fauxText("I'll leave the forum, then.")]),
+	]);
+	await app.call("sessions.submit", { id: stopChat.id, text: "Have ops read the forum" });
+	await handed.promise;
+	save("task-stop.json", await a.api(`POST /sessions/${stopChat.id}/tasks/call_task/stop`));
+	await app.waitEvent((e) => e.event === "turn.finished" && e.sessionId === stopChat.id, 15000);
+	save("turns-task-stopped.json", await a.api(`GET /sessions/${stopChat.id}/turns`));
 
 	// A chat compacted by hand: a message too long to keep beside the one before it, then a summary.
 	const { session: longChat } = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "main" });

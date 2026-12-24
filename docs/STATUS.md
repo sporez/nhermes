@@ -298,6 +298,13 @@ or malformed cards from another machine, and the cut at 20,000 characters (`test
 a member's findings were in a list card, the caller got its title alone and had the work done a second time. Not
 verified live since the fix.
 
+Stop and other machines (2026-12-24), automated with two linked gateways (`test/federation/network.test.ts`): Stop
+ends the member's work both when the caller handed it over in the background and when it waits for the answer (before
+this, the waiting kind went on working there); a restart of the calling gateway does not stop it, and its answer still
+arrives. A stop is tried again when the other machine is unreachable at first (`test/remote/peer.test.ts`).
+`sessions.stopTask` ends one handed-over task, waited for or in the background, here (`test/core/delegate.test.ts`) or on
+a member (`test/federation/network.test.ts`), while the caller's run and its other tasks go on.
+
 Phase 2 (2026-10-24), automated with the faux model and a fake MCP server, against the branch's code: the handle line
 naming the card (`test/tools/cards.test.ts`: dedicated card by tool name, the generic List and Facts shape rule with
 its edges, no handle on an error or a shape with no card, 256 KB); the scheduler tools' structured Job and Run shapes

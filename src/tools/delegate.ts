@@ -6,6 +6,7 @@
 //  - wait: false → the child is owned by a background anchor task; a durable reporter task waits for the
 //                  answer and posts it back into the caller's conversation as a follow-up message.
 //                  For a profile on another machine the reporter talks to that machine (remoteReporter).
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { Type } from "typebox";
 import {
 	type AgentChange,
@@ -15,18 +16,20 @@ import {
 	defineTask,
 	defineTool,
 	type Extension,
+	type ToolExecutionApi,
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import type { ApprovalMode } from "../config.ts";
+import type { Engine } from "../engine/engine.ts";
 import { type Approvals, fromMachine } from "../core/approvals.ts";
 import type { Profile, Profiles } from "../core/profiles.ts";
 import { type ChatScope, chatScope, type Sessions, type SessionRow } from "../core/sessions.ts";
 import { type MessageFrom, userEntry } from "../core/turns.ts";
 import type { Members } from "../federation/members.ts";
-import { ApiClient } from "../remote/api-client.ts";
-import { createPeerSession, type PeerTarget, runOnPeer } from "../remote/peer.ts";
+import { createPeerSession, type PeerTarget, runOnPeer, stopOnPeer } from "../remote/peer.ts";
 
 export type DelegateDeps = {
+	engine: () => Engine;
 	sessions: () => Sessions;
 	profiles: () => Profiles;
 	agentFor: (profile: Profile, scope?: ChatScope) => AgentChange;
@@ -56,6 +59,14 @@ function peerTarget(deps: DelegateDeps, target: Profile, mode?: ApprovalMode, qu
 	return { ...t, profile: target.remote.profile, ...(mode ? { mode } : {}), ...quick };
 }
 
+/**
+ * Whether this call was stopped, rather than cut short by the gateway closing: both abort its signal, but a call that
+ * is only cut short runs again after the restart and goes on waiting for the same work.
+ */
+async function wasStopped(api: ToolExecutionApi): Promise<boolean> {
+	return (await api.getTask(api.taskId, BACKGROUND_CONTEXT).catch(() => undefined))?.abortRequested === true;
+}
+
 /** What a delegated task came to: the profile's answer, or why it could not finish. */
 type Report = { text: string; failed?: true };
 
@@ -74,7 +85,7 @@ function reportInput(profile: string, task: string, call: string | undefined, re
 
 const failure = (error: unknown): Report => ({ text: error instanceof Error ? error.message : String(error), failed: true });
 
-/** A background task ended without an answer (Stop, or its profile's chat was stopped): the caller's chat says so. */
+/** A task ended without an answer (Stop, or its profile's chat was stopped): the caller's chat says so. */
 async function noteStopped(deps: DelegateDeps, conversationId: number, input: { profile: string; call?: string }): Promise<void> {
 	if (!input.call) return;
 	const name = deps.profiles().get(input.profile)?.displayName ?? input.profile;
@@ -101,12 +112,15 @@ const Anchor = defineTask<null, { phase: "done" }, null>({
 	abort: (_t, runtime, ctx) => runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), ctx),
 });
 
+const REPORTER = "nh.delegate-reporter";
+const REMOTE_REPORTER = "nh.delegate-remote";
+
 /** `call`: the `delegate` call that handed the task over (absent for tasks handed over before reports named it). */
 type ReporterInput = { profile: string; childId: number; task: string; call?: string };
 type ReporterState = { phase: "deliver" } | { phase: "report"; report?: Report | string };
 
 const reporter = (deps: DelegateDeps) => defineTask<ReporterInput, ReporterState, null>({
-	name: "nh.delegate-reporter",
+	name: REPORTER,
 	version: 1,
 	initial: () => ({ phase: "deliver" }),
 	phases: {
@@ -148,7 +162,7 @@ type RemoteState = { phase: "start" } | { phase: "wait"; sessionId: string } | {
  */
 function remoteReporter(deps: DelegateDeps) {
 	return defineTask<RemoteInput, RemoteState, null>({
-		name: "nh.delegate-remote",
+		name: REMOTE_REPORTER,
 		version: 1,
 		initial: () => ({ phase: "start" }),
 		phases: {
@@ -203,19 +217,11 @@ function remoteReporter(deps: DelegateDeps) {
 			},
 		},
 		abort: async (task, runtime, ctx) => {
-			// Stopped while the other machine works on it: stop it there too. Best effort and not awaited, so an
-			// offline machine does not hold up the owner's Stop.
+			// Stopped while the other machine works on it: stop it there too.
 			const checkpoint = task.state.checkpoint;
 			const target = deps.profiles().get(task.input.profile);
 			if (checkpoint.phase === "wait" && target?.isPeer) {
-				void (async () => {
-					const c = await ApiClient.open(peerTarget(deps, target), task.input.profile);
-					try {
-						await c.call("sessions.interrupt", { id: checkpoint.sessionId }, 10_000);
-					} finally {
-						c.close();
-					}
-				})().catch(() => undefined);
+				stopOnPeer(peerTarget(deps, target), checkpoint.sessionId);
 			}
 			await noteStopped(deps, runtime.conversationId as number, task.input);
 			await runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), ctx);
@@ -223,7 +229,36 @@ function remoteReporter(deps: DelegateDeps) {
 	});
 }
 
-export function delegateExtension(deps: DelegateDeps): { extension: Extension; tools: ToolRegistration[] } {
+/** What the calling profile reads when the owner stopped the one task it was waiting for: its own run goes on. */
+const ownerStopped = (name: string) => new Error(`The owner stopped this task before ${name} finished it. Don't hand it over again unless they ask; go on without it.`);
+
+export type Delegation = {
+	extension: Extension;
+	tools: ToolRegistration[];
+	/** Stops one task a chat handed over, by its `delegate` call, and nothing else in the chat; false when it is not being worked on. */
+	stopTask: (conversationId: number, call: string) => Promise<boolean>;
+};
+
+export function delegateExtension(deps: DelegateDeps): Delegation {
+	/** How to stop each task a call is waiting for now. A call that runs again after a restart is entered again. */
+	const waiting = new Map<string, () => void>();
+	const keyOf = (conversationId: number, call: string) => `${conversationId} ${call}`;
+	const stopTask = async (conversationId: number, call: string): Promise<boolean> => {
+		const stop = waiting.get(keyOf(conversationId, call));
+		if (stop) {
+			stop();
+			return true;
+		}
+		const find = async (kind: string) => (await deps.engine().liveTasks(kind)).find((t) => t.conversationId === conversationId && (t.input as { call?: string }).call === call);
+		const remote = await find(REMOTE_REPORTER);
+		if (remote) {
+			await deps.engine().abortTask(remote.id);
+			return true;
+		}
+		// Here the work is the other profile's chat: once that is stopped, the reporter says so in the caller's.
+		const child = deps.sessions().byConversation(((await find(REPORTER))?.input as ReporterInput | undefined)?.childId ?? -1);
+		return child ? deps.sessions().interrupt(child.id) : false;
+	};
 	const RemoteReporter = remoteReporter(deps);
 	const Reporter = reporter(deps);
 	const tool = defineTool({
@@ -262,13 +297,17 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 				const where = peerTarget(deps, target, deps.workMode(caller.id), quickOf(caller));
 				const machine = target.remote?.node ?? "another machine";
 				// The remote session survives a rerun of this call (memo), and the submission key deduplicates it there.
-				const remembered = await api.memo<string>("peer-session", ctx);
+				let session = await api.memo<string>("peer-session", ctx);
 				const attention = deps.attentionSession(caller.id);
+				const stopping = new AbortController();
+				const waits = keyOf(api.conversationId as number, api.callId);
+				waiting.set(waits, () => stopping.abort());
+				const signal = ctx.abortSignal ? AbortSignal.any([ctx.abortSignal, stopping.signal]) : stopping.signal;
 				const r = await runOnPeer(where, args.task, {
 					key: `delegate:${api.taskId}`,
-					sessionId: remembered,
+					sessionId: session,
 					failFast: target.remote ? `${target.remote.node} is offline (its profiles cannot be reached right now)` : undefined,
-					onSession: async (id) => void (await api.memo("peer-session", id, ctx)),
+					onSession: async (id) => void (session = await api.memo("peer-session", id, ctx)),
 					onApproval: (p) =>
 						deps.approvals().relay(
 							p,
@@ -277,10 +316,19 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 								profile: target.name,
 								description: `${fromMachine(machine, p.description)} (asked by ${target.displayName} on another machine)`,
 							},
-							ctx.abortSignal ?? new AbortController().signal,
+							signal,
 						),
-					signal: ctx.abortSignal,
-				});
+					signal,
+				})
+					.catch(async (error: unknown) => {
+						// Stopped while the other machine works on it: stop it there too.
+						const cut = ctx.abortSignal?.aborted === true;
+						if (session && (cut ? await wasStopped(api) : stopping.signal.aborted)) stopOnPeer(where, session);
+						if (cut || !stopping.signal.aborted) throw error;
+						await noteStopped(deps, api.conversationId as number, { profile: target.name, call: api.callId });
+						throw ownerStopped(target.displayName);
+					})
+					.finally(() => waiting.delete(waits));
 				await api.details({ peer: target.name, remoteSession: r.sessionId }, ctx);
 				return { output: [{ type: "text", text: `${target.name} answered (on ${machine}, session ${r.sessionId}):\n\n${r.text}` }] };
 			}
@@ -317,7 +365,13 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 			await api.details({ sessionId: row.id, profile: target.name }, ctx);
 			const child = (await api.conversation(childId as ConversationId, ctx))!;
 			const sub = await child.submit({ type: "input", content: args.task, requestId: `delegate:${api.taskId}` }, ctx);
-			const settled = await sub.wait(ctx);
+			const waits = keyOf(api.conversationId as number, api.callId);
+			waiting.set(waits, () => void sessions.interrupt(row.id).catch(() => undefined));
+			const settled = await sub.wait(ctx).finally(() => waiting.delete(waits));
+			if (settled.status === "unanswered" && settled.reason === "aborted") {
+				await noteStopped(deps, api.conversationId as number, { profile: target.name, call: api.callId });
+				throw ownerStopped(target.displayName);
+			}
 			if (settled.status === "unanswered") throw new Error(`${target.name} did not finish: ${settled.reason}`);
 			if (settled.type !== "input") throw new Error("unexpected settlement");
 			return { output: [{ type: "text", text: `${target.name} answered (session ${row.id}):\n\n${await sessions.answerFor(childId, settled.answer as number)}` }] };
@@ -326,5 +380,6 @@ export function delegateExtension(deps: DelegateDeps): { extension: Extension; t
 	return {
 		extension: defineExtension({ name: "delegation", tasks: [Anchor, Reporter, RemoteReporter] }),
 		tools: [tool as ToolRegistration],
+		stopTask,
 	};
 }

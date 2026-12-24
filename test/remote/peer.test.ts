@@ -8,9 +8,9 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCal
 import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-durable";
 import { cardableLine, cardHandle } from "../../src/core/cards.ts";
-import { runOnPeer } from "../../src/remote/peer.ts";
+import { createPeerSession, runOnPeer, stopOnPeer } from "../../src/remote/peer.ts";
 import { startServer } from "../../src/server.ts";
-import { TOKEN, tempDir, testConfig, testCore } from "../helpers.ts";
+import { collect, TOKEN, tempDir, testConfig, testCore } from "../helpers.ts";
 
 test("another gateway runs a task: answer, relayed approval, reconnect without duplicates", async () => {
 	const { dir, cleanup } = await tempDir();
@@ -83,6 +83,40 @@ test("a card the other gateway's profile showed comes back with what it says", a
 		]);
 		const r = await runOnPeer({ url: `http://127.0.0.1:${peer.port}`, token: TOKEN, profile: "nasbot" }, "list it", { key: "delegate:test-2", onApproval: async () => ({ choice: "deny" }) });
 		assert.match(r.text, /Here is the list\.\n\n\[Card: Shopping: 1 item\]\n```yaml\nitems:\n  - id: i1\n    title: Milk\n```$/s);
+	} finally {
+		await peer.close();
+		await peerCore.close();
+		await cleanup();
+	}
+});
+
+test("a stop is tried again when the other gateway cannot be reached at first", async () => {
+	const { dir, cleanup } = await tempDir();
+	const pf = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }], tokensPerSecond: 300 });
+	const pm = createModels();
+	pm.setProvider(pf.provider);
+	const peerCore = await testCore(join(dir, "peer"), { models: pm, config: testConfig(join(dir, "peer"), [{ name: "nasbot", default: true, instructions: "You run on the NAS." }]) });
+	let peer = await startServer(peerCore, { host: "127.0.0.1", port: 0 });
+	try {
+		const port = peer.port;
+		const target = { url: `http://127.0.0.1:${port}`, token: TOKEN, profile: "nasbot" };
+		const id = await createPeerSession(target);
+		let started!: () => void;
+		const working = new Promise<void>((r) => (started = r));
+		pf.setResponses([
+			(_ctx, options) => {
+				started();
+				return new Promise<never>((_, reject) => options?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
+			},
+		]);
+		const ev = collect(peerCore.hub, id);
+		await peerCore.sessions.submit(id, "scrub the pool");
+		await working;
+		await peer.close();
+		stopOnPeer(target, id);
+		peer = await startServer(peerCore, { host: "127.0.0.1", port });
+		const end = await ev.until((e) => e.type === "run.finished", 15000);
+		assert.equal(end.type === "run.finished" && end.status, "interrupted");
 	} finally {
 		await peer.close();
 		await peerCore.close();

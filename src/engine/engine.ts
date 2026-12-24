@@ -351,10 +351,10 @@ export class Engine {
 		return ((await this.harness.snapshot(UsageDoc, cid(id), ctx)) ?? { models: {}, tools: {} }) as UsageState;
 	}
 
-	/** Live tasks of one kind (a registered task definition's name), with their inputs. */
-	async liveTasks(kind: string): Promise<{ id: number; input: unknown }[]> {
+	/** Live tasks of one kind (a registered task definition's name), with their conversations and inputs. */
+	async liveTasks(kind: string): Promise<{ id: number; conversationId: ConvId; input: unknown }[]> {
 		const inspection = await this.harness.inspect(ctx);
-		return inspection.tasks.filter((t) => t.record.kind === kind).map((t) => ({ id: t.record.id as number, input: t.record.input }));
+		return inspection.tasks.filter((t) => t.record.kind === kind).map((t) => ({ id: t.record.id as number, conversationId: t.record.conversationId as number, input: t.record.input }));
 	}
 
 	/** Conversations with unfinished submissions, to re-attach event watches after a restart. */

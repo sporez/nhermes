@@ -178,6 +178,17 @@ export const chatOps: Op[] = [
 		},
 	},
 	{
+		name: "sessions.stopTask",
+		forward: true,
+		http: "POST /sessions/:id/tasks/:call/stop",
+		members: true,
+		handle: async (p, cx) => {
+			const row = localSession(cx, p.str("id"));
+			if (!(await cx.core.stopTask(row.conversation_id, p.str("call")))) throw new ApiError("not_found", "That task is not being worked on any more: it may have just finished or been stopped.");
+			return { stopped: true };
+		},
+	},
+	{
 		name: "sessions.compact",
 		forward: true,
 		http: "POST /sessions/:id/compact",
