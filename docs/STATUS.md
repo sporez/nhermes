@@ -505,6 +505,8 @@ retried about 2 s later on Pi 1.10.0 and every call carries the timeout. Live: n
   including when the first title request finishes late. Failed turns and delegated reports leave it
   pending. Tests check redacted input, private error details staying out of logs, cancellation on title
   settings changes and keeping the first line if the retry also fails. No live provider was used.
+- Title requests set no cap on the answer's length. The 128-token cap they had could be used up by a model that
+  always reasons, which then gave no title.
 - Automated with faux providers and temporary gateways. Tests cover opting in per machine, changing
   providers and returning to the chat model, concurrent messages, delayed topics, manual title protection,
   a disabled setting cancelling an in-flight request, failure handling, owner-only input, redaction

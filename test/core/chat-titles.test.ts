@@ -90,6 +90,9 @@ test("a slow title never delays the answer or replaces a manual rename", async (
 		let signal: AbortSignal | undefined;
 		models.completeSimple = async (_m, _c, options) => {
 			signal = options?.signal;
+			// A model that always reasons would use a cap up before it names anything.
+			assert.equal(options?.maxTokens, undefined);
+			assert.equal(options?.reasoning, undefined);
 			await gate.promise;
 			return reply("Automatic name");
 		};

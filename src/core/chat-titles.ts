@@ -1,14 +1,14 @@
 // Short, tool-free title requests through Pi's authenticated models, separate from the conversation.
 // Only the owner's visible words go to the title model. Nothing from the profile, its tools or attached files.
 import { createHash } from "node:crypto";
-import { type Config, splitModel } from "../config.ts";
+import type { Config } from "../config.ts";
 import type { Engine } from "../engine/engine.ts";
 import { logger, redact } from "../log.ts";
 import type { AppDb } from "../store/db.ts";
 import type { Hub } from "./events.ts";
 import type { OwnerPrompt } from "./live.ts";
-import { OAUTH_FAILURE } from "./logins.ts";
 import type { SessionRow } from "./sessions.ts";
+import { askBeside, SIDE_REQUEST_MS } from "./side-request.ts";
 import { textOf } from "./transcript.ts";
 import { turnUser } from "./turns.ts";
 
@@ -112,7 +112,7 @@ export class ChatTitles {
 		const { model } = this.config.chatTitles;
 		const request: Pending = { controller: new AbortController() };
 		this.pending.set(row.id, request);
-		const signal = AbortSignal.any([request.controller.signal, AbortSignal.timeout(20_000)]);
+		const signal = AbortSignal.any([request.controller.signal, AbortSignal.timeout(SIDE_REQUEST_MS)]);
 		let reason = "model request failed";
 		const run = async () => {
 			const text = "words" in input ? input.words : await this.original(row, input);
@@ -120,22 +120,12 @@ export class ChatTitles {
 				reason = "original message unavailable or changed";
 				return;
 			}
-			const ref = model ? splitModel(model) : (await this.engine.agentModel(row.conversation_id)).model;
-			if (signal.aborted) return;
-			const selected = ref && (await this.engine.models.getAvailable(ref.provider, { signal })).find((m) => m.provider === ref.provider && m.id === ref.modelId);
-			if (!selected || signal.aborted) {
-				reason = "model unavailable";
+			const answer = await askBeside(this.engine, row.conversation_id, { model, system: instructions, text: () => text, signal });
+			if ("reason" in answer) {
+				reason = answer.reason;
 				return;
 			}
-			const response = await this.engine.models.completeSimple(selected, {
-				systemPrompt: instructions,
-				messages: [{ role: "user", content: text, timestamp: Date.now() }],
-			}, { signal, maxTokens: 128, maxRetries: 0 });
-			if (response.stopReason !== "stop") {
-				if (OAUTH_FAILURE.test(response.errorMessage ?? "")) reason = "sign-in required";
-				return;
-			}
-			const title = cleanTitle(textOf(response.content));
+			const title = cleanTitle(answer.text);
 			if (!title) reason = "unusable title";
 			return title;
 		};
