@@ -501,7 +501,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	mcpTools.attach(engine.registry);
 	const titles = new ChatTitles(config, engine, db, hub);
 	sessions = new Sessions(engine, db, profiles, hub, approvals, agentFor, titles, (m) => logins.modelOutcome(m));
-	const suggestions = new ReplySuggestions({ config, engine, sessions, approvals, hub });
+	const suggestions = new ReplySuggestions({ config, engine, db, sessions, approvals, hub });
 	// The chats of a profile that are followed hear about its spaces; one space belongs to all of the profile's chats.
 	spaces.onChanged((profile) => {
 		const list = spaces.list(profile);

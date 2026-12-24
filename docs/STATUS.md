@@ -528,6 +528,8 @@ retried about 2 s later on Pi 1.10.0 and every call carries the timeout. Live: n
 - Like titles, suggestions set no cap on the answer's length.
 - Local panel check in light and dark with a throwaway gateway: the section shows, and a separate model saved without
   touching the chat titles.
+- What titles and suggestions used is recorded and reported (`test/core/reply-suggestions.test.ts`): per job, in the totals, per
+  day and by model, by profile, requests that failed or threw included, and kept when the chat is deleted.
 - No live provider was used, so how good the suggestions of a given model are is not checked here.
 
 ## Projects in the native app

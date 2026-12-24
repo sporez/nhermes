@@ -1332,8 +1332,14 @@ startedAt, finishedAt, summary, error, notified, sessionId}`. `sessionId` is the
 ## Usage analytics
 
 `{days, daily: [{day, input, output, cacheRead, reasoning, cost, calls, sessions}], byModel: [{model, …}],
-totals: {…}}`: every model call in the profiles' chats over the last `days` (in the gateway's time zone), cost in
-USD. A member's profile's chats are on its own machine and count there.
+byJob: [{job, input, output, cacheRead, reasoning, cost, calls, failed}], totals: {…}}`: every model call in the
+profiles' chats over the last `days` (in the gateway's time zone), cost in USD. A member's profile's chats are on its own
+machine and count there.
+
+`byJob` is what the gateway's own requests beside those chats used: `job` is `chatTitles` or `replySuggestions`, absent when it made
+none. They are part of the other sums too, and in no chat's `usage`. `failed` counts the calls that gave no answer (an
+error, the time limit, or a cancelled one); their tokens are in the sums only if the provider reported them. Records are kept for 366
+days, also when the chat is deleted.
 
 ## Push notifications
 

@@ -558,6 +558,24 @@ const MIGRATIONS: readonly string[] = [
 	`
 	ALTER TABLE mcp_snapshots ADD COLUMN events TEXT NOT NULL DEFAULT '[]';
 	`,
+	// 32: what the requests beside the chats (titles, suggested replies) used, which no chat's history shows. It names no
+	// chat, so it stays when one is deleted.
+	`
+	CREATE TABLE side_requests (
+		id INTEGER PRIMARY KEY,
+		at REAL NOT NULL,
+		job TEXT NOT NULL,
+		profile TEXT NOT NULL,
+		model TEXT NOT NULL,
+		input INTEGER NOT NULL,
+		output INTEGER NOT NULL,
+		cache_read INTEGER NOT NULL,
+		reasoning INTEGER NOT NULL,
+		cost REAL NOT NULL,
+		failed INTEGER NOT NULL
+	);
+	CREATE INDEX side_requests_at ON side_requests(at);
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

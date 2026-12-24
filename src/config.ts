@@ -164,11 +164,13 @@ export const NODE_NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;
 
 /** A small job a model does beside a chat (src/core/side-request.ts), on the chat's own model when `model` is null. */
 export type SideJob = { enabled: boolean; model: string | null };
+/** Those jobs, as config.yaml, the client API and the usage records name them. */
+export type SideJobName = "chatTitles" | "replySuggestions";
 
 export type ReviewConfig = { enabled: boolean; keyEnv: string; allowThreshold: number; timeoutMs: number };
 
 /** Read only supported fields so a partial settings edit leaves the rest alone. */
-export function sideJobPatch(raw: unknown, where: "chatTitles" | "replySuggestions"): Partial<SideJob> {
+export function sideJobPatch(raw: unknown, where: SideJobName): Partial<SideJob> {
 	if (raw === null) throw new ConfigError(`${where} must be an object`);
 	const r = asRecord(raw, where);
 	const patch: Partial<SideJob> = {};

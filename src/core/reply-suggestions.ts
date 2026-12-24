@@ -5,6 +5,7 @@
 import type { Config } from "../config.ts";
 import type { Engine } from "../engine/engine.ts";
 import { logger, redact } from "../log.ts";
+import type { AppDb } from "../store/db.ts";
 import type { Approvals } from "./approvals.ts";
 import { cardNote } from "./cards.ts";
 import type { Hub } from "./events.ts";
@@ -99,7 +100,7 @@ export type Suggestion = { turnId: string; text: string };
 
 type Asked = { turnId: string; controller: AbortController; answer: Promise<Suggestion | null> };
 
-export type ReplySuggestionsDeps = { config: Config; engine: Engine; sessions: Sessions; approvals: Approvals; hub: Hub };
+export type ReplySuggestionsDeps = { config: Config; engine: Engine; db: AppDb; sessions: Sessions; approvals: Approvals; hub: Hub };
 
 export class ReplySuggestions {
 	private readonly d: ReplySuggestionsDeps;
@@ -150,7 +151,8 @@ export class ReplySuggestions {
 	/** Null: the model has nothing to suggest. Rejects when it could not be asked. */
 	private async ask(row: SessionRow, turnId: string, turns: readonly Turn[], cancelled: AbortSignal): Promise<Suggestion | null> {
 		const signal = AbortSignal.any([cancelled, AbortSignal.timeout(SIDE_REQUEST_MS)]);
-		const answer = await askBeside(this.d.engine, row.conversation_id, {
+		const answer = await askBeside(this.d, row, {
+			job: "replySuggestions",
 			model: this.d.config.replySuggestions.model,
 			system: instructions,
 			// Half the window of a small model at most (about 4 characters a token).

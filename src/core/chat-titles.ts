@@ -120,7 +120,7 @@ export class ChatTitles {
 				reason = "original message unavailable or changed";
 				return;
 			}
-			const answer = await askBeside(this.engine, row.conversation_id, { model, system: instructions, text: () => text, signal });
+			const answer = await askBeside({ engine: this.engine, db: this.db }, row, { job: "chatTitles", model, system: instructions, text: () => text, signal });
 			if ("reason" in answer) {
 				reason = answer.reason;
 				return;

@@ -101,7 +101,7 @@ message immediately. When enabled on the profile's machine, `core/chat-titles.ts
 model runtime for a brief topic in parallel with the reply. It makes a tool-free completion using the
 chat model or a configured alternative. Only visible owner text is eligible, with known secrets removed.
 An attachment without text or a model response of `WAIT` leaves one more message eligible. Title
-requests stay outside the chat's transcript and usage totals.
+requests stay outside the chat's transcript and its own usage (see Suggested replies for how they are counted).
 
 If naming fails, the catalogue's `title_source` records the failed message's entry ID and a digest of
 the redacted text and title model setting. The next successful reply to a later owner message allows
@@ -120,7 +120,8 @@ the last compaction's summary when some between them do not fit), never reasonin
 it can only become a draft the owner sends, never a command, an approval or a message by itself.
 
 Titles and suggestions are both asked through `core/side-request.ts`: a tool-free completion beside the chat,
-on the model chosen for that job or the chat's own, outside the transcript and usage totals. Reasoning is off where the model
+on the model chosen for that job or the chat's own, outside the transcript. Each request is recorded in `side_requests`
+with its job, profile, model, tokens and cost, never its chat or its words, and the usage report adds them up. Reasoning is off where the model
 allows that, and the answer has no length cap, because a model that always reasons would spend one on
 reasoning.
 

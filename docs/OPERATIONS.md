@@ -105,7 +105,8 @@ running the profile. In `config.yaml` it is `replySuggestions: { enabled: true, 
 Each suggestion is one extra request, which can incur charges. It sends the conversation's recent messages, yours
 and the profile's (up to about 15,000 tokens), with known secrets removed, and no tool output or file contents. A small, fast model is
 enough. Reasoning is left off where the model allows that; a model that always reasons works too, but its
-suggestions come later and cost more.
+suggestions come later and cost more. The app's **Settings ▸ Usage** shows what suggested replies and chat titles used,
+each on its own line.
 
 If naming fails, the chat keeps its first line. After the profile successfully answers a later message
 from you, the gateway tries once more with the original redacted text. For example, if the provider

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { type Context, createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { cleanSuggestion, conversationText } from "../../src/core/reply-suggestions.ts";
 import type { Turn } from "../../src/core/turns.ts";
+import { usageReport } from "../../src/core/usage.ts";
 import { registerSecret, setLogLevel, setLogSink } from "../../src/log.ts";
 import { collect, tempDir, testConfig, testCore } from "../helpers.ts";
 
@@ -76,6 +77,51 @@ test("neither suggestions nor titles cap the answer's length, which a model that
 			assert.equal(o?.maxTokens, undefined);
 			assert.equal(o?.reasoning, undefined);
 		}
+	} finally {
+		await t.close();
+	}
+});
+
+test("what titles and suggestions used is reported by job and in the sums, failed requests too, and outlives the chat", async () => {
+	const t = await setup();
+	const used = (input: number, output: number, reasoning: number, cost: number) => ({ input, output, cacheRead: 10, cacheWrite: 5, reasoning, totalTokens: input + output + 15, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: cost } });
+	try {
+		const row = await t.core.sessions.create("main");
+		await t.say(row.id, "Plan dinner", reply("Pasta or fish?"));
+		const chat = await usageReport(t.core, ["main", "ops"], 7);
+		assert.deepEqual(chat.byJob, []);
+
+		const answers = [
+			{ ...fauxAssistantMessage([], { stopReason: "length" }), usage: used(100, 9000, 9000, 0.02) },
+			{ ...reply("Fish"), usage: used(100, 5, 0, 0.001) },
+		];
+		t.models.completeSimple = async () => {
+			const next = answers.shift();
+			if (!next) throw new Error("offline");
+			return next;
+		};
+		assert.equal(await t.core.suggestions.forChat(row.id), null);
+		assert.equal((await t.core.suggestions.forChat(row.id))?.text, "Fish");
+		const other = await t.core.sessions.create("ops");
+		t.core.config.chatTitles = { enabled: true, model: "faux/faux-2" };
+		await t.say(other.id, "Check the backups", reply("All good."));
+
+		const all = await usageReport(t.core, ["main", "ops"], 7);
+		assert.deepEqual(all.byJob, [
+			{ job: "chatTitles", input: 0, output: 0, cacheRead: 0, reasoning: 0, cost: 0, calls: 1, failed: 1 },
+			{ job: "replySuggestions", input: 210, output: 9005, cacheRead: 20, reasoning: 9000, cost: 0.021, calls: 2, failed: 1 },
+		]);
+		const hints = all.byModel.find((m) => m.model === "hints/small")!;
+		assert.deepEqual([hints.calls, hints.output, hints.sessions], [2, 9005, 0]);
+		assert.equal(all.daily.reduce((n, d) => n + d.calls, 0), all.totals.calls);
+		assert.equal(all.totals.calls, chat.totals.calls + 1 + 3);
+		assert.equal(all.totals.sessions, 2);
+		assert.deepEqual((await usageReport(t.core, ["ops"], 7)).byJob.map((j) => j.job), ["chatTitles"]);
+
+		await t.core.sessions.delete(row.id);
+		assert.deepEqual((await usageReport(t.core, ["main"], 7)).byJob.map((j) => [j.job, j.calls]), [["replySuggestions", 2]]);
+		t.core.db.run("UPDATE side_requests SET at = at - 8 * 86400");
+		assert.deepEqual((await usageReport(t.core, ["main"], 7)).byJob, []);
 	} finally {
 		await t.close();
 	}

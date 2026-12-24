@@ -245,7 +245,7 @@ test("usage: totals after a chat, by day and model; one profile; a profile with 
 	const app = await ApiSocketClient.connect(g.server.port);
 	try {
 		const empty = await g.call<Obj>("GET /gateway/usage");
-		assert.deepEqual([empty.days, empty.daily, empty.totals.calls], [30, [], 0]);
+		assert.deepEqual([empty.days, empty.daily, empty.byJob, empty.totals.calls], [30, [], [], 0]);
 		const { session } = (await app.call("sessions.create", { profileId: "main" })) as { session: { id: string } };
 		await app.call("sessions.subscribe", { id: session.id });
 		g.faux.setResponses([fauxAssistantMessage([fauxText("Hello there.")])]);
@@ -263,6 +263,14 @@ test("usage: totals after a chat, by day and model; one profile; a profile with 
 		assert.equal(typeof all.totals.cost, "number");
 		assert.equal((await g.call<Obj>("GET /gateway/usage", { profileId: "main" })).totals.calls, all.totals.calls);
 		assert.equal((await g.call<Obj>("GET /gateway/usage", { profileId: "ops" })).totals.calls, 0);
+
+		g.core.config.replySuggestions.enabled = true;
+		g.faux.setResponses([fauxAssistantMessage([fauxText("How are you?")])]);
+		assert.equal(((await g.call<Obj>(`POST /sessions/${session.id}/suggestion`)).suggestion as Obj).text, "How are you?");
+		const more = await g.call<Obj>("GET /gateway/usage", { days: 7 });
+		assert.deepEqual(more.byJob.map((j: Obj) => [j.job, j.calls, j.failed]), [["replySuggestions", 1, 0]]);
+		assert.ok(more.byJob[0].input > 0 && more.byJob[0].output > 0);
+		assert.equal(more.totals.calls, all.totals.calls + 1);
 		await assert.rejects(g.call("GET /gateway/usage", { profileId: "nobody" }), (e: { code: string }) => e.code === "profile_not_found");
 		await assert.rejects(g.call("GET /gateway/usage", { days: 0 }), (e: { code: string }) => e.code === "invalid_params");
 	} finally {
