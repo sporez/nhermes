@@ -52,6 +52,7 @@ since the gateways, their members and the app update together.
   list and in its notes, copy what a server or chat still holds, and keep what was settled. Now `edit_notes` changes single lines;
   the chat has nothing else, and a look may write all of them (`save_notes`) only when there are none or they passed 5000
   characters, when it is asked to bring them to 3000. Each thing has one place: the list, or the notes.
+  So an entry is in view in full, with why it matters, which is where the first clean-up (7,673 characters to 2,686) put the details.
 - **Read-only, enforced by the gateway.** A fixed set of tools and a guard that refuses the rest. No web access: a bot
   that reads private chats and opens addresses could leak through one. Doing things is the profile's, by hand-off.
 - **Restraint is a rule and a limit.** The prompt asks for it; the gateway caps it (4 messages a day, no repeats within a

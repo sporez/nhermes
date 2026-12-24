@@ -72,12 +72,15 @@ test("the chat never writes all the notes, and a look only its first ones or a c
 			await ev.until((e) => e.type === "run.finished");
 		};
 		const look = async () => (core.bots.reflectNow(bot), await core.bots.idle());
+		const kept = "They pay at most $28,500 with fees, under 25,000 miles.";
+		core.bots.store.create(bot, null, { title: "The green wagon", description: "Still over.", relevance: kept, nextAction: "", priority: "low", evidence: [] });
 		const offered = async (session: string) => (await core.engine.agentModel(core.sessions.require(session).conversation_id)).tools.filter((t) => t.endsWith("_notes"));
 
 		await run(look, call("save_notes", { notes: KEPT }));
 		assert.equal(notes(), KEPT, "its first notes");
 
 		let seen = await run(() => say("I did the litter box"), call("save_notes", { notes: "everything again" }), call("edit_notes", { add: [{ under: "LEAVE ALONE", line: "The litter box." }] }));
+		assert.ok(seen[0]!.all.includes(kept), "what its list keeps for it is in view, in the chat");
 		assert.match(seen[1]!.last, /save_notes/);
 		assert.doesNotMatch(seen[1]!.last, /Saved/, "not a tool it has");
 		assert.match(seen[2]!.last, /Saved\. Your notes are \d+ characters\./);
@@ -87,6 +90,7 @@ test("the chat never writes all the notes, and a look only its first ones or a c
 		assert.match(seen[2]!.last, /not in your notes; nothing was changed/);
 		assert.deepEqual([await offered(core.bots.require(bot).work_session!), await offered(thread.id)], [["edit_notes"], ["edit_notes"]]);
 		assert.doesNotMatch(seen[0]!.all, /which is too long/);
+		assert.ok(seen[0]!.all.includes(kept), "and in a look");
 
 		// Too long: the next look is asked to clean them up; the chat is not, and goes on changing lines.
 		const long = `${KEPT}\n${"x".repeat(NOTES.tooLong)}`;

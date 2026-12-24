@@ -78,6 +78,8 @@ export function identityPrompt(bot: BotRow, kind: "chat" | "work", o: { today: s
 function opportunityLine(o: OpportunityRow, timezone: string, looking: boolean): string {
 	const last = parseEvidence(o).at(-1);
 	const parts = [`- ${o.id} [${o.status}, ${o.priority}] ${o.title}: ${o.description}`];
+	// In full: details of what is on the list are kept here and not in the notes.
+	if (o.relevance) parts.push(`  Why: ${o.relevance}`);
 	if (o.next_action) parts.push(`  Next: ${o.next_action}`);
 	if (last) parts.push(`  Latest evidence, ${when(last.at, timezone)}, ${last.ref}: ${JSON.stringify(clip(last.quote, 200))}`);
 	if (looking) parts.push(`  ${o.told_at ? `You told them on ${when(o.told_at, timezone)}.` : "They have not heard about it from you."}`);
