@@ -592,6 +592,8 @@ reply of its own, with a notification in the bot's name, and is refused repeats;
 a hand-off sends nothing by itself; failures back off with the news still new and no provider text kept; pausing stops a look;
 a look cut off by a restart is carried on; the budget holds before and between steps; a project's shared chats are read only
 while its switch is on, its private ones never; not useful closes an item, and a mark is news to one look.
+Its notes, `test/bots/notes.test.ts`: single lines change, whole or not at all; the chat cannot write all of them, a look only its first
+ones or one clean-up when they grew too long; the chat and a look changing them at once keep both changes.
 MCP servers for bots, `test/bots/servers.test.ts`: none by default; only read-only and chosen tools are offered, checked again at
 every call (a mark, a server or its address changed during a look); a known secret is never sent; an outside server needs the
 owner's word; what a server said is evidence only when it said it; an offline server fails no look; looks the bot sets itself and

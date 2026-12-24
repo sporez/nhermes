@@ -254,7 +254,7 @@ test("a look tells the owner through the bot's one chat, in its own words; it is
 		assert.ok(core.bots.store.opportunity(bot, id)!.told_at);
 
 		// The owner answers in the same chat; what they say shapes the notes that the next look has.
-		const talk = script(faux, ({ step }) => (step === 0 ? call("save_notes", { notes: "They will renew it on Friday." }) : step === 1 ? call("suggest_handoff", { profile: "Main", message: "Remind me on Friday to renew my passport." }) : reply("Good, Friday then.")));
+		const talk = script(faux, ({ step }) => (step === 0 ? call("edit_notes", { add: [{ under: "WATCHING", line: "They will renew it on Friday." }] }) : step === 1 ? call("suggest_handoff", { profile: "Main", message: "Remind me on Friday to renew my passport." }) : reply("Good, Friday then.")));
 		await say(core, thread.id, "Friday");
 		assert.match(talk[0]!.prompt, new RegExp(`${id} \\[discovered`), "talking, it knows its list and notes again");
 		assert.match(talk[0]!.prompt, /Flagged the passport today/);

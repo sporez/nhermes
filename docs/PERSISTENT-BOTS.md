@@ -45,7 +45,13 @@ since the gateways, their members and the app update together.
   bot says it in the thread, in the thread's context, so there is one voice and the thread holds only conversation.
 - **The prompt is a routine, not advice.** A look starts from a blank context, so its prompt gives numbered steps, always the
   same, and the shape of the notes: what the owner wants, what is being watched and what would settle it, lasting facts, and
-  what to leave alone. Saving them is a step of every look that read a chat; they are what one look hands to the next.
+  what to leave alone. They are what one look hands to the next.
+- **Notes are changed by the line** (2026-12-23). At first a bot could only write all its notes again, and did in every look and in
+  most replies: 60% of all it ever wrote, 7 of 31 times refused for length and written once more, and 37 to 104 seconds for a
+  reply that noted something against 2 to 19 for one that did not. They grew because the prompt had it follow each subject on its
+  list and in its notes, copy what a server or chat still holds, and keep what was settled. Now `edit_notes` changes single lines;
+  the chat has nothing else, and a look may write all of them (`save_notes`) only when there are none or they passed 5000
+  characters, when it is asked to bring them to 3000. Each thing has one place: the list, or the notes.
 - **Read-only, enforced by the gateway.** A fixed set of tools and a guard that refuses the rest. No web access: a bot
   that reads private chats and opens addresses could leak through one. Doing things is the profile's, by hand-off.
 - **Restraint is a rule and a limit.** The prompt asks for it; the gateway caps it (4 messages a day, no repeats within a

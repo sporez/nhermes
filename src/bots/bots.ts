@@ -45,7 +45,7 @@ import {
 	type SourceConfig,
 	type Usage,
 } from "./store.ts";
-import { botToolNames } from "./tools.ts";
+import { botToolNames, NOTE_TOOLS } from "./tools.ts";
 
 const log = logger("bots");
 
@@ -427,7 +427,7 @@ export class Bots {
 		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
 		const profile = bot && this.d.profiles.get(bot.profile);
 		if (!bot || !profile) return undefined;
-		const names = botToolNames(session.kind === "bot-work" ? "work" : "chat", bot.reach_out === 1);
+		const names = botToolNames(session.kind === "bot-work" ? "work" : "chat", bot);
 		return { model: bot.model ? splitModel(bot.model) : profile.model, thinkingLevel: profile.thinking as AgentChange["thinkingLevel"], cwd: undefined, tools: [...this.d.tools.filter((t) => names.includes(t.name)), ...this.servers.tools(bot)] };
 	}
 
@@ -511,16 +511,16 @@ export class Bots {
 		if (await this.telling(session)) return "you are writing to the owner now: no lookups, just the message";
 		const outside = this.servers.allow(bot, tool, args);
 		if (outside && "refused" in outside) return outside.refused;
-		if (!outside && !botToolNames(work ? "work" : "chat", bot.reach_out === 1).includes(tool)) return `${tool} is not one of your tools: a bot only reads and keeps its own list`;
+		if (!outside && !botToolNames(work ? "work" : "chat", bot).includes(tool)) return tool === "save_notes" ? "you cannot write all your notes again now; change the lines that differ with edit_notes" : `${tool} is not one of your tools: a bot only reads and keeps its own list`;
 		if (!work) return undefined;
 		const cycle = this.store.runningCycle(bot.id);
 		if (!cycle) return "this look is over; reply with one sentence";
 		if (outside?.server) this.store.usedServer(cycle.id, outside.server);
 		const steps = this.store.step(cycle.id, await this.used(cycle, session.id));
 		// Saving its notes is always allowed, so a look that must stop leaves itself what it learned.
-		if (tool === "save_notes") return undefined;
-		if (steps > LIMITS.steps) return `you made ${LIMITS.steps} calls in this look, which is the most; save your notes if they changed, and finish`;
-		if (this.store.tokensSince(bot.id, this.now() - DAY).tokens >= bot.daily_tokens) return "today's token budget is used up; save your notes if they changed, and finish";
+		if (NOTE_TOOLS.includes(tool)) return undefined;
+		if (steps > LIMITS.steps) return `you made ${LIMITS.steps} calls in this look, which is the most; update your notes if something changed, and finish`;
+		if (this.store.tokensSince(bot.id, this.now() - DAY).tokens >= bot.daily_tokens) return "today's token budget is used up; update your notes if something changed, and finish";
 		return undefined;
 	}
 

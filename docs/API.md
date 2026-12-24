@@ -848,7 +848,7 @@ Open a new chat with that profile with `message` as the draft; nothing is sent u
   (2026-12-23), and the field stays only for apps that need it to read a bot.
 - `appearance`: `hue` 0-359, `shape` 0-3, `eyes` `round`, `sleepy` or `bright`; when not given, a hue far from the other
   bots' is picked, with a shape and eyes of its own.
-- `notes`: the bot's own notes, which it rewrites, also when the owner tells it something in the chat.
+- `notes`: the bot's own notes (at most 8000 characters), which it keeps up to date, also when the owner tells it something in the chat.
 - No model call happens when nothing is new: no new messages, no item due, nothing the owner marked, no look it set itself. A
   bot with MCP servers looks every time, and at once when it is given another. `dailyTokens` caps the background looks' tokens per rolling 24 hours (cache
   reads not counted, checked at each step); the chat is not capped.

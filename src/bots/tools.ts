@@ -12,19 +12,22 @@ import type { SessionRow } from "../core/sessions.ts";
 import { parseLocal } from "../core/schedule.ts";
 import { redact } from "../log.ts";
 import { formatItem } from "../memory/memory.ts";
+import { editNotes, mayRewrite, NOTE_HEADINGS, NOTES } from "./notes.ts";
 import { when } from "./prompts.ts";
 import { LIMITS } from "./settings.ts";
 import { chatRef, parseChatRef } from "./sources.ts";
 import { type BotRow, type Evidence, type LookAhead, OpportunityError, type OpportunityPatch, type OpportunityRow, PRIORITIES, type Priority } from "./store.ts";
 
-export const TOOL_LIMITS = { title: 120, description: 500, relevance: 600, nextAction: 400, reason: 300, quote: 300, notes: 8000, note: 1500, handoff: 4000, page: 24_000, message: 6000, createsPerLook: 8 };
+export const TOOL_LIMITS = { title: 120, description: 500, relevance: 600, nextAction: 400, reason: 300, quote: 300, note: 1500, handoff: 4000, page: 24_000, message: 6000, createsPerLook: 8 };
 
 const READ = ["list_chats", "find_messages", "read_chat", "find_memories", "list_opportunities"];
-const KEEP = ["add_opportunity", "update_opportunity", "close_opportunity", "save_notes", "look_again", "cancel_look"];
+const KEEP = ["add_opportunity", "update_opportunity", "close_opportunity", "edit_notes", "look_again", "cancel_look"];
+/** What updates a bot's notes: allowed also when a look must stop, so it keeps what it learned. */
+export const NOTE_TOOLS = ["edit_notes", "save_notes"];
 
-/** The tools of a bot's chat, and of its background looks. */
-export function botToolNames(kind: "chat" | "work", reachOut: boolean): string[] {
-	return kind === "chat" ? [...READ, ...KEEP, "show_opportunity", "suggest_handoff"] : [...READ, ...KEEP, ...(reachOut ? ["tell_owner"] : [])];
+/** The tools of a bot's chat, and of its background looks. The chat never writes all the notes: the owner is waiting. */
+export function botToolNames(kind: "chat" | "work", bot: Pick<BotRow, "reach_out" | "notes">): string[] {
+	return kind === "chat" ? [...READ, ...KEEP, "show_opportunity", "suggest_handoff"] : [...READ, ...KEEP, ...(mayRewrite(bot.notes) ? ["save_notes"] : []), ...(bot.reach_out === 1 ? ["tell_owner"] : [])];
 }
 
 const out = (text: string) => ({ output: [{ type: "text" as const, text }] });
@@ -296,16 +299,37 @@ export function botsFeature(late: LateServices): Feature {
 		},
 	});
 
+	const keepNotes = (bot: BotRow, notes: string) => {
+		late.bots().store.update(bot.id, { notes: clean(notes, NOTES.max) ?? "" });
+		late.bots().changed(bot.id);
+		return out(`Saved. Your notes are ${notes.length} characters.`);
+	};
+
+	const changeNotes = defineTool({
+		name: "edit_notes",
+		description: "Change single lines of your notes; the rest stays as it is. Write only what is different.",
+		parameters: Type.Object({
+			replace: Type.Optional(Type.Array(Type.Object({ old: Type.String({ description: "A few words as they stand in your notes, enough to be found once" }), new: Type.String({ description: "What stands there instead" }) }))),
+			remove: Type.Optional(Type.Array(Type.String({ description: "A few words of a line, enough to be found once: the whole line goes" }))),
+			add: Type.Optional(Type.Array(Type.Object({ under: Type.Union(NOTE_HEADINGS.map((h) => Type.Literal(h))), line: Type.String() }))),
+		}),
+		execute: async (args, api) => {
+			const { bot } = caller(api.conversationId as number);
+			// On the notes as they are now: a look and the chat can both be changing them.
+			const notes = editNotes(bot.notes, args);
+			if (notes.length > NOTES.max) throw new Error(`your notes would be ${notes.length} characters, over ${NOTES.max}; nothing was changed. Remove lines that no longer matter in the same call`);
+			return keepNotes(bot, notes);
+		},
+	});
+
 	const saveNotes = defineTool({
 		name: "save_notes",
-		description: `Replace your notes (at most ${TOOL_LIMITS.notes} characters), under the four headings your instructions give. They are your only memory between looks: carry over everything that still holds.`,
+		description: `Write all of your notes, in place of what is there: for your first ones, or to clean up long ones. Aim for at most ${NOTES.aim} characters.`,
 		parameters: Type.Object({ notes: Type.String() }),
 		execute: async (args, api) => {
 			const { bot } = caller(api.conversationId as number);
-			if (args.notes.length > TOOL_LIMITS.notes) throw new Error(`that is ${args.notes.length} characters; keep your notes under ${TOOL_LIMITS.notes}`);
-			late.bots().store.update(bot.id, { notes: clean(args.notes, TOOL_LIMITS.notes) ?? "" });
-			late.bots().changed(bot.id);
-			return out("Saved.");
+			if (args.notes.length > NOTES.max) throw new Error(`that is ${args.notes.length} characters; keep your notes under ${NOTES.max}`);
+			return keepNotes(bot, args.notes);
 		},
 	});
 
@@ -388,7 +412,7 @@ export function botsFeature(late: LateServices): Feature {
 		},
 	});
 
-	const tools = [listChats, findMessages, readChat, findMemories, add, update, close, list, saveNotes, lookAgain, cancelLook, tell, show, handoff] as ToolRegistration[];
+	const tools = [listChats, findMessages, readChat, findMemories, add, update, close, list, changeNotes, saveNotes, lookAgain, cancelLook, tell, show, handoff] as ToolRegistration[];
 	return {
 		bots: tools,
 		extensions: [

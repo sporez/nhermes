@@ -426,7 +426,7 @@ profile messages bound it.
 ## Persistent bots (`src/bots/`, `docs/PERSISTENT-BOTS.md`)
 
 A bot is made from a profile and stores only what is its own (`app.bots`): role, focus, an optional model of its own, its
-interval, a daily token budget, its sources and appearance, and notes it rewrites. The profile's model, thinking level,
+interval, a daily token budget, its sources and appearance, and its notes. The profile's model, thinking level,
 instructions and memory are read live; editing a bot never writes config.yaml.
 
 - **Two Durable conversations per bot**, both sessions with `bot_id`: its one ongoing chat with the owner (kind `bot`) and
@@ -441,7 +441,8 @@ instructions and memory are read live; editing a bot never writes config.yaml.
   then reads what it wants with its tools, over the search index, however old. A new source is a new `BotSource` with its
   own read-only tools; the prompt stays the same size however much data there is.
 - **Tools** (`tools.ts`) are all a bot has: list, search and read the chats it may read, search its profile's memories,
-  keep its list and notes; in a look `tell_owner`, in the chat `show_opportunity` and `suggest_handoff`. They are in no tool
+  keep its list and notes (`notes.ts`: by the line, since writing them all takes a model most of a minute; all of them only in a
+  look, when there are none or they grew too long); in a look `tell_owner`, in the chat `show_opportunity` and `suggest_handoff`. They are in no tool
   group, so no profile gets them. From MCP servers (`servers.ts`, `docs/BOT-MCP.md`) it gets the read-only tools of those the owner
   turned on for it, checked again at every call. The guard refuses a bot's conversation any other tool (`Bots.refuse`) before the
   approval rules are reached. Evidence must name a message the bot may read; a quote not in it is replaced by the message.

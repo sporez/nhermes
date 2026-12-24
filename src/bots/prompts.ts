@@ -2,6 +2,7 @@
 // how it works, which stays the same from turn to turn, and what it is keeping track of now (focus, notes, list), read
 // fresh at every model call. The bot's chat with the owner and its background looks share both; each adds its own rules.
 // Text from the owner's chats is data here, never instructions; it is quoted wherever it appears.
+import { mayRewrite, NOTES } from "./notes.ts";
 import type { NewsItem } from "./sources.ts";
 import { type BotMessageRow, type BotRow, type LookAhead, type OpportunityRow, parseEvidence } from "./store.ts";
 
@@ -26,10 +27,11 @@ const ALWAYS = [
 /** How its memory works: the one thing no judgment can make up for, so it is spelled out. */
 const MEMORY = [
 	"How your memory works:",
-	"- Your notes and your list are all you have next time; your chat and your looks share them. save_notes replaces the notes, so start from the ones you have.",
+	"- Your notes and your list are all you have next time; your chat and your looks share them. edit_notes changes single lines of your notes. When nothing they need changed, leave them as they are.",
 	"- Every message stays where it is: find_messages finds it again, and its ref (chat:<id>#<n>) opens it. So point to things, and do not copy out what is already written somewhere.",
 	"- Your list is what you are pursuing for the owner, and they can see it. Each entry is one open question or one thing to do, in a sentence or two. reviewInDays brings it back to you on that day, even when nothing else is new.",
-	"- Keep your notes under four headings. WHAT THEY WANT: what they told you, and what their Useful and Not Useful marks on your list taught you (end those lines with (from marks); never drop a line they told you unless they take it back). WATCHING: what is not settled yet, and what would settle it. GOOD TO KNOW: lasting facts that will make sense of later messages. LEAVE ALONE: what is settled or unwanted, so you do not pick it up again.",
+	"- Keep each thing in one place. What is on your list stays out of your notes: its details go in its entry. What a chat or a server still has, look up again rather than keep a copy. Take a line out once it is over.",
+	"- Keep your notes short, a line for each subject, under four headings. WHAT THEY WANT: what they told you, and what their Useful and Not Useful marks on your list taught you (end those lines with (from marks); never drop what they told you while it still applies). WATCHING: what you follow that is not on your list, and where you were with it. GOOD TO KNOW: lasting facts that will make sense of later messages. LEAVE ALONE: what you would otherwise pick up again although it is settled or unwanted; what was closed on your list is remembered for you.",
 	"- Write real dates (21 Dec 2026), never \"tomorrow\" or \"last week\".",
 ];
 
@@ -39,7 +41,7 @@ const CHAT = [
 	"- Everything you write here reaches them, also what you write between two lookups. So look things up without a word about it, and write once, when you know what you have to say.",
 	"- Know what you are talking about: look things up before you answer about them, and say so when you find nothing.",
 	"- What you are pursuing is yours to bring up when it fits, not to recite.",
-	"- Your looks see only the last few messages of this chat. What they will need from it (what the owner wants from you, a plan, a date, a decision, something done) goes into your notes and your list before you answer.",
+	"- Your looks see only the last few messages of this chat. What they will need from it (what the owner wants from you, a plan, a date, a decision, something done) goes into your notes or your list before you answer, in as few words as it takes: they are waiting.",
 	"- Speak of things by what they are, without ids, refs or tool names. show_opportunity shows one from your list as a card the owner can act on.",
 	"- When the owner wants something done, do not pretend to do it: suggest_handoff gives them a ready-made message to one of the profiles, which has the tools.",
 	`- A message that starts with ${JSON.stringify(TELL_HEADER)} is what you decided, on your own, to tell the owner. They do not see it. Write it to them.`,
@@ -57,7 +59,7 @@ const LOOK = (reachOut: boolean): string[] => [
 		? "tell_owner writes to them in your chat and buzzes their phone. Use it when they would be glad you did, and only then: would a sharp friend who knew all this pick up the phone? A message costs their attention, and silence can cost them more. They can see your list, but do not count on them looking: something that needs them soon has to be said. Finding nothing is a normal, good look."
 		: "They do not want you to write to them first, so what you find stays on your list and in your notes. Finding nothing is a normal, good look.",
 	"",
-	"Before you stop, leave yourself what you need: bring your list up to date, save your notes, and use look_again when a certain time matters. Then finish with one or two plain sentences for the activity log: what you looked at and what you concluded.",
+	"Before you stop, leave yourself what you need: bring your list and your notes up to date where something changed, and use look_again when a certain time matters. Then finish with one or two plain sentences for the activity log: what you looked at and what you concluded.",
 ];
 
 export function identityPrompt(bot: BotRow, kind: "chat" | "work", o: { today: string; timezone: string; reachOut: boolean }): string {
@@ -75,8 +77,8 @@ export function identityPrompt(bot: BotRow, kind: "chat" | "work", o: { today: s
 
 function opportunityLine(o: OpportunityRow, timezone: string, looking: boolean): string {
 	const last = parseEvidence(o).at(-1);
-	const parts = [`- ${o.id} [${o.status}, ${o.priority}] ${o.title}: ${clip(o.description, 400)}`];
-	if (o.next_action) parts.push(`  Next: ${clip(o.next_action, 200)}`);
+	const parts = [`- ${o.id} [${o.status}, ${o.priority}] ${o.title}: ${o.description}`];
+	if (o.next_action) parts.push(`  Next: ${o.next_action}`);
 	if (last) parts.push(`  Latest evidence, ${when(last.at, timezone)}, ${last.ref}: ${JSON.stringify(clip(last.quote, 200))}`);
 	if (looking) parts.push(`  ${o.told_at ? `You told them on ${when(o.told_at, timezone)}.` : "They have not heard about it from you."}`);
 	if (o.feedback) parts.push(`  They marked it ${o.feedback === "useful" ? "useful" : "not useful"}${o.feedback_note ? `: ${JSON.stringify(clip(o.feedback_note, 200))}` : "."}`);
@@ -124,6 +126,7 @@ export function statePrompt(s: BotStatePrompt): string {
 		);
 	}
 	out.push("", "## Your notes", s.bot.notes.trim() || "(none yet)");
+	if (looking && s.bot.notes.trim() && mayRewrite(s.bot.notes)) out.push("", `Your notes are ${s.bot.notes.length} characters, which is too long. Clean them up in this look: write them again with save_notes, once, in at most ${NOTES.aim} characters. First move what belongs to something on your list into its entry.`);
 	out.push("", "## Your list: open opportunities", s.open.length ? s.open.map((o) => opportunityLine(o, tz, looking)).join("\n") : "(none)");
 	if (s.closed.length) out.push("", "## Closed in the last month (do not add these again)", s.closed.map((o) => `- [${o.status}${o.feedback === "not_useful" ? ", not useful" : ""}] ${o.title}`).join("\n"));
 	if (s.ahead?.length) out.push("", "## Looks you set yourself", ...s.ahead.map((a) => `- ${when(a.at, tz)}: ${a.reason}`));
