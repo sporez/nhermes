@@ -17,10 +17,12 @@ export const PRIORITIES: readonly Priority[] = ["low", "medium", "high"];
 /** Where a bot looks. Only chats today; a new kind is a new ObservationSource (src/bots/sources.ts). */
 export type SourceConfig = { kind: "chats"; profiles: string[] };
 /**
- * An MCP server a bot may read (src/bots/servers.ts): the chosen tools (null: every read-only one), and where it was then.
- * `since` is when it was turned on, kept until a look that was told of it has finished.
+ * An MCP server a bot has (src/bots/servers.ts): whether it may also make changes there, and where the server was when the
+ * owner agreed. `since` is when it was turned on, kept until a look that was told of it has finished.
  */
-export type ServerGrant = { name: string; tools: string[] | null; at: string; since?: number };
+export type ServerGrant = { name: string; write?: boolean; at: string; since?: number };
+/** One of the gateway's own tool groups (src/tools/index.ts) a bot has, and whether it may also make changes with it. */
+export type BuiltinGrant = { name: string; write?: boolean };
 /** A look the bot set itself, beside its usual ones. */
 export type LookAhead = { at: number; reason: string };
 export type Appearance = { hue: number; shape: number; eyes: "round" | "sleepy" | "bright" };
@@ -59,6 +61,13 @@ export type BotRow = {
 	mcp: string;
 	/** LookAhead[], soonest first. */
 	ahead: string;
+	/** It may make changes, where a server's or tool group's own switch says so too; and in its background looks as well. */
+	can_write: number;
+	background_write: number;
+	/** BuiltinGrant[]. */
+	builtin: string;
+	/** How often in a row it may be woken in its chat before the owner writes. */
+	wake_limit: number;
 	created_at: number;
 	updated_at: number;
 };
@@ -177,6 +186,15 @@ export function parseServers(row: Pick<BotRow, "mcp">): ServerGrant[] {
 	}
 }
 
+export function parseBuiltin(row: Pick<BotRow, "builtin">): BuiltinGrant[] {
+	try {
+		const l = JSON.parse(row.builtin || "[]") as BuiltinGrant[];
+		return Array.isArray(l) ? l : [];
+	} catch {
+		return [];
+	}
+}
+
 export function parseAhead(row: Pick<BotRow, "ahead">): LookAhead[] {
 	try {
 		const l = JSON.parse(row.ahead || "[]") as LookAhead[];
@@ -218,9 +236,9 @@ export class BotStore {
 
 	insert(row: BotRow): void {
 		this.db.run(
-			`INSERT INTO bots (id, name, role, focus, profile, model, interval_s, enabled, sources, daily_tokens, appearance, notes, next_run_at, reach_out, mcp, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			row.id, row.name, row.role, row.focus, row.profile, row.model, row.interval_s, row.enabled, row.sources, row.daily_tokens, row.appearance, row.notes, row.next_run_at, row.reach_out, row.mcp, row.created_at, row.updated_at,
+			`INSERT INTO bots (id, name, role, focus, profile, model, interval_s, enabled, sources, daily_tokens, appearance, notes, next_run_at, reach_out, mcp, can_write, background_write, builtin, wake_limit, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			row.id, row.name, row.role, row.focus, row.profile, row.model, row.interval_s, row.enabled, row.sources, row.daily_tokens, row.appearance, row.notes, row.next_run_at, row.reach_out, row.mcp, row.can_write, row.background_write, row.builtin, row.wake_limit, row.created_at, row.updated_at,
 		);
 	}
 

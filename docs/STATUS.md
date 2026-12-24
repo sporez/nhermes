@@ -629,7 +629,11 @@ a look cut off by a restart is carried on; the budget holds before and between s
 while its switch is on, its private ones never; not useful closes an item, and a mark is news to one look.
 Its notes, `test/bots/notes.test.ts`: single lines change, whole or not at all; the chat cannot write all of them, a look only its first
 ones or one clean-up when they grew too long; the chat and a look changing them at once keep both changes.
-MCP servers for bots, `test/bots/servers.test.ts`: none by default; only read-only and chosen tools are offered, checked again at
+What a bot may change, `test/bots/access.test.ts` (2026-12-24): nothing by default; the bot's switch and the server's are both
+needed; a look of its own never changes anything until the background switch is on, and then asks in the bot's chat; Smart
+whatever the profile's mode, or the chat's own; a wait for a server's event continues the chat and may change things, as often
+in a row as set; built-in tools off, to read, to change (a shell line only when every command in it reads). Not yet live.
+MCP servers for bots, `test/bots/servers.test.ts`: none by default; only read-only tools are offered, checked again at
 every call (a mark, a server or its address changed during a look); a known secret is never sent; an outside server needs the
 owner's word; what a server said is evidence only when it said it; an offline server fails no look; looks the bot sets itself and
 takes back, its usual looks going on beside them, a server just turned on told to one look, and no model call without a server and news. The search index, its access rules,

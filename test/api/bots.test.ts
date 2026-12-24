@@ -21,7 +21,11 @@ test("bots over the API: create, reflect now, opportunities and feedback, histor
 	try {
 		const hello = await api<{ features: string[] }>("GET /");
 		assert.ok(hello.features.includes("bots") && hello.features.includes("bots.mcp"));
-		assert.deepEqual(await api("GET /bot-servers"), { items: [] });
+		const given = await api<{ items: unknown[]; builtin: { name: string; label: string; outside: boolean; readable: string[]; writable: string[] }[] }>("GET /bot-servers");
+		assert.deepEqual(given.items, []);
+		const files = given.builtin.find((b) => b.name === "files")!;
+		assert.deepEqual([files.outside, files.readable, files.writable], [false, ["read"], ["write", "edit"]]);
+		assert.deepEqual(given.builtin.find((b) => b.name === "shell")!.outside, true);
 		const s = await core.sessions.create("main");
 		const ev = collect(core.hub, s.id);
 		faux.setResponses([fauxAssistantMessage([fauxText("Your passport expires in March.")])]);
@@ -40,6 +44,14 @@ test("bots over the API: create, reflect now, opportunities and feedback, histor
 		core.bots.cancelLook(bot.id, 4_000_000_000);
 		await assert.rejects(api(`PATCH /bots/${bot.id}`, { mcpServers: [{ name: "nope" }] }), (e: { code: string }) => e.code === "invalid_params");
 		assert.deepEqual((await api<{ bot: Bot }>(`PATCH /bots/${bot.id}`, { mcpServers: [] })).bot.mcpServers, []);
+		// What it may change: nothing until the owner says so, field by field.
+		const before = await api<{ bot: Bot & Record<string, unknown> }>(`GET /bots/${bot.id}`);
+		assert.deepEqual([before.bot.canWrite, before.bot.backgroundWrite, before.bot.builtinTools, before.bot.wakeLimit], [false, false, [], 5]);
+		await assert.rejects(api(`PATCH /bots/${bot.id}`, { builtinTools: [{ name: "web" }] }), (e: { code: string }) => e.code === "invalid_params");
+		await assert.rejects(api(`PATCH /bots/${bot.id}`, { wakeLimit: 21 }), (e: { code: string }) => e.code === "invalid_params");
+		const set = await api<{ bot: Bot & Record<string, unknown> }>(`PATCH /bots/${bot.id}`, { canWrite: true, wakeLimit: 8, builtinTools: [{ name: "files", write: true }, { name: "web", allowOutside: true }] });
+		assert.deepEqual([set.bot.canWrite, set.bot.backgroundWrite, set.bot.builtinTools, set.bot.wakeLimit], [true, false, [{ name: "files", write: true }, { name: "web", write: false }], 8]);
+		await api(`PATCH /bots/${bot.id}`, { canWrite: false, builtinTools: [] });
 		assert.ok(bot.appearance.hue >= 0 && bot.appearance.hue < 360);
 		assert.equal((await app.waitEvent((e) => e.event === "bot.updated" && (e.data.bot as Bot).id === bot.id)).event, "bot.updated");
 		assert.deepEqual((await api<{ items: Bot[] }>("GET /bots")).items.map((b) => b.name), ["Pip"]);

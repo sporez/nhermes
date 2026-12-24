@@ -1,7 +1,7 @@
 // A bot's settings: their limits, and the checks every change goes through (docs/PERSISTENT-BOTS.md). What a setting may
 // be is decided here; what follows from a change is src/bots/bots.ts.
 import type { Profile, Profiles } from "../core/profiles.ts";
-import { type Appearance, EYES, type ServerGrant, type SourceConfig } from "./store.ts";
+import { type Appearance, type BuiltinGrant, EYES, type ServerGrant, type SourceConfig } from "./store.ts";
 
 export const LIMITS = {
 	minIntervalS: 5 * 60,
@@ -27,6 +27,9 @@ export const LIMITS = {
 	ahead: 10,
 	aheadMinS: 15 * 60,
 	aheadMaxS: 60 * 86400,
+	/** Times in a row a bot may be woken in its chat (wake_me) before the owner writes: what a new one gets, and the most. */
+	wakes: 5,
+	maxWakes: 20,
 	/** Messages from the end of its chat a look is shown. */
 	thread: 12,
 	/** After this many failures in a row the bot shows its error. */
@@ -60,8 +63,14 @@ export type BotInput = {
 	enabled?: boolean;
 	/** It may write to the owner first, in its chat. */
 	reachOut?: boolean;
-	/** The MCP servers it may read, already checked (BotServers.check). */
+	/** The MCP servers it has, already checked (BotServers.check). */
 	servers?: ServerGrant[];
+	/** The gateway's own tool groups it has, already checked (BotAccess.checkBuiltin). */
+	builtin?: BuiltinGrant[];
+	/** It may make changes at all; and in its background looks too. */
+	canWrite?: boolean;
+	backgroundWrite?: boolean;
+	wakeLimit?: number;
 };
 
 /** Of 24 hues 15° apart, one farthest (around the colour wheel) from every hue already taken; `seed` picks among equals. */
@@ -129,6 +138,12 @@ export class BotSettings {
 		if (tokens === undefined) return undefined;
 		const n = Math.round(Number(tokens));
 		if (!Number.isFinite(n) || n < LIMITS.minDailyTokens || n > LIMITS.maxDailyTokens) throw new BotError("invalid", `dailyTokens must be between ${LIMITS.minDailyTokens} and ${LIMITS.maxDailyTokens}.`);
+		return n;
+	}
+
+	wakes(n: number | undefined): number | undefined {
+		if (n === undefined) return undefined;
+		if (!Number.isInteger(n) || n < 0 || n > LIMITS.maxWakes) throw new BotError("invalid", `wakeLimit must be a whole number from 0 to ${LIMITS.maxWakes}.`);
 		return n;
 	}
 

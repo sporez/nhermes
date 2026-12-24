@@ -4,7 +4,8 @@
 // task survives a restart, and Stop on the chat aborts it with the chat's other background work.
 // With `on`, it also waits for an MCP server's event (tools/wake-watch.ts): whichever comes first posts the note.
 // Limits keep an unattended profile from polling forever: a wake-up is between MIN_S and MAX_S away, a chat holds
-// at most MAX_PENDING, and a profile woken MAX_CHAIN times in a row without a word from the owner cannot set another.
+// at most MAX_PENDING, and a profile woken MAX_CHAIN times in a row without a word from the owner cannot set another
+// (a bot: as often as its own setting says).
 import { Type } from "typebox";
 import { defineExtension, defineTask, defineTool, type EntryRecord, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
@@ -19,8 +20,8 @@ import { type Watch, WATCH_LIMITS, watchEvents, type Woke, wokeLine } from "./wa
 /** EVENT_S: the latest a wake-up that waits for an event fires, when the profile names no time. */
 export const WAKE_LIMITS = { MIN_S: 10, MAX_S: 24 * 3600, MAX_PENDING: 5, MAX_CHAIN: 20, EVENT_S: 2 * 3600, MAX_EVENTS: 5 };
 
-/** `on` and the `profile` that waits: only for a wake-up that waits for an event. */
-type WakeInput = { sessionId: string; at: number; note: string; setAt: number; timezone: string; profile?: string; on?: Watch };
+/** `on`: only for a wake-up that waits for an event. */
+type WakeInput = { sessionId: string; at: number; note: string; setAt: number; timezone: string; on?: Watch };
 type WakeState = { phase: "sleep" } | { phase: "watch" } | { phase: "fire"; woke?: Woke };
 
 export type WakeDeps = {
@@ -67,7 +68,11 @@ export async function restoreWakeUps(engine: Engine, wakeUps: WakeUps): Promise<
 
 export function wakeFeature(late: LateServices, deps: WakeDeps): Feature {
 	const now = deps.now ?? Date.now;
-	const mayUse = (profile: string | undefined, server: string) => profile !== undefined && late.profiles().get(profile)?.toolGroups.includes(`mcp:${server}`) === true;
+	/** Whether the chat's profile, or its bot, has the server now. */
+	const mayUse = (sessionId: string, server: string) => {
+		const row = late.sessions().get(sessionId);
+		return row !== undefined && late.sessions().profileOf(row.conversation_id)?.toolGroups.includes(`mcp:${server}`) === true;
+	};
 	// A wake-up sleeps in `sleep` until its time, or asks for its event in `watch`; then `fire` posts the note. A task
 	// stored mid-sleep by an older version, which slept inside the phase, reruns `sleep` and goes to sleep again.
 	const Wake = defineTask<WakeInput, WakeState, null>({
@@ -80,9 +85,9 @@ export function wakeFeature(late: LateServices, deps: WakeDeps): Feature {
 				await runtime.sleepUntil(task.input.at, { phase: "fire" }, ctx);
 			},
 			watch: async (task, runtime, ctx) => {
-				const { on, at, profile } = task.input;
+				const { on, at, sessionId } = task.input;
 				deps.wakeUps().add(pendingOf(String(task.id), task.input));
-				const watch = { source: deps.events, allowed: () => mayUse(profile, on!.server), now: () => runtime.now(), pollMs: deps.pollMs ?? WATCH_LIMITS.POLL_MS };
+				const watch = { source: deps.events, allowed: () => mayUse(sessionId, on!.server), now: () => runtime.now(), pollMs: deps.pollMs ?? WATCH_LIMITS.POLL_MS };
 				const woke = await watchEvents(on!, at, watch, ctx.abortSignal);
 				await runtime.commit(() => ({ status: "running", checkpoint: { phase: "fire", woke } }), ctx);
 			},
@@ -106,8 +111,8 @@ export function wakeFeature(late: LateServices, deps: WakeDeps): Feature {
 	});
 
 	/** Checks what a profile wants to wait for, and takes the position the wait starts from. Throws what the model can act on. */
-	const startWatch = async (profile: string, on: { server: string; events: string[]; args?: Record<string, unknown> }, signal: AbortSignal | undefined): Promise<Watch> => {
-		const known = mayUse(profile, on.server) ? deps.events.types(on.server) : undefined;
+	const startWatch = async (sessionId: string, on: { server: string; events: string[]; args?: Record<string, unknown> }, signal: AbortSignal | undefined): Promise<Watch> => {
+		const known = mayUse(sessionId, on.server) ? deps.events.types(on.server) : undefined;
 		if (!known) throw new Error(`you have no MCP server named "${on.server}"`);
 		if (known.length === 0) throw new Error(`the MCP server "${on.server}" reports no events; give in or at instead, and check when you are woken`);
 		const events = [...new Set(on.events)];
@@ -158,7 +163,7 @@ export function wakeFeature(late: LateServices, deps: WakeDeps): Feature {
 		execute: async (args, api, ctx) => {
 			const sessions = late.sessions();
 			const row = sessions.byConversation(api.conversationId as number);
-			if (!row || row.kind !== "chat") throw new Error("wake_me works only in a chat with the owner; in a scheduled task, use schedule_create");
+			if (!row || (row.kind !== "chat" && row.kind !== "bot")) throw new Error("wake_me works only in a chat with the owner; in a scheduled task, use schedule_create");
 			const timezone = late.config.timezone;
 			const setAt = now();
 			let at: number;
@@ -179,9 +184,9 @@ export function wakeFeature(late: LateServices, deps: WakeDeps): Feature {
 			const pending = deps.wakeUps().list(row.id);
 			if (pending.length >= WAKE_LIMITS.MAX_PENDING) throw new Error(`this chat already has ${pending.length} wake-ups set (${pending.map((w) => w.id).join(", ")}); cancel one with wake_cancel first`);
 			const woken = wokenInARow(await sessions.entriesOf(row.conversation_id));
-			if (woken >= WAKE_LIMITS.MAX_CHAIN) throw new Error(`you were woken ${woken} times in a row without the owner writing; stop and tell the owner where things stand instead`);
-			const on = args.on ? await startWatch(row.profile, args.on, ctx.abortSignal) : undefined;
-			const input: WakeInput = { sessionId: row.id, at, note: note.slice(0, 2000), setAt, timezone, ...(on ? { profile: row.profile, on } : {}) };
+			if (woken >= (late.bots().wakeLimit(row) ?? WAKE_LIMITS.MAX_CHAIN)) throw new Error(`you were woken ${woken} times in a row without the owner writing; stop and tell the owner where things stand instead`);
+			const on = args.on ? await startWatch(row.id, args.on, ctx.abortSignal) : undefined;
+			const input: WakeInput = { sessionId: row.id, at, note: note.slice(0, 2000), setAt, timezone, ...(on ? { on } : {}) };
 			const id = await api.commit((tx) => tx.createTask(Wake, input, { ownership: { kind: "conversation" }, background: true }), ctx);
 			const when = localTime(at / 1000, timezone);
 			const text = on

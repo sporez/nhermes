@@ -595,10 +595,11 @@ try {
 	save("mcp-shared-set-for-profile.json", { server: asProfile.items.find((x) => x.name === "cal-zeta") });
 	save("mcp-shared-refused.json", await eta.api("PATCH /mcp/servers/cal-zeta", { description: "Mine now" }).then(() => undefined, (x: { code: string; message: string; details?: unknown }) => ({ error: { code: x.code, message: x.message, details: x.details } })));
 	save("mcp-shared-from-home.json", await zeta.api("GET /mcp/servers", { profileId: "main-eta" }));
-	// What a bot can be given to look things up in, and one that has it and set itself a look.
-	save("bot-servers.json", { items: [...(await zeta.api<{ items: unknown[] }>("GET /bot-servers")).items, ...(await eta.api<{ items: unknown[] }>("GET /bot-servers")).items] });
+	// What a bot can be given, and one that may make changes on a server and set itself a look.
+	const given = await zeta.api<{ items: unknown[]; builtin: unknown[] }>("GET /bot-servers");
+	save("bot-servers.json", { items: [...given.items, ...(await eta.api<{ items: unknown[] }>("GET /bot-servers")).items], builtin: given.builtin });
 	const wren = await zeta.api<{ bot: { id: string } }>("POST /bots", { profileId: "main", name: "Wren", enabled: false });
-	await zeta.api(`PATCH /bots/${wren.bot.id}`, { mcpServers: [{ name: "cal", tools: ["list_events"] }] });
+	await zeta.api(`PATCH /bots/${wren.bot.id}`, { canWrite: true, mcpServers: [{ name: "cal", write: true }], builtinTools: [{ name: "files" }, { name: "web", allowOutside: true }] });
 	zeta.core.bots.lookAgain(wren.bot.id, { at: Date.now() / 1000 + 6 * 3600, reason: "The sale ends tonight." });
 	save("bot-with-server.json", await zeta.api(`GET /bots/${wren.bot.id}`));
 	// A chat that waits for the server to report something, and is woken by it.

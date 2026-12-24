@@ -26,7 +26,12 @@ make the bot worse at the thing it is for. So:
 - **Everything else is the bot's judgment**, from what it has: its role and focus, its notes, the list of what it is pursuing,
   what the owner said to it and marked, the chats, and whatever servers are on.
 
-Not in this plan: changing anything through a server, bots adding servers by themselves.
+Not in this plan: bots adding servers by themselves.
+
+**Changed 2026-12-24:** a bot may also make changes through a server, when the owner lets the bot and that server
+(`docs/PERSISTENT-BOTS.md` "Decisions", `docs/API.md` "Bots"). Choosing single tools of a server is gone: a server that is on
+gives everything it marks read-only, and with changes on, all of it. The check is now `src/bots/access.ts`. Where this
+page says that a bot only reads, or speaks of chosen tools, that is how it was first built.
 
 ## What the owner sees
 

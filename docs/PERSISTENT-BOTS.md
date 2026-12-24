@@ -3,7 +3,7 @@
 Persistent, proactive assistants on a gateway. A **bot** is made from one of the gateway's profiles. It reads
 along in the chats it may read, keeps a list of **opportunities** (things it could help with), and talks with the
 owner in one ongoing chat. The chat is the bot; what it finds is what it brings into the conversation when it
-matters. It never acts: it offers to hand things to a profile, which has the tools and the approvals.
+matters. It acts only where the owner lets it, and offers the rest to a profile.
 
 How it is built is in `ARCHITECTURE.md` "Persistent bots", its limits in plain words in `docs/SECURITY.md` "Bots",
 its API in `docs/API.md` "Bots". This page keeps the decisions and the steps.
@@ -53,8 +53,13 @@ since the gateways, their members and the app update together.
   the chat has nothing else, and a look may write all of them (`save_notes`) only when there are none or they passed 5000
   characters, when it is asked to bring them to 3000. Each thing has one place: the list, or the notes.
   So an entry is in view in full, with why it matters, which is where the first clean-up (7,673 characters to 2,686) put the details.
-- **Read-only, enforced by the gateway.** A fixed set of tools and a guard that refuses the rest. No web access: a bot
-  that reads private chats and opens addresses could leak through one. Doing things is the profile's, by hand-off.
+- **Reading by default; changing is three switches** (2026-12-24). At first a bot could only read, with a fixed list of tools and a
+  guard that refused the rest. That made bots of little use, so they now have the same tools as profiles, turned on one by one,
+  and may make changes where the owner says so: for the bot, for each server or tool group, and, apart, for its background
+  looks. The last is the safety valve: with it off, a bot does things while the owner guides it and only suggests them
+  when it wakes by itself. A wait for something it started (`wake_me`) is part of that guided work, not the background. There are
+  no switches per tool: a server's own marks say what reads. All of it is one check (`src/bots/access.ts`), so limits can go
+  without being taken out of many places.
 - **Restraint is a rule and a limit.** The prompt asks for it; the gateway caps it (4 messages a day, no repeats within a
   day, the bot is told whether its last message was seen).
 - **Words, not meaning.** The index matches words and their forms. If real searches miss too much, a local embedding model

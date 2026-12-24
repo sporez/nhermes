@@ -1,7 +1,7 @@
-// The tools a persistent bot has, and all of them (ARCHITECTURE.md "Persistent bots"): reading the owner's chats and the
+// The tools every persistent bot has (ARCHITECTURE.md "Persistent bots"): reading the owner's chats and the
 // profile's memories within the bot's sources, keeping its own list and notes, and speaking to the owner. No tool here
 // runs, fetches, sends or changes anything outside the bot's own rows and its chat. They are never offered to profiles,
-// and each checks that a bot's conversation is calling. The guard (src/agent/extensions.ts) refuses a bot any other tool.
+// and each checks that a bot's conversation is calling. What else a bot can use is the owner's choice (src/bots/access.ts).
 import { createHash } from "node:crypto";
 import { Type } from "typebox";
 import { defineExtension, defineTool, section, type ToolRegistration } from "@earendil-works/pi-durable";
@@ -22,6 +22,8 @@ export const TOOL_LIMITS = { title: 120, description: 500, relevance: 600, nextA
 
 const READ = ["list_chats", "find_messages", "read_chat", "find_memories", "list_opportunities"];
 const KEEP = ["add_opportunity", "update_opportunity", "close_opportunity", "edit_notes", "look_again", "cancel_look"];
+/** Every tool that is a bot's own. */
+export const BOT_TOOLS: ReadonlySet<string> = new Set([...READ, ...KEEP, "save_notes", "tell_owner", "show_opportunity", "suggest_handoff"]);
 /** What updates a bot's notes: allowed also when a look must stop, so it keeps what it learned. */
 export const NOTE_TOOLS = ["edit_notes", "save_notes"];
 

@@ -2,7 +2,8 @@
 // activity. Owner only; the work is src/bots/bots.ts. Changes are announced as `bot.updated` and `bot.deleted`.
 import type { BotInput } from "../../bots/settings.ts";
 import type { Feedback, OwnerChange, SourceConfig } from "../../bots/store.ts";
-import { parseServers } from "../../bots/store.ts";
+import type { BuiltinInput } from "../../bots/access.ts";
+import { parseBuiltin, parseServers } from "../../bots/store.ts";
 import type { ServerInput } from "../../bots/servers.ts";
 import { ApiError } from "../errors.ts";
 import type { Op, OpContext } from "../ops.ts";
@@ -23,6 +24,9 @@ function input(p: Params): BotInput {
 	if (raw.dailyTokens !== undefined) out.dailyTokens = Number(raw.dailyTokens);
 	if (raw.enabled !== undefined) out.enabled = p.optBool("enabled");
 	if (raw.reachOut !== undefined) out.reachOut = p.optBool("reachOut");
+	if (raw.canWrite !== undefined) out.canWrite = p.optBool("canWrite");
+	if (raw.backgroundWrite !== undefined) out.backgroundWrite = p.optBool("backgroundWrite");
+	if (raw.wakeLimit !== undefined) out.wakeLimit = Number(raw.wakeLimit);
 	if (raw.appearance !== undefined) out.appearance = p.optObject("appearance") as BotInput["appearance"];
 	if (raw.sources !== undefined) {
 		if (!Array.isArray(raw.sources)) throw new ApiError("invalid_params", "sources must be a list.");
@@ -35,11 +39,14 @@ function input(p: Params): BotInput {
 	return out;
 }
 
-/** `mcpServers` checked against the gateway's servers; a server that stays on keeps what the owner agreed to. */
-async function servers(p: Params, cx: OpContext, botId?: string): Promise<Pick<BotInput, "servers">> {
-	if (p.raw.mcpServers === undefined) return {};
+/** `mcpServers` and `builtinTools`, checked against what the gateway has; one that stays on keeps what the owner agreed to. */
+async function reach(p: Params, cx: OpContext, botId?: string): Promise<Pick<BotInput, "servers" | "builtin">> {
 	const { bots } = cx.core;
-	return { servers: await bots.servers.check(p.raw.mcpServers as ServerInput[], botId ? parseServers(bots.require(botId)) : []) };
+	const row = botId ? bots.require(botId) : undefined;
+	return {
+		...(p.raw.mcpServers === undefined ? {} : { servers: await bots.servers.check(p.raw.mcpServers as ServerInput[], row ? parseServers(row) : []) }),
+		...(p.raw.builtinTools === undefined ? {} : { builtin: bots.access.checkBuiltin(p.raw.builtinTools as BuiltinInput[], row ? parseBuiltin(row) : []) }),
+	};
 }
 
 function page<T extends { id: string }>(items: T[], limit: number) {
@@ -61,7 +68,7 @@ export const botOps: Op[] = [
 		name: "bots.create",
 		http: "POST /bots",
 		handle: async (p, cx) => {
-			const { row } = cx.core.bots.create({ ...input(p), ...(await servers(p, cx)) });
+			const { row } = cx.core.bots.create({ ...input(p), ...(await reach(p, cx)) });
 			await cx.core.bots.ensureChat(row.id);
 			return { bot: botJson(cx.core.bots.view(row.id)) };
 		},
@@ -73,9 +80,9 @@ export const botOps: Op[] = [
 		handle: async (p, cx) => ({ session: await sessionJson(cx.core, await cx.core.bots.ensureChat(cx.core.bots.require(p.str("id")).id)) }),
 	},
 	{ name: "bots.seen", http: "POST /bots/:id/seen", handle: (p, cx) => ({ bot: botJson(cx.core.bots.seen(p.str("id"))) }) },
-	{ name: "bots.update", http: "PATCH /bots/:id", handle: async (p, cx) => ({ bot: botJson(cx.core.bots.update(p.str("id"), { ...input(p), ...(await servers(p, cx, p.str("id"))) })) }) },
-	/** The MCP servers a bot can be given, with what it could read there. */
-	{ name: "bots.servers", http: "GET /bot-servers", handle: async (_p, cx) => ({ items: await cx.core.bots.servers.choices() }) },
+	{ name: "bots.update", http: "PATCH /bots/:id", handle: async (p, cx) => ({ bot: botJson(cx.core.bots.update(p.str("id"), { ...input(p), ...(await reach(p, cx, p.str("id"))) })) }) },
+	/** What a bot can be given: the MCP servers and the gateway's own tools, with what reads and what makes changes. */
+	{ name: "bots.servers", http: "GET /bot-servers", handle: async (_p, cx) => ({ items: await cx.core.bots.servers.choices(), builtin: cx.core.bots.access.choices() }) },
 	{
 		name: "bots.delete",
 		http: "DELETE /bots/:id",

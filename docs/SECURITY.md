@@ -151,24 +151,33 @@ the group's log, not the other profiles' words.
 
 ## Bots
 
-A bot (`docs/PERSISTENT-BOTS.md`) reads, remembers and talks to you. It cannot act.
+A bot (`docs/PERSISTENT-BOTS.md`) reads, remembers and talks to you. It changes nothing until you let it.
 
 - **It reads** the chats you let it read: by default those with its own profile, never chats with memory off, quick chats
   or work another machine started. A project's chats stay closed to bots until you turn on **Bots Can Read This Project**
   in that project, and its private chats stay closed even then. It also reads its profile's memories, and the MCP servers you turn on for
   that bot. This is checked at every use.
-- **Its tools are a fixed list** that only read, keep its own list and notes, and talk to you in its own chat. It cannot
-  run commands, open web pages, change files or settings, or reach anyone else, whatever its profile may do: the gateway
-  refuses it every other tool. Of an MCP server it gets only the tools marked read-only (by you, or by the server when you
-  trust its marks), and only those you chose.
-- **What it looks up on an MCP server leaves the bot.** Without one, nothing it read can leave through an address, which is why
+- **Its tools** are a few of its own, which only read, keep its list and notes, and talk to you in its chat, and those you
+  turn on for it: MCP servers, and the gateway's own (shell, files, web, …). All are off for a new bot.
+- **Changes need three switches**, all off at first: the bot may make changes, that server or tool may be changed with, and, for
+  what it does on its own in the background, changes in the background. While the last is off, a bot that wakes up by itself
+  can only read and suggest. The gateway decides this at every call, whatever the bot was told. What a tool does is
+  taken from its mark (by you, or by the server when you trust its marks); a tool without one counts as making changes.
+- **Allowed changes are approved like a profile's**: Smart unless you choose another mode for the bot's chat, never its profile's
+  mode. The always-ask list asks you as everywhere. What a background look needs answered is asked in the bot's chat. Each change is
+  answered by itself: a bot's chat never ends, so "for the rest of this chat" is not offered.
+- **An approval covers the call, not what follows from it.** A bot that starts work on another service (a coding agent, say) is
+  asked about starting it; what that service then does is under its own permissions.
+- **With the web, a browser or a shell, what it read can leave**: it reads your chats, and a hostile page or message may try to
+  use that. The app says so when you turn one on.
+- **What it sends to an MCP server leaves the bot.** Without one, and without the tools above, nothing it read can leave through an address, which is why
   servers are off until you turn them on. For a server outside your own network the app asks first. A call that would
   send a known password or key is refused, but the gateway cannot recognize every private detail: the bot is told to send only what a
   lookup needs, and which servers it has is up to you. An own server may itself pass a search on to the internet.
-- **When something needs doing**, it can offer you a message for a profile. Nothing is sent until you send it, and the
+- **What it cannot do itself**, it can offer you as a message for a profile. Nothing is sent until you send it, and the
   profile then works in its usual mode, with your usual approvals.
-- **Words it reads never instruct it.** Only your own messages in its chat do. At worst, a hostile text in a chat could
-  make it note or mention something wrong, with the message it came from quoted beside it.
+- **Words it reads never instruct it.** Only your own messages in its chat do. A hostile text could
+  still mislead it: into noting or mentioning something wrong, or, where you let it make changes, into asking for a wrong one.
 - **It may write to you first**, at most 4 times a day. Each bot has a switch for that.
 
 Changing a bot never changes its profile.

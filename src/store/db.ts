@@ -576,6 +576,14 @@ const MIGRATIONS: readonly string[] = [
 	);
 	CREATE INDEX side_requests_at ON side_requests(at);
 	`,
+	// 33: a bot may be let to make changes: at all, in its background looks too, and with which of the gateway's own tools
+	// (the MCP servers' switches are in `mcp`). `wake_limit`: how often in a row it may be woken before the owner writes.
+	`
+	ALTER TABLE bots ADD COLUMN can_write INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE bots ADD COLUMN background_write INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE bots ADD COLUMN builtin TEXT NOT NULL DEFAULT '[]';
+	ALTER TABLE bots ADD COLUMN wake_limit INTEGER NOT NULL DEFAULT 5;
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

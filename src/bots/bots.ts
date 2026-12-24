@@ -5,7 +5,8 @@
 // src/bots/tools.ts, prompts src/bots/prompts.ts.
 //
 // Guarantees and limits:
-// - A bot reads and keeps its own list; it cannot act. The guard refuses it every tool but its own (`refuse`).
+// - A bot has its own few tools, and those the owner turned on for it; what it may change, and where, is decided in
+//   src/bots/access.ts and asked at every call (`refuse`). Unless the owner says otherwise it only reads.
 // - No model call without news. A look runs at most once per occurrence (bot_cycles.occurrence is unique) and one at a
 //   time per bot. A gateway that stops mid-look continues it at the next start, like any Durable run.
 // - A look's changes to the list apply as it makes them; its cursors move only when it finishes, so an unfinished look's
@@ -25,6 +26,7 @@ import { logger, redact } from "../log.ts";
 import type { AppDb } from "../store/db.ts";
 import { BotError, type BotInput, BotSettings, distinctHue, LIMITS } from "./settings.ts";
 import { identityPrompt, lookPrompt, statePrompt, TELL_HEADER, TELLING, tellMessage } from "./prompts.ts";
+import type { BotAccess, Where } from "./access.ts";
 import type { BotServers, ServerView } from "./servers.ts";
 import { type BotSource, ChatSource, type News } from "./sources.ts";
 import {
@@ -39,13 +41,15 @@ import {
 	type LookAhead,
 	OpportunityError,
 	parseAhead,
+	type BuiltinGrant,
 	parseAppearance,
+	parseBuiltin,
 	parseServers,
 	parseSources,
 	type SourceConfig,
 	type Usage,
 } from "./store.ts";
-import { botToolNames, NOTE_TOOLS } from "./tools.ts";
+import { BOT_TOOLS, botToolNames, NOTE_TOOLS } from "./tools.ts";
 
 const log = logger("bots");
 
@@ -62,9 +66,11 @@ export type BotView = {
 	usage24h: { input: number; output: number; cost: number; cycles: number };
 	sources: SourceConfig[];
 	servers: ServerView[];
+	builtin: BuiltinGrant[];
 	appearance: Appearance;
-	/** Its ongoing chat, once there is one. */
+	/** Its ongoing chat, once there is one, and whether it is answering there now. */
 	chatId: string | null;
+	replying: boolean;
 	/** Times it wrote first since the owner last had its chat open. */
 	unread: number;
 };
@@ -75,9 +81,12 @@ export type BotsDeps = {
 	sessions: () => Sessions;
 	engine: Engine;
 	chatIndex: ChatIndex;
-	/** Every tool of its own a bot can have (src/bots/tools.ts), and the MCP servers it can be given. */
+	/** Every tool of its own a bot can have (src/bots/tools.ts), and those its chat has like any chat (wake_me, ask, show). */
 	tools: readonly ToolRegistration[];
+	chatTools: readonly ToolRegistration[];
+	/** The MCP servers it can be given, and what it may do with them and with the gateway's own tools. */
 	servers: BotServers;
+	access: BotAccess;
 	models: Models;
 	hub: Hub;
 	timezone: string;
@@ -102,6 +111,7 @@ export class Bots {
 	private readonly d: BotsDeps;
 	private readonly settings: BotSettings;
 	readonly servers: BotServers;
+	readonly access: BotAccess;
 	private readonly sources: BotSource[];
 	private readonly chats: ChatSource;
 	private readonly opening = new Map<string, Promise<SessionRow>>();
@@ -109,14 +119,22 @@ export class Bots {
 	private timer: NodeJS.Timeout | undefined;
 	private ticking = false;
 	private stopped = false;
+	private readonly unfollow: () => void;
 
 	constructor(deps: BotsDeps) {
 		this.d = deps;
 		this.store = new BotStore(deps.db);
 		this.servers = deps.servers;
+		this.access = deps.access;
 		this.settings = new BotSettings(deps.profiles, deps.modelExists);
 		this.chats = new ChatSource(() => deps.chatIndex, deps.sessions, deps.profiles);
 		this.sources = [this.chats];
+		// Clients show a bot at work wherever they show it, also while its chat is closed.
+		this.unfollow = deps.hub.subscribeAll((sessionId, e) => {
+			if (e.type !== "run.started" && e.type !== "run.finished") return;
+			const row = deps.sessions().get(sessionId);
+			if (row?.kind === "bot" && row.bot_id && this.store.get(row.bot_id)) this.changed(row.bot_id);
+		});
 	}
 
 	private now(): number {
@@ -141,6 +159,7 @@ export class Bots {
 	/** Looks going on are left to Durable, which continues them at the next start. */
 	stop(): void {
 		this.stopped = true;
+		this.unfollow();
 		if (this.timer) clearInterval(this.timer);
 	}
 
@@ -191,6 +210,10 @@ export class Bots {
 			chat_seen_at: null,
 			mcp: JSON.stringify(input.servers ?? []),
 			ahead: "[]",
+			can_write: input.canWrite ? 1 : 0,
+			background_write: input.backgroundWrite ? 1 : 0,
+			builtin: JSON.stringify(input.builtin ?? []),
+			wake_limit: this.settings.wakes(input.wakeLimit) ?? LIMITS.wakes,
 			created_at: at,
 			updated_at: at,
 		};
@@ -224,6 +247,10 @@ export class Bots {
 		if (input.appearance !== undefined) fields.appearance = JSON.stringify(this.settings.appearance(input.appearance, parseAppearance(row)));
 		if (input.servers !== undefined) fields.mcp = JSON.stringify(input.servers);
 		if (input.reachOut !== undefined) fields.reach_out = input.reachOut ? 1 : 0;
+		if (input.builtin !== undefined) fields.builtin = JSON.stringify(input.builtin);
+		if (input.canWrite !== undefined) fields.can_write = input.canWrite ? 1 : 0;
+		if (input.backgroundWrite !== undefined) fields.background_write = input.backgroundWrite ? 1 : 0;
+		if (input.wakeLimit !== undefined) fields.wake_limit = this.settings.wakes(input.wakeLimit);
 		const interval = this.settings.interval(input.intervalMinutes);
 		const at = this.now();
 		if (interval !== undefined) {
@@ -350,8 +377,10 @@ export class Bots {
 			usage24h: this.store.usageSince(id, at - DAY),
 			sources: parseSources(row),
 			servers: this.servers.view(row),
+			builtin: parseBuiltin(row),
 			appearance: parseAppearance(row),
 			chatId: row.chat_session && this.liveSession(row.chat_session) ? row.chat_session : null,
+			replying: row.chat_session !== null && this.d.sessions().isRunning(row.chat_session),
 			unread: this.store.toldSince(id, row.chat_seen_at ?? 0),
 		};
 	}
@@ -422,13 +451,50 @@ export class Bots {
 		return row && !row.deleted ? row : undefined;
 	}
 
-	/** How a bot's conversation runs: its own model or its profile's, the profile's thinking level, and only its tools. */
+	/** How a bot's conversation runs: its own model or its profile's, the profile's thinking level, its own tools and those turned on for it. */
 	agent(session: SessionRow): AgentChange | undefined {
 		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
 		const profile = bot && this.d.profiles.get(bot.profile);
 		if (!bot || !profile) return undefined;
 		const names = botToolNames(session.kind === "bot-work" ? "work" : "chat", bot);
-		return { model: bot.model ? splitModel(bot.model) : profile.model, thinkingLevel: profile.thinking as AgentChange["thinkingLevel"], cwd: undefined, tools: [...this.d.tools.filter((t) => names.includes(t.name)), ...this.servers.tools(bot)] };
+		const where: Where = session.kind === "bot-work" ? "look" : "chat";
+		const tools = [...this.d.tools.filter((t) => names.includes(t.name)), ...(where === "chat" ? this.d.chatTools : []), ...this.access.tools(bot, where)];
+		return { model: bot.model ? splitModel(bot.model) : profile.model, thinkingLevel: profile.thinking as AgentChange["thinkingLevel"], cwd: undefined, tools: [...new Map(tools.map((t) => [t.name, t])).values()] };
+	}
+
+	/**
+	 * A bot as a profile, for its conversations: the profile it was made from, under its own name and role, with the tool
+	 * groups turned on for it, and in Smart mode unless the owner chose another for its chat. Whatever asks which profile a
+	 * conversation runs as (tools, approvals, Jev) needs to know nothing of bots.
+	 */
+	asProfile(session: SessionRow, profile: Profile): Profile {
+		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
+		if (!bot) return profile;
+		const job = [bot.role, bot.focus].filter(Boolean).join(". ");
+		return { ...profile, displayName: bot.name, description: job.length > 1000 ? `${job.slice(0, 999)}…` : job, toolGroups: this.access.groupNames(bot), approvals: { mode: "smart" } };
+	}
+
+	/** The same with only the gateway's own tool groups, for what its prompt says about them; undefined when it has none. */
+	withBuiltin(session: SessionRow, profile: Profile): Profile | undefined {
+		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
+		const toolGroups = bot ? this.access.groupNames(bot, true) : [];
+		return toolGroups.length ? { ...profile, toolGroups } : undefined;
+	}
+
+	/** The bot's chat with the owner, where what its looks need answered is asked too. */
+	chatOf(session: SessionRow): string | undefined {
+		return session.bot_id ? (this.liveSession(this.store.get(session.bot_id)?.chat_session ?? null)?.id) : undefined;
+	}
+
+	/** How often in a row its chat may be woken. */
+	wakeLimit(session: SessionRow): number | undefined {
+		return session.bot_id ? this.store.get(session.bot_id)?.wake_limit : undefined;
+	}
+
+	/** Until when (ms) a card from a look waits: the look must still have time to end by itself. */
+	lookDeadline(session: SessionRow): number | undefined {
+		const cycle = session.kind === "bot-work" && session.bot_id ? this.store.runningCycle(session.bot_id) : undefined;
+		return cycle && cycle.started_at * 1000 + LIMITS.lookMs * 0.75;
 	}
 
 	private async open(id: string, kind: "bot" | "bot-work"): Promise<SessionRow> {
@@ -476,7 +542,10 @@ export class Bots {
 
 	identity(session: SessionRow, today: string): string | undefined {
 		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
-		return bot && identityPrompt(bot, session.kind === "bot-work" ? "work" : "chat", { today, timezone: this.d.timezone, reachOut: bot.reach_out === 1 });
+		if (!bot) return undefined;
+		const kind = session.kind === "bot-work" ? "work" : "chat";
+		const writes = this.access.writable(bot, kind === "work" ? "look" : "chat").length > 0;
+		return identityPrompt(bot, kind, { today, timezone: this.d.timezone, reachOut: bot.reach_out === 1, writes, writesInChat: this.access.writable(bot, "chat").length > 0 });
 	}
 
 	/** Whether the bot's chat is on the turn that writes to the owner first: its latest message is the look's. */
@@ -495,33 +564,41 @@ export class Bots {
 		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
 		const profile = bot && this.d.profiles.get(bot.profile);
 		if (!bot || !profile) return undefined;
-		return statePrompt({ kind: session.kind === "bot-work" ? "work" : "chat", bot, profile, open: this.store.opportunities(bot.id, "open", 60), closed: this.store.recentlyClosed(bot.id), told: this.store.told(bot.id), servers: this.servers.prompt(bot), ahead: parseAhead(bot), timezone: this.d.timezone });
+		const where: Where = session.kind === "bot-work" ? "look" : "chat";
+		const writable = this.access.writable(bot, where);
+		return statePrompt({ kind: where === "look" ? "work" : "chat", bot, profile, open: this.store.opportunities(bot.id, "open", 60), closed: this.store.recentlyClosed(bot.id), told: this.store.told(bot.id), servers: this.servers.prompt(bot, (name) => writable.includes(`mcp:${name}`), where === "chat"), builtin: this.access.groupNames(bot, true).map((name) => ({ name, write: writable.includes(name) })), ahead: parseAhead(bot), timezone: this.d.timezone });
 	}
 
 	// ── What a bot may do ───────────────────────────────────────────────────────────────────
 
 	/**
-	 * Why a bot may not make a call, or undefined when it may: only its own tools and the MCP tools the owner lets it read
-	 * with (checked now, not when it was offered them), and a look only within its budget.
+	 * Why a bot may not make a call, or undefined when it may: its own tools, and those the owner turned on for it within
+	 * what it may change (checked now, not when it was offered them); and a look only within its budget.
 	 */
 	async refuse(session: SessionRow, tool: string, args: unknown): Promise<string | undefined> {
 		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
 		if (!bot) return "this bot was deleted";
 		const work = session.kind === "bot-work";
 		if (await this.telling(session)) return "you are writing to the owner now: no lookups, just the message";
-		const outside = this.servers.allow(bot, tool, args);
-		if (outside && "refused" in outside) return outside.refused;
-		if (!outside && !botToolNames(work ? "work" : "chat", bot).includes(tool)) return tool === "save_notes" ? "you cannot write all your notes again now; change the lines that differ with edit_notes" : `${tool} is not one of your tools: a bot only reads and keeps its own list`;
+		const own = this.owns(tool);
+		if (own && !botToolNames(work ? "work" : "chat", bot).includes(tool)) return tool === "save_notes" ? "you cannot write all your notes again now; change the lines that differ with edit_notes" : `${tool} is not one of your tools here`;
+		const given = own || (!work && this.d.chatTools.some((t) => t.name === tool)) ? undefined : this.access.check(bot, work ? "look" : "chat", tool, (args ?? {}) as Record<string, unknown>);
+		if (given && "refused" in given) return given.refused;
 		if (!work) return undefined;
 		const cycle = this.store.runningCycle(bot.id);
 		if (!cycle) return "this look is over; reply with one sentence";
-		if (outside?.server) this.store.usedServer(cycle.id, outside.server);
+		if (given?.server) this.store.usedServer(cycle.id, given.server);
 		const steps = this.store.step(cycle.id, await this.used(cycle, session.id));
 		// Saving its notes is always allowed, so a look that must stop leaves itself what it learned.
 		if (NOTE_TOOLS.includes(tool)) return undefined;
 		if (steps > LIMITS.steps) return `you made ${LIMITS.steps} calls in this look, which is the most; update your notes if something changed, and finish`;
 		if (this.store.tokensSince(bot.id, this.now() - DAY).tokens >= bot.daily_tokens) return "today's token budget is used up; update your notes if something changed, and finish";
 		return undefined;
+	}
+
+	/** A tool every bot has, which nobody has to approve. */
+	owns(tool: string): boolean {
+		return BOT_TOOLS.has(tool);
 	}
 
 	/** The chats a bot may read. */

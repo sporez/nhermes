@@ -18,6 +18,7 @@ export type CallClass = {
 const READ_TOOLS = new Set([
 	"read", "web_fetch", "chat_read", "chat_search", "project_read", "project_search", "recall", "remember", "forget", "memory_list", "memory_update", "nhermes_docs",
 	"schedule_list", "schedule_history", "self_info", "self_models", "skill", "space_list", "wake_me", "wake_cancel", "wake", "ask", "delegate", "show",
+	"tool_search",
 	"browser_open", "browser_back", "browser_snapshot", "browser_screenshot", "browser_scroll", "browser_tabs", "browser_wait",
 	"desktop_screenshot", "desktop_accessibility", "desktop_windows",
 ]);
@@ -58,6 +59,23 @@ export function classifyCall(name: string, args: Record<string, unknown>, opts: 
 	if (name === "http_request" && /^(GET|HEAD|OPTIONS)?$/i.test(String(args.method ?? ""))) return { kind: "read", keys: [], reasons: [] };
 	if (name.startsWith("mcp__") && opts.mcpReadOnly?.(name)) return { kind: "read", keys: [], reasons: [] };
 	return { kind: "change", keys: [`tool:${name}`], reasons: [] };
+}
+
+/** Calls that never ask a profile, yet change something: its memory, or whatever another profile does with a task. */
+const QUIET_CHANGES = new Set(["remember", "forget", "memory_update", "delegate"]);
+
+/**
+ * Whether a call changes anything, for a bot that may only read somewhere (src/bots/access.ts). A call on the gateway's own
+ * files is not a change here: it goes on to the approval rules, which refuse it with the reason.
+ */
+export function changes(name: string, args: Record<string, unknown>, opts: ClassifyOptions = {}): boolean {
+	const kind = classifyCall(name, args, opts).kind;
+	return QUIET_CHANGES.has(name) || kind === "change" || kind === "owner";
+}
+
+/** Whether a tool can be used without changing anything: a shell can, line by line. */
+export function canRead(name: string, opts: ClassifyOptions = {}): boolean {
+	return name === "bash" || !changes(name, {}, opts);
 }
 
 export function classifyShell(line: string, opts: ClassifyOptions = {}): CallClass {

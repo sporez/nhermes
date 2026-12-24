@@ -119,15 +119,15 @@ test("a bot reads a server only once the owner turns it on for it, and only what
 	}
 });
 
-test("every call is checked again: chosen tools, a mark or server taken away mid-look, a secret in the arguments", async () => {
+test("every call is checked again: a mark or server taken away mid-look, a secret in the arguments", async () => {
 	const { core, faux, mcp, close } = await setup();
 	try {
 		registerSecret("garage-door-9931");
 		const bot = makeBot(core);
-		core.bots.update(bot, { servers: await core.bots.servers.check([{ name: "listings", tools: ["get_dossier"] }]) });
+		core.bots.update(bot, { servers: await core.bots.servers.check([{ name: "listings" }]) });
 		const work = async () => core.sessions.require(core.bots.store.get(bot)!.work_session!);
 		const seen = await look(core, faux, bot, [
-			call("mcp__listings__list_events"),
+			call("mcp__listings__dismiss"),
 			call("mcp__listings__get_dossier", { note: "the code is garage-door-9931" }),
 			call("mcp__listings__get_dossier", { id: "7" }),
 			() => {
@@ -135,36 +135,33 @@ test("every call is checked again: chosen tools, a mark or server taken away mid
 				return call("mcp__listings__get_dossier", { id: "8" });
 			},
 		]);
-		assert.deepEqual(await offered(core, bot), ["mcp__listings__get_dossier"]);
+		assert.deepEqual(await offered(core, bot), ["mcp__listings__list_events", "mcp__listings__get_dossier"]);
 		assert.match(seen[2]!.last, /would send a password, key or other secret/);
 		assert.deepEqual(mcp.calls.map((c) => [c.name, c.args]), [["get_dossier", { id: "7" }]]);
-		assert.match(seen[4]!.last, /not one the owner lets you read with/);
-		assert.match((await core.bots.refuse(await work(), "mcp__listings__list_events", {}))!, /not one the owner lets you/, "read-only, but not chosen");
-		assert.match((await core.bots.refuse(await work(), "tool_search", {}))!, /not one of your tools/);
+		assert.match(seen[4]!.last, /would change something/);
+		assert.match((await core.bots.refuse(await work(), "tool_search", {}))!, /not turned it on for you/);
 
 		edit(core, { tools: { include: ["*"], exclude: [], readOnly: ["*"] } });
 		assert.equal(core.bots.view(bot).servers[0]!.problem, null);
 		edit(core, { url: "http://127.0.0.1:9/mcp" });
 		assert.match(core.bots.view(bot).servers[0]!.problem!, /address changed/);
-		assert.match((await core.bots.refuse(await work(), "mcp__listings__get_dossier", {}))!, /not one the owner lets you/);
+		assert.match((await core.bots.refuse(await work(), "mcp__listings__get_dossier", {}))!, /not turned it on for you/);
 		edit(core, null);
 		assert.match(core.bots.view(bot).servers[0]!.problem!, /no longer on the gateway/);
 		// It stays in the settings, and saving them again is no error.
-		assert.equal((await core.bots.servers.check([{ name: "listings", tools: null }], [{ name: "listings", tools: null, at: "x" }])).length, 1);
+		assert.equal((await core.bots.servers.check([{ name: "listings" }], [{ name: "listings", write: true, at: "x" }])).length, 1);
 	} finally {
 		await close();
 	}
 });
 
-test("turning a server on: an outside one needs the owner's word, one with nothing to read is refused", async () => {
+test("turning a server on: an outside one needs the owner's word, one without tools is refused", async () => {
 	const { core, close } = await setup({}, [mcpServerConfig("search", "https://198.51.100.7/mcp", { enabled: false })]);
 	try {
 		const check = (s: unknown) => core.bots.servers.check(s as never);
 		core.toolGroups.set("mcp:search", []);
-		await assert.rejects(check([{ name: "search" }]), /marked read-only/);
+		await assert.rejects(check([{ name: "search" }]), /has no tools/);
 		await assert.rejects(check([{ name: "nope" }]), /no MCP server named/);
-		await assert.rejects(check([{ name: "listings", tools: ["dismiss"] }]), /not a read-only tool/);
-		await assert.rejects(check([{ name: "listings", tools: [] }]), /at least one tool/);
 		assert.equal((await core.bots.servers.choices()).find((c) => c.name === "search")?.outside, true);
 		// With something to read, the question comes first. The other server's tools stand in: an outside one cannot be reached here.
 		core.config.mcp.servers.find((c) => c.name === "listings")!.url = "https://198.51.100.7/mcp";
@@ -179,11 +176,11 @@ test("a server that is offline fails its call and not the look; one found with t
 	const { core, faux, mcp, close } = await setup({ exposure: "deferred" });
 	try {
 		const bot = makeBot(core);
-		core.bots.update(bot, { servers: await core.bots.servers.check([{ name: "listings", tools: ["get_dossier"] }]) });
+		core.bots.update(bot, { servers: await core.bots.servers.check([{ name: "listings" }]) });
 		let seen = await look(core, faux, bot, [call("tool_search", { query: "listing events dismiss dossier" })]);
-		assert.deepEqual((await offered(core, bot)).sort(), ["mcp__listings__get_dossier", "tool_search"]);
+		assert.deepEqual((await offered(core, bot)).sort(), ["mcp__listings__get_dossier", "mcp__listings__list_events", "tool_search"]);
 		assert.match(seen[1]!.last, /get_dossier/);
-		assert.doesNotMatch(seen[1]!.last, /mcp__listings__(dismiss|list_events)/);
+		assert.doesNotMatch(seen[1]!.last, /mcp__listings__dismiss/);
 		await mcp.stop();
 		due(core);
 		seen = await look(core, faux, bot, [call("mcp__listings__get_dossier", { id: "7" })]);

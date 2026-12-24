@@ -1,0 +1,196 @@
+// What a bot may change (src/bots/access.ts): nothing until the owner lets it; then only with the servers and tool groups
+// whose own switch is on, in its chat, and in its background looks only when that is on too. A wake-up it set in its chat
+// is the chat. What is let through meets the approvals every profile has, asked in the bot's chat.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type AssistantMessage, fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import type { JsonObject } from "@earendil-works/pi-durable";
+import type { Core } from "../../src/app.ts";
+import { changes, canRead } from "../../src/core/classify.ts";
+import { collect, fauxModels, mcpServerConfig, tempDir, testConfig, testCore } from "../helpers.ts";
+import { FakeMcpServer } from "../mcp/server.ts";
+
+const TUNING = { connectBudgetMs: 2000, probeBudgetMs: 300, probeGapMs: 0, pingTimeoutMs: 300, backoffBaseMs: 20, backoffCapMs: 80 };
+const reply = (text: string) => fauxAssistantMessage([fauxText(text)]);
+const call = (name: string, args: JsonObject = {}) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
+const START = "mcp__threads__start_thread";
+const LIST = "mcp__threads__list_threads";
+
+type Msg = { role: string; content: string | { text?: string }[] };
+const textOf = (m: Msg | undefined) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((b) => b.text ?? "").join("\n"));
+
+async function setup() {
+	const t = await tempDir();
+	const mcp = await FakeMcpServer.start([{ name: "list_threads", description: "What is going on" }, { name: "start_thread", description: "Starts work" }]);
+	mcp.eventTypes = [{ name: "thread.done", description: "A thread finished", inputSchema: { type: "object" } }];
+	const { models, faux } = fauxModels();
+	const config = testConfig(t.dir, undefined, { mcp: { servers: [mcpServerConfig("threads", mcp.url, { tools: { include: ["*"], exclude: [], readOnly: ["list_*"] } })] } });
+	const core = await testCore(t.dir, { models, config, mcpTuning: TUNING, botTickMs: 0, wakePollMs: 10 });
+	await new Promise<void>((resolve) => {
+		const check = () => (core.toolGroups.get("mcp:threads")?.length && core.mcp.snapshot("threads")?.events.length ? resolve() : undefined);
+		core.mcp.onToolsChanged(check);
+		core.mcp.onStateChanged(check);
+		check();
+	});
+	const id = core.bots.create({ profile: "main", name: "Dev", role: "Developer", focus: "Keep the builds green" }).row.id;
+	const chat = (await core.bots.ensureChat(id)).id;
+	/** What each model call was sent last, whichever of the bot's conversations it is in. */
+	const seen: string[] = [];
+	const prompts: string[] = [];
+	const answer = (...steps: AssistantMessage[]) => {
+		seen.length = prompts.length = 0;
+		faux.setResponses([...steps, reply("Done."), reply("Done.")].map((s) => (cx: { messages: unknown[] }) => (seen.push(textOf((cx.messages as Msg[]).findLast((m) => m.role !== "system"))), prompts.push(JSON.stringify(cx.messages)), s)) as never);
+	};
+	const say = async (...steps: AssistantMessage[]) => {
+		answer(...steps);
+		const ev = collect(core.hub, chat);
+		await core.sessions.submit(chat, "Please start on the build");
+		await ev.until((e) => e.type === "run.finished");
+		ev.off();
+		return seen.slice(1);
+	};
+	const look = async (...steps: AssistantMessage[]) => {
+		answer(...steps);
+		core.bots.reflectNow(id);
+		await core.bots.idle();
+		return seen.slice(1);
+	};
+	const give = async (o: { write?: boolean; server?: boolean; background?: boolean }) =>
+		core.bots.update(id, { canWrite: o.write, backgroundWrite: o.background, servers: await core.bots.servers.check([{ name: "threads", write: o.server }]) });
+	return { core, faux, mcp, id, chat, seen, prompts, answer, say, look, give, close: async () => (await core.close(), await mcp.stop(), await t.cleanup()) };
+}
+/** Answers every request in a chat, and counts them. */
+function answering(core: Core, sessionId: string, choice: "once" | "deny") {
+	const asked: string[] = [];
+	const off = core.hub.subscribe(sessionId, (_sid, e) => {
+		if (e.type !== "approval.requested") return;
+		assert.deepEqual(e.request.choices, ["once", "deny"], "nothing is allowed for the rest of a chat that never ends");
+		asked.push(e.request.toolName);
+		queueMicrotask(() => core.approvals.answer(e.request.requestId, choice));
+	});
+	return { asked, off };
+}
+
+test("three switches: the bot's, the server's, and the one for its own looks", async () => {
+	const s = await setup();
+	try {
+		const { asked } = answering(s.core, s.chat, "once");
+		const started = () => s.mcp.calls.filter((c) => c.name === "start_thread").length;
+		await s.give({});
+		assert.match((await s.say(call(START), call(LIST)))[0]!, /only read with this|tool_unavailable|not available|not found/i, "it only reads");
+		await s.give({ write: true });
+		assert.match((await s.core.bots.refuse(s.core.sessions.require(s.chat), START, {}))!, /lets you only read with this/, "the server's own switch is off");
+		await s.give({ server: true });
+		s.core.bots.update(s.id, { canWrite: false });
+		assert.match((await s.core.bots.refuse(s.core.sessions.require(s.chat), START, {}))!, /lets you only read with this/, "the bot's switch is off");
+		assert.deepEqual([started(), asked.length], [0, 0], "nothing went out and nobody was asked");
+
+		await s.give({ write: true, server: true });
+		await s.say(call(START));
+		assert.deepEqual([started(), asked], [1, [START]], "in its chat, as any profile's change: Smart without a reviewer asks");
+		assert.match(s.prompts[0]!, /You can make changes, with what is marked/);
+
+		await s.look(call(START));
+		assert.equal(started(), 1, "never in a look of its own");
+		assert.match(s.prompts[0]!, /In a look of your own you only read/);
+		const work = s.core.sessions.require(s.core.bots.store.get(s.id)!.work_session!);
+		assert.match((await s.core.engine.agentModel(work.conversation_id)).tools.join(), new RegExp(LIST));
+		assert.doesNotMatch((await s.core.engine.agentModel(work.conversation_id)).tools.join(), new RegExp(START));
+
+		await s.give({ write: true, server: true, background: true });
+		await s.look(call(START));
+		assert.deepEqual([started(), asked], [2, [START, START]], "until the owner turns that on; its card is in the bot's chat");
+	} finally {
+		await s.close();
+	}
+});
+
+test("a denied change is not made; a bot is Smart whatever its profile is, unless the owner says otherwise for its chat", async () => {
+	const s = await setup();
+	try {
+		await s.give({ write: true, server: true });
+		assert.equal(s.core.profiles.get("main")!.approvals.mode, "yolo");
+		const { asked, off } = answering(s.core, s.chat, "deny");
+		assert.match((await s.say(call(START)))[0]!, /not approved|did not approve|denied/i);
+		assert.deepEqual([s.mcp.calls.length, asked.length], [0, 1]);
+		off();
+		s.core.sessions.setMode(s.chat, "yolo");
+		await s.say(call(START));
+		assert.equal(s.mcp.calls.length, 1, "nobody is asked in YOLO");
+		const me = s.core.sessions.profileOf(s.core.sessions.require(s.chat).conversation_id)!;
+		assert.deepEqual([me.name, me.displayName, me.description, me.toolGroups], ["main", "Dev", "Developer. Keep the builds green", ["mcp:threads"]]);
+	} finally {
+		await s.close();
+	}
+});
+
+test("a wake-up for a server's event is the chat going on: it may change things there, as often in a row as the owner lets it", async () => {
+	const s = await setup();
+	try {
+		await s.give({ write: true, server: true });
+		s.core.bots.update(s.id, { wakeLimit: 1 });
+		s.core.sessions.setMode(s.chat, "yolo");
+		const wait = () => call("wake_me", { on: { server: "threads", events: ["thread.done"] }, note: "Start the next one." });
+		await s.say(wait());
+		assert.match(s.prompts[0]!, /thread\.done/, "it is told what it can wait for");
+		assert.equal(s.core.wakeUps.list(s.chat).length, 1);
+		const ev = collect(s.core.hub, s.chat);
+		s.answer(call(START), wait());
+		s.mcp.report("thread.done", {});
+		await ev.until((e) => e.type === "run.finished");
+		ev.off();
+		assert.deepEqual(s.mcp.calls.map((c) => c.name), ["start_thread"]);
+		assert.match(s.seen.at(-1)!, /woken 1 times in a row/);
+		assert.equal(s.core.wakeUps.list(s.chat).length, 0);
+	} finally {
+		await s.close();
+	}
+});
+
+test("a bot says it is replying from the start of an answer to its end, also when nobody has its chat open", async () => {
+	const s = await setup();
+	try {
+		const said: boolean[] = [];
+		s.core.hub.onGlobal((e) => {
+			if (e.type === "bot.changed" && e.botId === s.id) said.push(s.core.bots.view(s.id).replying);
+		});
+		await s.say(call(LIST));
+		assert.equal(said[0], true);
+		assert.equal(said.at(-1), false);
+		assert.equal(s.core.bots.view(s.id).replying, false);
+	} finally {
+		await s.close();
+	}
+});
+
+test("the gateway's own tools are switches like the servers: off, to read, to change", async () => {
+	const s = await setup();
+	try {
+		const { access } = s.core.bots;
+		const chat = s.core.sessions.require(s.chat);
+		const may = (tool: string, args: JsonObject) => s.core.bots.refuse(chat, tool, args);
+		assert.match((await may("bash", { command: "uptime" }))!, /not turned it on/);
+		assert.throws(() => access.checkBuiltin([{ name: "shell" }]), /reads your chats/);
+		assert.throws(() => access.checkBuiltin([{ name: "mcp:threads" }]), /no built-in tools named/);
+		s.core.bots.update(s.id, { builtin: access.checkBuiltin([{ name: "shell", allowOutside: true }, { name: "files" }, { name: "delegate" }, { name: "memory" }]) });
+		assert.equal(await may("bash", { command: "uptime" }), undefined);
+		for (const [tool, args] of [["bash", { command: "rm -rf build" }], ["bash", { command: "uptime; touch x" }], ["write", { path: "a", content: "b" }], ["delegate", { profile: "ops", task: "do it" }], ["remember", { text: "x" }]] as const)
+			assert.match((await may(tool, args as JsonObject))!, /lets you only read/, `${tool} ${JSON.stringify(args)}`);
+		s.core.bots.update(s.id, { canWrite: true, builtin: access.checkBuiltin([{ name: "shell", write: true }], [{ name: "shell" }]) });
+		assert.equal(await may("bash", { command: "rm -rf build" }), undefined);
+		assert.match((await may("write", { path: "a", content: "b" }))!, /not turned it on/);
+		await s.say(call("bash", { command: "echo from the workspace" }));
+		assert.match(s.seen.at(-1)!, /from the workspace/);
+		assert.match(s.prompts[0]!, /Ground rules/, "with the gateway's own tools come the ground rules");
+	} finally {
+		await s.close();
+	}
+});
+
+test("what counts as a change", () => {
+	const mcpReadOnly = (n: string) => n === LIST;
+	assert.deepEqual([LIST, START, "tool_search", "read", "write", "delegate", "remember", "wake_me"].map((n) => changes(n, {}, { mcpReadOnly })), [false, true, false, false, true, true, true, false]);
+	assert.equal(changes("bash", { command: "ls -la | head" }), false);
+	assert.equal(changes("gateway_reload", {}), true);
+	assert.deepEqual(["bash", "write", "web_fetch"].map((n) => canRead(n)), [true, false, true]);
+});

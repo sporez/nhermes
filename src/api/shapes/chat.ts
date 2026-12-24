@@ -72,7 +72,7 @@ export async function sessionJson(core: Core, row: SessionRow) {
 		model,
 		thinking,
 		mode: row.mode,
-		effectiveMode: row.mode ?? profile?.approvals.mode ?? null,
+		effectiveMode: row.mode ?? (row.bot_id ? core.sessions.profileOf(row.conversation_id) : profile)?.approvals.mode ?? null,
 		approvalsWaiting: core.approvals.pendingFor(row.id).length,
 		parentId: row.parent_id,
 		projectId: row.project_id,

@@ -51,8 +51,14 @@ export type AgentDeps = {
 	mcpTool?: (name: string) => { server: string; tool: string; readOnly: boolean } | undefined;
 	/** Which profiles may use which keys: a web request naming a key its profile lacks asks the owner to give it (src/core/profile-keys.ts). */
 	profileKeys?: () => ProfileKeys;
-	/** Persistent bots' conversations: who they are told to be, and why they may not make a call (src/bots/bots.ts). */
-	bots?: () => { identity(row: SessionRow, today: string): string | undefined; refuse(row: SessionRow, tool: string, args: unknown): Promise<string | undefined> };
+	/** Persistent bots' conversations: who they are told to be, why they may not make a call, and which calls are their own (src/bots/bots.ts). */
+	bots?: () => {
+		identity(row: SessionRow, today: string): string | undefined;
+		withBuiltin(row: SessionRow, profile: Profile): Profile | undefined;
+		refuse(row: SessionRow, tool: string, args: unknown): Promise<string | undefined>;
+		owns(tool: string): boolean;
+		lookDeadline(row: SessionRow): number | undefined;
+	};
 };
 
 /** Messages in a chat that the gateway wrote, not the owner (delegation reports, scheduled prompts, wake-ups). */
@@ -162,8 +168,15 @@ export function personaExtension(deps: AgentDeps): Extension {
 					const sessions = deps.sessions();
 					const row = sessions.byConversation(input.conversationId as number);
 					const profile = sessions.profileOf(input.conversationId as number);
-					if (row?.bot_id) return deps.bots?.().identity(row, today(deps.timezone));
 					if (!profile || !row) return undefined;
+					if (row.bot_id) {
+						// Who it is, and with the gateway's own tools what any profile is told about them.
+						const identity = deps.bots?.().identity(row, today(deps.timezone));
+						const tooled = deps.bots?.().withBuiltin(row, profile);
+						if (!identity || !tooled) return identity;
+						const p = await personaParts(deps, tooled, row.id);
+						return [identity, p.groundRules, ...p.generated].filter(Boolean).join("\n\n");
+					}
 					return personaText(deps, profile, row.id);
 				},
 				{ tag: false },
@@ -211,10 +224,11 @@ export function guardExtension(deps: AgentDeps): Extension {
 					const sessions = deps.sessions();
 					const row = sessions.byConversation(api.conversationId as number);
 					const profile = sessions.profileOf(api.conversationId as number);
-					// A persistent bot has its own few tools and nothing else, whatever its profile may do.
+					// A persistent bot: first whether the owner lets it do this at all, then the rules every profile has.
 					if (row?.bot_id) {
 						const why = deps.bots ? await deps.bots().refuse(row, call.name, call.arguments) : "bots are not available";
-						return why ? { block: why } : undefined;
+						if (why) return { block: why };
+						if (deps.bots!().owns(call.name)) return undefined;
 					}
 					if (!row || !profile) return { block: "this conversation has no profile" };
 					const approvals = deps.approvals();
@@ -223,6 +237,7 @@ export function guardExtension(deps: AgentDeps): Extension {
 					const mode = workMode(deps, row.id);
 					const root = sessions.get(attention);
 					const job = root?.kind === "job";
+					const forGood = Boolean(root?.bot_id);
 					const source = root?.source ?? "";
 					const fromMember = source.startsWith("member:");
 					// The owner's own chat relayed from their client on a member (memberSource in src/federation/members.ts):
@@ -251,8 +266,9 @@ export function guardExtension(deps: AgentDeps): Extension {
 								profile: profile.name,
 								toolName: call.name,
 								...card,
-								// Nobody watches a scheduled run: its card waits (and notifies) until the task comes due again.
-								...(job ? { unattended: { until: deps.deadline?.(attention) } } : {}),
+								// Nobody watches a scheduled run: its card waits (and notifies) until the task comes due again. A
+								// bot's look nobody watches either: its card waits in the bot's chat while the look can.
+								...(job ? { unattended: { until: deps.deadline?.(attention) } } : row.kind === "bot-work" ? { unattended: { until: deps.bots?.().lookDeadline(row) } } : {}),
 							},
 							signal,
 						);
@@ -309,8 +325,9 @@ export function guardExtension(deps: AgentDeps): Extension {
 						command: config ? (deps.describeConfig?.(profile, call.name, args) ?? decision.command) : decision.command,
 						description: `${delegated(decision.description)}${note}`,
 						keys: decision.keys,
-						choices: decision.choices,
-						...(decision.chatLabel ? { chatLabel: decision.chatLabel } : {}),
+						// A bot's chat never ends, so "for the rest of this chat" would be for good: each change is answered by itself.
+						choices: forGood ? decision.choices.filter((c) => c !== "chat") : decision.choices,
+						...(decision.chatLabel && !forGood ? { chatLabel: decision.chatLabel } : {}),
 					}, signal);
 					log.info("approval", { session: row.id, tool: call.name, keys: decision.keys, choice });
 					if (reviewId !== undefined) deps.reviewLog?.ownerAnswered(reviewId, choice);

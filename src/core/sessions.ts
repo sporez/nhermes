@@ -134,6 +134,7 @@ export class Sessions {
 	private readonly agentFor: (profile: Profile, scope?: ChatScope) => AgentChange;
 	private remote: RemoteSessionHooks | undefined;
 	private botAgent: ((row: SessionRow) => AgentChange | undefined) | undefined;
+	private botProfile: ((row: SessionRow, profile: Profile) => Profile) | undefined;
 	private readonly modelOutcome: LiveHooks["onModelOutcome"];
 	private readonly titles: ChatTitles;
 	private sweep: NodeJS.Timeout | undefined;
@@ -168,7 +169,8 @@ export class Sessions {
 
 	profileOf(convId: ConvId): Profile | undefined {
 		const row = this.byConversation(convId);
-		return row ? this.profiles.get(row.profile) : undefined;
+		const profile = row && this.profiles.get(row.profile);
+		return row?.bot_id && profile ? (this.botProfile?.(row, profile) ?? profile) : profile;
 	}
 
 	async create(profileName: string, opts: CreateOptions = {}): Promise<SessionRow> {
@@ -179,9 +181,10 @@ export class Sessions {
 		return this.register(convId, profile.name, opts);
 	}
 
-	/** How a persistent bot's conversation runs (src/bots/bots.ts `agent`), set once the bots exist. */
-	setBotAgent(fn: (row: SessionRow) => AgentChange | undefined): void {
-		this.botAgent = fn;
+	/** How a persistent bot's conversation runs, and the bot as a profile (src/bots/bots.ts), set once the bots exist. */
+	setBots(b: { agent: (row: SessionRow) => AgentChange | undefined; profile: (row: SessionRow, profile: Profile) => Profile }): void {
+		this.botAgent = b.agent;
+		this.botProfile = b.profile;
 	}
 
 	/** A persistent bot's conversation: made without tools, then given the bot's own by `followProfile`. */

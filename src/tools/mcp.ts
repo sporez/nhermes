@@ -99,9 +99,9 @@ export function resultContent(result: CallToolResult, maxBytes: number, args: un
 	return [...out, ...images];
 }
 
-/** The events a server reports, for a profile that can wait for them (wake_me). Descriptions are the server's text: quoted, as data. */
-function eventLines(profile: Profile, events: McpEventType[] | undefined): string[] {
-	if (!events?.length || !profile.toolGroups.includes("schedule")) return [];
+/** The events a server reports, for whoever can wait for them (wake_me). Descriptions are the server's text: quoted, as data. */
+export function eventLines(events: McpEventType[] | undefined): string[] {
+	if (!events?.length) return [];
 	return [
 		"  It reports events; to be woken by one instead of checking again and again, use wake_me with `on`:",
 		...events.map((e) => {
@@ -246,9 +246,17 @@ export class McpTools {
 	 * The profile's MCP servers, for its prompt: names and the owner's descriptions only, never live status, so
 	 * the prompt changes only when the configuration does (and once, when a server's tools first become known).
 	 */
+	/** The events a server reports, of those the owner exposes; none while it is turned off. */
+	events(server: string): McpEventType[] | undefined {
+		const c = this.d.configs().find((x) => x.name === server);
+		if (c) return c.enabled ? this.d.servers.snapshot(c.name)?.events.filter((e) => exposed(c, e.name)) : undefined;
+		return this.d.shared?.roster.list().find((e) => e.localName === server)?.view.events;
+	}
+
 	promptPart(): PromptPart {
 		return (profile) => {
 			const lines: string[] = [];
+			const waits = profile.toolGroups.includes("schedule");
 			for (const c of this.d.configs()) {
 				if (!profile.toolGroups.includes(`mcp:${c.name}`)) continue;
 				const about = c.description ? JSON.stringify(c.description) : "no description";
@@ -256,7 +264,7 @@ export class McpTools {
 				if (!c.enabled) note = " It is turned off by the owner, so its tools are not available.";
 				else if (!this.d.servers.snapshot(c.name)) note = " No tools known yet: it has not connected since it was added. If a task needs it, say so.";
 				else if (c.exposure === "deferred") note = " Its tools are not listed up front: find them with tool_search.";
-				lines.push(`- ${c.name}: ${about}.${note}`, ...eventLines(profile, c.enabled ? this.d.servers.snapshot(c.name)?.events.filter((e) => exposed(c, e.name)) : undefined));
+				lines.push(`- ${c.name}: ${about}.${note}`, ...(waits ? eventLines(this.events(c.name)) : []));
 			}
 			for (const e of this.d.shared?.roster.list() ?? []) {
 				if (!profile.toolGroups.includes(`mcp:${e.localName}`)) continue;
@@ -264,7 +272,7 @@ export class McpTools {
 				let note = ` Runs on ${e.home}; if ${e.home} is offline its tools fail without doing anything.`;
 				if (!e.view.toolsKnown) note += ` No tools known yet: ${e.home} has not reported any. If a task needs it, say so.`;
 				else if (e.view.deferred) note += " Its tools are not listed up front: find them with tool_search.";
-				lines.push(`- ${e.localName}: ${about}.${note}`, ...eventLines(profile, e.view.events));
+				lines.push(`- ${e.localName}: ${about}.${note}`, ...(waits ? eventLines(this.events(e.localName)) : []));
 			}
 			if (lines.length === 0) return undefined;
 			return [

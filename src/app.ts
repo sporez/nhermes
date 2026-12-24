@@ -66,6 +66,7 @@ import { scheduleFeature } from "./tools/schedule.ts";
 import { webFeature } from "./tools/web.ts";
 import { restoreWakeUps, wakeFeature } from "./tools/wake.ts";
 import { Bots } from "./bots/bots.ts";
+import { BotAccess } from "./bots/access.ts";
 import { BotServers } from "./bots/servers.ts";
 import { botsFeature } from "./bots/tools.ts";
 import { Browsers } from "./computer/browser.ts";
@@ -218,13 +219,15 @@ export async function loadModels(config: Config): Promise<Models> {
 }
 
 /** The root session a run belongs to: where its owner is attending (delegations route approvals there). */
-function rootSession(sessions: Sessions, id: string): string {
+function rootSession(sessions: Sessions, id: string, bots?: Bots): string {
 	let row = sessions.get(id);
 	for (let i = 0; row?.parent_id && i < 20; i++) {
 		const parent = sessions.get(row.parent_id);
 		if (!parent) break;
 		row = parent;
 	}
+	// A bot's background looks are never shown: what they need answered is asked in its chat.
+	if (row?.kind === "bot-work") return bots?.chatOf(row) ?? row.id;
 	return row?.id ?? id;
 }
 
@@ -339,7 +342,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		for (const name of names) hub.publishGlobal({ type: "mcp.changed", name });
 	});
 	sharedMcp = new SharedMcp({ servers: mcp, configs: () => config.mcp.servers, members });
-	mcpTools = new McpTools({ servers: mcp, toolGroups, configs: () => config.mcp.servers, noCards: (id) => Boolean(sessions?.byConversation(id)?.bot_id), shared: { roster: mcpRoster, call: (entry, tool, args, opts) => callShared(members, entry, tool, args, opts) } });
+	mcpTools = new McpTools({ servers: mcp, toolGroups, configs: () => config.mcp.servers, noCards: (id) => sessions?.byConversation(id)?.kind === "bot-work", shared: { roster: mcpRoster, call: (entry, tool, args, opts) => callShared(members, entry, tool, args, opts) } });
 	const mcpEvents: McpEventSource = mcpEventSource({ servers: mcp, configs: () => config.mcp.servers, roster: mcpRoster, members });
 	mcpRoster.onChange(() => mcpTools?.republish());
 	mcp.onToolsChanged(() => mcpTools?.republish());
@@ -354,7 +357,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		// The guard's own rule (deps is the guard's, below; this runs only once a delegate call is made).
 		workMode: (id) => workMode(deps, id),
 		approvals: () => approvals,
-		attentionSession: (id) => rootSession(sessions!, id),
+		attentionSession: (id) => rootSession(sessions!, id, bots),
 		members: () => members,
 		stopped: async (conversationId, text, call) => {
 			const row = sessions!.byConversation(conversationId);
@@ -410,7 +413,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		skillsFeature(late, skills),
 		selfFeature(late, selfServices),
 		cardsFeature(late),
-		askFeature(late, { approvals: () => approvals, attentionSession: (id) => rootSession(sessions!, id), deadline: (id) => scheduler?.questionDeadline(id) }),
+		askFeature(late, { approvals: () => approvals, attentionSession: (id) => rootSession(sessions!, id, bots), deadline: (id) => scheduler?.questionDeadline(id) }),
 		scheduleFeature(late, () => scheduler!, () => notifier),
 		wakeFeature(late, { wakeUps: () => wakeUps, events: mcpEvents, now: options.wakeClock, pollMs: options.wakePollMs }),
 		webFeature(late),
@@ -448,13 +451,13 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		approvals: () => approvals,
 		timezone: config.timezone,
 		promptParts,
-		attentionSession: (id) => rootSession(sessions!, id),
+		attentionSession: (id) => rootSession(sessions!, id, bots),
 		delegationChain: (id) => {
 			const out: Profile[] = [];
 			let row = sessions!.get(id);
 			for (let i = 0; row?.parent_id && i < 20; i++) {
 				row = sessions!.get(row.parent_id);
-				const b = row ? profiles.get(row.profile) : undefined;
+				const b = row ? sessions!.profileOf(row.conversation_id) : undefined;
 				if (b) out.push(b);
 			}
 			return out;
@@ -491,8 +494,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			env: async (convId, cwd) => {
 				const row = sessions?.byConversation(convId);
 				const profile = sessions?.profileOf(convId);
-				// A bot's tools touch no files or shell: never a reason to connect to its profile's host.
-				if (row?.bot_id) return new NodeExecutionEnv({ cwd: config.dataDir, shellEnv: {} });
+				// Without the gateway's own tools a bot touches no files or shell: no reason to connect to its profile's host.
+				if (row?.bot_id && !(profile && bots?.withBuiltin(row, profile))) return new NodeExecutionEnv({ cwd: config.dataDir, shellEnv: {} });
 				if (profile && HostEnvs.isRemote(profile)) return hosts.env(profile);
 				return new NodeExecutionEnv({ cwd: cwd ?? profile?.workspace ?? config.dataDir, shellEnv: scrubbedShellEnv() as NodeJS.ProcessEnv });
 			},
@@ -550,8 +553,10 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	if (folded.length > 0) log.info("moved profile overrides into config.yaml", { profiles: folded });
 
 	// Before any run resumes, so a bot's conversation finds its prompt and tools.
-	bots = new Bots({ db, profiles, sessions: late.sessions, engine, chatIndex, tools: botFeature.bots ?? [], servers: new BotServers({ configs: () => config.mcp.servers, shared: () => mcpRoster.list(), servers: mcp, mcpTools: () => mcpTools!, toolGroups }), models, hub, timezone: config.timezone, modelExists: selfServices.modelExists, usesSignIn: (p) => logins.usesSignIn(p), tickMs: options.botTickMs });
-	sessions.setBotAgent((row) => bots?.agent(row));
+	const botServers = new BotServers({ configs: () => config.mcp.servers, shared: () => mcpRoster.list(), servers: mcp, mcpTools: () => mcpTools!, toolGroups });
+	const waking = (toolGroups.get("schedule") ?? []).filter((t) => t.name === "wake_me" || t.name === "wake_cancel");
+	bots = new Bots({ db, profiles, sessions: late.sessions, engine, chatIndex, tools: botFeature.bots ?? [], chatTools: [...waking, ...alwaysTools], servers: botServers, access: new BotAccess({ toolGroups, mcpTools: () => mcpTools!, servers: botServers }), models, hub, timezone: config.timezone, modelExists: selfServices.modelExists, usesSignIn: (p) => logins.usesSignIn(p), tickMs: options.botTickMs });
+	sessions.setBots({ agent: (row) => bots?.agent(row), profile: (row, profile) => bots?.asProfile(row, profile) ?? profile });
 	push.start();
 	engine.resume();
 	const reattached = await sessions.attachBusy();

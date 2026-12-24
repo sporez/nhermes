@@ -169,9 +169,9 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `rooms.disband` | `DELETE /rooms/:id` | | Stops the turn going and closes the room for good; its log and sessions stay. `{room}` |
 | `bots.list` | `GET /bots` | | `{items: [Bot]}`, oldest first. See Bots (feature `bots`) |
 | `bots.get` | `GET /bots/:id` | | `{bot}` |
-| `bots.create` | `POST /bots` | | `profileId`, `name`, `role?`, `focus?`, `model?` (`"provider/id"`; null follows the profile), `intervalMinutes?` (60; 5 to 10080), `sources?` (default: the profile's own chats), `dailyTokens?` (5000000 when its model's provider is signed in to, 1000000 when it takes a key), `appearance?`, `reachOut?` (true), `mcpServers?`, `enabled?`. `{bot}`. Its first look is at once |
+| `bots.create` | `POST /bots` | | `profileId`, `name`, `role?`, `focus?`, `model?` (`"provider/id"`; null follows the profile), `intervalMinutes?` (60; 5 to 10080), `sources?` (default: the profile's own chats), `dailyTokens?` (5000000 when its model's provider is signed in to, 1000000 when it takes a key), `appearance?`, `reachOut?` (true), `mcpServers?`, `builtinTools?`, `canWrite?` (false), `backgroundWrite?` (false), `wakeLimit?` (5), `enabled?`. `{bot}`. Its first look is at once |
 | `bots.update` | `PATCH /bots/:id` | | The same fields; `enabled: false` pauses (stopping a cycle going) and `true` resumes. `{bot}` |
-| `bots.servers` | `GET /bot-servers` | | The MCP servers a bot can be given: `{items: [{name, description, home, state, outside, toolCount, readable: [{name, description}]}]}` (feature `bots.mcp`; see Bots) |
+| `bots.servers` | `GET /bot-servers` | | What a bot can be given: the MCP servers, `items: [{name, description, home, state, outside, toolCount, readable: [{name, description}], writable: [{name, description}]}]`, and the gateway's own tool groups, `builtin: [{name, label, description, outside, readable: [name], writable: [name]}]` (features `bots.mcp`, `bots.write`; see Bots) |
 | `bots.chat` | `POST /bots/:id/chat` | | The bot's one ongoing chat, made if there is none: `{session}`. From there it is an ordinary chat (`sessions.subscribe`, `sessions.submit`, `sessions.turns`, …) (feature `bots.chat`) |
 | `bots.seen` | `POST /bots/:id/seen` | | The owner has the bot's chat open: `unread` becomes 0. `{bot}` |
 | `bots.delete` | `DELETE /bots/:id` | | `{}`. Its chat, opportunities and history go with it; its profile is untouched |
@@ -838,16 +838,28 @@ Open a new chat with that profile with `message` as the draft; nothing is sent u
   is looking through the chats) or `error` (its profile was removed, or three looks in a row failed); `statusText` says it
   in words, including a reached daily budget or a wait for running chats. `nextRunAt` is null while paused. The chat works
   in every state; only the background looks stop.
+- `replying`: it is answering in its chat now, whoever or whatever started that; `bot.updated` says when it begins and ends.
+  `state` is about its background looks.
 - `sources`: today only `{kind: "chats", profileIds}`: the owner's chats with those profiles of this gateway, as Recent
   chats chooses them (no scheduled tasks, delegated work, group chats, archived, quick or project chats, chats with a
   member's profile or work a member started), never a chat with memory off.
-- `mcpServers` (feature `bots.mcp`): the MCP servers it may look things up in, read-only, none by default: `[{name, tools,
-  description, home, state, problem}]`. Send `[{name, tools?}]` for the whole list: `tools` names some of the server's
-  `readable` tools, or null for every tool marked read-only, also ones marked later. Any server of the gateway will do, whether
-  or not the bot's profile has it. One that is `outside` the owner's network needs `allowOutside: true` when it is turned
-  on, after asking the owner: what the bot looks up there leaves their machines, and it reads their chats; without it the
-  answer is `invalid_params`. `problem` says in words why a server cannot be used now (removed, turned off, its address
-  changed, nothing read-only), else null; the setting stays. `sources` does not touch this list.
+- **What it may change** (feature `bots.write`): three switches, all off for a new bot. `canWrite`: it may make changes at all. Each
+  server's and tool group's own `write`: with that one. `backgroundWrite`: also in its background looks; without it a look
+  only reads, and suggests what it would do. Its chat is never the background, also when a wake-up it set there (`wake_me`)
+  goes off; `wakeLimit` (0 to 20) is how often in a row that may happen before the owner writes. What is allowed here then
+  meets the usual approvals, in the mode of the bot's chat (`sessions.update` `mode`; `smart` when none is set, whatever its
+  profile's mode is). A look's request is asked in the bot's chat, for 45 minutes at most. A bot's
+  request never offers `chat`: its chat does not end, so that would be for good.
+- `mcpServers` (feature `bots.mcp`): the MCP servers it has, none by default: `[{name, write, description, home, state,
+  problem}]`. Send `[{name, write?}]` for the whole list. It gets every tool of a server that is marked read-only (`readable`),
+  and with `write` every other one too (`writable`: a tool without a mark counts as making changes). Any server of the gateway
+  will do, whether or not the bot's profile has it. One that is `outside` the owner's network needs `allowOutside: true` when
+  it is turned on, after asking the owner: what the bot sends there leaves their machines, and it reads their chats; without
+  it the answer is `invalid_params`. `problem` says in words why a server cannot be used now (removed, turned off, its
+  address changed, nothing it may use), else null; the setting stays. `sources` does not touch this list.
+- `builtinTools`: the gateway's own tool groups it has (`shell`, `files`, `web`, …), the same way: `[{name, write}]`. Without `write`
+  it can still look: read a file, open a page, run a shell line in which every command only reads. One that is `outside`
+  (it can reach other addresses) needs `allowOutside: true` too.
 - `nextLook`: the soonest look the bot set itself, `{at, reason, rest}`, or null. Its usual looks go on beside it. `statusText`
   says it too when it is the next one. The bot can take it back. `rest` is always false: a bot cannot skip its usual looks any more
   (2026-12-23), and the field stays only for apps that need it to read a bot.

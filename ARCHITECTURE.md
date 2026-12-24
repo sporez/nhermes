@@ -458,12 +458,18 @@ instructions and memory are read live; editing a bot never writes config.yaml.
   call and no cycle row. A bot with an MCP server looks every time, since the gateway cannot tell what is new there. The bot
   then reads what it wants with its tools, over the search index, however old. A new source is a new `BotSource` with its
   own read-only tools; the prompt stays the same size however much data there is.
-- **Tools** (`tools.ts`) are all a bot has: list, search and read the chats it may read, search its profile's memories,
-  keep its list and notes (`notes.ts`: by the line, since writing them all takes a model most of a minute; all of them only in a
-  look, when there are none or they grew too long); in a look `tell_owner`, in the chat `show_opportunity` and `suggest_handoff`. They are in no tool
-  group, so no profile gets them. From MCP servers (`servers.ts`, `docs/BOT-MCP.md`) it gets the read-only tools of those the owner
-  turned on for it, checked again at every call. The guard refuses a bot's conversation any other tool (`Bots.refuse`) before the
-  approval rules are reached. Evidence must name a message the bot may read; a quote not in it is replaced by the message.
+- **Tools.** Its own (`tools.ts`): list, search and read the chats it may read, search its profile's memories, keep its list and
+  notes (`notes.ts`: by the line, since writing them all takes a model most of a minute; all of them only in a look, when there
+  are none or they grew too long); in a look `tell_owner`, in the chat `show_opportunity`, `suggest_handoff` and what every chat has
+  (`wake_me`, `ask`, `show`). They are in no tool group, so no profile gets them. Everything else is the owner's choice from the
+  same tool groups and MCP servers profiles have. Evidence must name a message the bot may read; a quote not in it is
+  replaced by the message.
+- **A bot is a profile to the rest of the gateway**: `Sessions.profileOf` answers a bot's conversation with `Bots.asProfile`, the
+  profile it was made from under the bot's name and role, with the bot's tool groups and in Smart mode. Tools, approvals,
+  Jev, wake-ups and prompts need to know nothing of bots.
+- **What it may change is decided in one place** (`access.ts`): a call that changes something (`classify.ts` `changes`) needs the
+  bot's switch, the server's or tool group's switch, and, in a look, the background switch. The guard asks it at every call
+  (`Bots.refuse`), and then applies the approval rules every profile has. Loosening it is a switch, not a code change.
 - **Writing first**: `tell_owner` posts a note into the bot's chat as a submission (`user.from` kind `bot`), and the bot
   answers there with that chat's context, so what the owner reads is one voice. For that one turn the chat has neither notes,
   list nor tools: the look is still going and may have noted already that the owner was told. `bot_messages` records it: once per look,
