@@ -43,6 +43,7 @@
 // Projects: `projects.json` (instructions and a shared note), `session-project.json` (assigned chat).
 // Quick chats: `session-quick.json` (not kept, memory off), `session-kept.json` (that chat kept) and
 // `sessions-quick.json` (the list filtered by `source: "quick"`).
+// Suggested replies: `session-suggestion.json` (one for the finished turn of `turns.json`).
 // Memory: `memory-spaces.json`, `memory.json` (a profile's items, pinned first), `memory-search.json`,
 // `memory-item.json` (one added), `memory-shared.json` (a shared space's) and `memory-delete.json`.
 // Network, from alpha with beta: `network.json`, `network-update.json` (a switch turned on),
@@ -262,6 +263,10 @@ try {
 	save("session.json", await a.api(`GET /sessions/${session.id}`));
 	save("session-usage.json", await a.api(`GET /sessions/${session.id}/usage`));
 	save("session-context.json", await a.api(`GET /sessions/${session.id}/context`));
+	a.core.config.replySuggestions.enabled = true;
+	a.faux.setResponses([fauxAssistantMessage([fauxText("Check whether anything else is filling the disk")])]);
+	save("session-suggestion.json", await a.api(`POST /sessions/${session.id}/suggestion`));
+	a.core.config.replySuggestions.enabled = false;
 	save("commands.json", await a.api(`GET /sessions/${session.id}/commands`));
 	save("command-usage.json", await a.api(`POST /sessions/${session.id}/commands`, { name: "usage" }));
 	save("session-update.json", await a.api(`PATCH /sessions/${session.id}`, { title: "Temp cleanup", pinned: true, model: "faux/faux-2", thinking: "low" }));

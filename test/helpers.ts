@@ -31,6 +31,7 @@ export function testConfig(dir: string, profiles?: ProfileConfig[], extra: Parti
 		secretsPath: join(dir, "secrets.env"),
 		modelLists: { hide: ["openrouter"] },
 		chatTitles: { enabled: false, model: null },
+		replySuggestions: { enabled: false, model: null },
 		review: { enabled: true, keyEnv: "TEST_JEV_KEY", allowThreshold: 0.8, timeoutMs: 3000 },
 		pi: { authPath: join(dir, "auth.json"), modelsPath: join(dir, "models.json") },
 		// YOLO by default so tool calls run; tests about approvals set a profile's mode themselves.

@@ -98,24 +98,25 @@ test("gateway settings: read, change, restart-only ones reported, bad values ref
 	}
 });
 
-test("chat titles: opt in, change models and return to the chat model without restarting", async () => {
+for (const key of ["chatTitles", "replySuggestions"] as const) test(`${key}: opt in, change models and return to the chat model without restarting`, async () => {
 	const g = await setup();
 	try {
-		const get = async () => (await g.call<Obj>("GET /gateway/settings")).chatTitles;
-		const change = (chatTitles: unknown) => g.call<Obj>("PATCH /gateway/settings", { chatTitles });
+		const get = async () => (await g.call<Obj>("GET /gateway/settings"))[key];
+		const change = (job: unknown) => g.call<Obj>("PATCH /gateway/settings", { [key]: job });
 		assert.deepEqual(await get(), { enabled: false, model: null });
 		const baseline = g.core.settings.reload().restartNeeded;
 		const enabled = await change({ enabled: true });
 		assert.deepEqual(enabled.restartNeeded, baseline);
-		assert.deepEqual(enabled.settings.chatTitles, { enabled: true, model: null });
-		assert.deepEqual((await change({ model: "faux/faux-2" })).settings.chatTitles, { enabled: true, model: "faux/faux-2" });
+		assert.deepEqual(enabled.settings[key], { enabled: true, model: null });
+		assert.deepEqual(enabled.settings[key === "chatTitles" ? "replySuggestions" : "chatTitles"], { enabled: false, model: null });
+		assert.deepEqual((await change({ model: "faux/faux-2" })).settings[key], { enabled: true, model: "faux/faux-2" });
 		g.core.settings.reload();
 		assert.deepEqual(await get(), { enabled: true, model: "faux/faux-2" });
 		assert.equal(g.core.config.defaults.model, "faux/faux-1");
 		for (const bad of [null, true, { enabled: "false" }, { enabled: null }, { model: 3 }, { model: "" }, { model: "nope/none" }]) {
 			await assert.rejects(change(bad), (e: { code: string }) => e.code === "invalid_params", JSON.stringify(bad));
 		}
-		// A signed-out provider still has a catalog but can't be picked. Disabling titles or clearing the model still works.
+		// A signed-out provider still has a catalog but can't be picked. Turning the job off or clearing the model still works.
 		g.core.models.getAvailable = async () => [];
 		assert.ok(g.core.models.getModel("faux", "faux-1"));
 		await assert.rejects(change({ model: "faux/faux-1" }), (e: { code: string }) => e.code === "invalid_params");

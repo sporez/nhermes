@@ -1,5 +1,6 @@
-// One tool-free question to a model beside a chat, such as a name for it (chat-titles.ts). It runs on the model the
-// owner chose for that job, or on the chat's own, and leaves nothing in the conversation.
+// One tool-free question to a model beside a chat: a name for it (chat-titles.ts), a reply to suggest
+// (reply-suggestions.ts). It runs on the model the owner chose for that job, or on the chat's own, and leaves
+// nothing in the conversation.
 import { splitModel } from "../config.ts";
 import type { ConvId, Engine } from "../engine/engine.ts";
 import { OAUTH_FAILURE } from "./logins.ts";

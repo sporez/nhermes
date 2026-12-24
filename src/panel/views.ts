@@ -11,12 +11,12 @@ export function ownProfiles(c: Core): Profile[] {
 	return c.profiles.list().filter((b) => !b.remote && !b.isPeer);
 }
 
-/** Hidden providers stay out except for models in use by a profile, chat titles or the gateway default. */
+/** Hidden providers stay out except for models in use by a profile, chat titles, suggested replies or the gateway default. */
 export async function modelChoices(c: Core): Promise<{ models: string[]; providers: { name: string; models: number; shown: boolean }[] }> {
 	const all = await c.models.getAvailable();
 	const hidden = new Set(c.config.modelLists.hide);
 	const inUse = new Set([c.config.defaults.model, ...c.profiles.list().filter((b) => !b.remote).map((b) => `${b.model.provider}/${b.model.modelId}`)]);
-	if (c.config.chatTitles.model) inUse.add(c.config.chatTitles.model);
+	for (const job of [c.config.chatTitles, c.config.replySuggestions]) if (job.model) inUse.add(job.model);
 	const models = all.map((m) => `${m.provider}/${m.id}`).filter((m) => !hidden.has(m.slice(0, m.indexOf("/"))) || inUse.has(m));
 	const providers = [...new Set(all.map((m) => m.provider))].sort().map((name) => ({ name, models: all.filter((m) => m.provider === name).length, shown: !hidden.has(name) }));
 	return { models, providers };

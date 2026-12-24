@@ -110,6 +110,20 @@ the same text again. This also works after a restart. Changing the title setting
 or deleting the chat cancels pending work. A conditional update preserves a name the owner supplied.
 The usual title event updates clients and the member relaying the chat, even after the reply ends.
 
+## Suggested replies
+
+`core/reply-suggestions.ts` writes the reply an app offers in its empty message box. It is pulled, not
+pushed: an app asks when the owner has the chat in front of them, so scheduled work and chats nobody looks at cost
+nothing. The answer is kept in memory for the chat's last turn, so every device shows the same one from one
+request, and a restart only costs asking again. The model reads the conversation's words (the latest messages, always the first, and
+the last compaction's summary when some between them do not fit), never reasoning, tool output or files. What it writes is untrusted text:
+it can only become a draft the owner sends, never a command, an approval or a message by itself.
+
+Titles and suggestions are both asked through `core/side-request.ts`: a tool-free completion beside the chat,
+on the model chosen for that job or the chat's own, outside the transcript and usage totals. Reasoning is off where the model
+allows that, and the answer has no length cap, because a model that always reasons would spend one on
+reasoning.
+
 ## Events
 
 `engine.watch()` turns each Durable commit into `AgentEvent` batches (`engine/events.ts`), and `core/live.ts` turns those into canonical events:

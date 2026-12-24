@@ -219,6 +219,31 @@ test("turning off chat titles cancels a pending request and keeps the opening li
 	}
 });
 
+test("turning suggested replies on, to another model or off applies at once", async () => {
+	const { path, core, faux, cleanup } = await setup();
+	try {
+		const row = await core.sessions.create("main");
+		faux.setResponses([fauxAssistantMessage([fauxText("Pasta or fish?")])]);
+		const events = collect(core.hub, row.id);
+		await core.sessions.submit(row.id, "Plan dinner");
+		await events.until((e) => e.type === "run.finished");
+		const used: string[] = [];
+		core.models.completeSimple = async (m) => (used.push(m.id), fauxAssistantMessage([fauxText("Fish")]));
+		assert.equal(await core.suggestions.forChat(row.id), null);
+		await core.settings.editGateway({ replySuggestions: { enabled: true, model: "faux/faux-2" } }, core.models);
+		assert.match(readFileSync(path, "utf8"), /replySuggestions:\n {2}enabled: true\n {2}model: faux\/faux-2/);
+		assert.equal((await core.suggestions.forChat(row.id))?.text, "Fish");
+		await core.settings.editGateway({ replySuggestions: { model: null } }, core.models);
+		assert.equal((await core.suggestions.forChat(row.id))?.text, "Fish");
+		assert.deepEqual(used, ["faux-2", "faux-1"]);
+		await core.settings.editGateway({ replySuggestions: { enabled: false } }, core.models);
+		assert.equal(await core.suggestions.forChat(row.id), null);
+	} finally {
+		await core.close();
+		await cleanup();
+	}
+});
+
 test("a queued title retry is cancelled by a new title model or turning naming off", async () => {
 	const { core, faux, cleanup } = await setup();
 	try {

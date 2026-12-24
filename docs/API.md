@@ -87,7 +87,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick", "mcp.oauth", "mcp.shared", "keys.profiles"],
+  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick", "mcp.oauth", "mcp.shared", "keys.profiles", "sessions.suggestReply"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -101,7 +101,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
   Every profile's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
   Sessions), `sessions.updateWaiting` (see Chat operations), `projects` (see Projects), `pi.updates` (see Pi updates), `push.apns` (see Push notifications),
-  `sessions.quick` (see Quick chats), `mcp.oauth` (see MCP server sign-ins), `mcp.shared` (see Shared MCP servers), `keys.profiles` (see Keys for profiles).
+  `sessions.quick` (see Quick chats), `mcp.oauth` (see MCP server sign-ins), `mcp.shared` (see Shared MCP servers), `keys.profiles` (see Keys for profiles), `sessions.suggestReply` (see Chat operations).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -146,6 +146,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `sessions.compact` | `POST /sessions/:id/compact` | yes | `instructions?`. `{started: true}`; how it went arrives as events, see Compaction |
 | `sessions.usage` | `GET /sessions/:id/usage` | yes | `{usage}` |
 | `sessions.context` | `GET /sessions/:id/context` | yes | `{parts: [{id, label, tokens}], used, max, percent, estimated, model}` |
+| `sessions.suggestReply` | `POST /sessions/:id/suggestion` | yes | `{suggestion: {turnId, text} \| null}`: what the owner might send next, for the message box, after the reply that ended turn `turnId`. It answers once the model has (up to 45 s), so ask when the owner has the chat in front of them and drop the answer if the chat has moved on. The same turn gives every client the same suggestion, from one request. `null`: suggestions are off on the machine running the profile (`replySuggestions` in Gateway settings), the chat has no finished reply, something runs or waits for an answer in it, or the model has nothing to suggest or could not be asked. Only words: the owner sends them or does not. Feature `sessions.suggestReply` |
 | `sessions.commands` | `GET /sessions/:id/commands` | yes | `{items: [{name, description, kind: "builtin" \| "skill", takesText, usage?, origin?}]}`. `new` is the client's own |
 | `sessions.command` | `POST /sessions/:id/commands` | yes | `name`, `args?`. `{kind: "output", text}`, or `{kind: "prompt", text}` for a skill: send `text` as the next message |
 | `sessions.toolResult` | `GET /sessions/:id/items/:itemId/result` | yes | A tool call's whole result: `{text, json?}` |
@@ -944,7 +945,7 @@ The home keeps the URL, headers, keys and sign-in; the other machine's profiles 
 ## Gateway settings
 
 `{node, timeZone, defaults: {model, thinking, approvals, approvalTimeoutS, questionTimeoutS},
-chatTitles: {enabled, model}, hiddenModelProviders, addedRules, builtInGroundRules, review: {enabled, allowThreshold, timeoutMs, keyEnv,
+chatTitles: {enabled, model}, replySuggestions: {enabled, model}, hiddenModelProviders, addedRules, builtInGroundRules, review: {enabled, allowThreshold, timeoutMs, keyEnv,
 keySet}}`. `node` is the machine the settings are for. `builtInGroundRules` come with the software and cannot be
 changed; `addedRules` is the owner's text told to every profile after them (`null` for none; send `null` or "" to
 remove it). `keySet` is whether the review's key is set on that machine. Both calls take `node` to read or
@@ -958,6 +959,11 @@ immediately and may be patched independently. `enabled` defaults to `false`. Set
 default) to use each chat's own model, or to a `provider/model` from that machine's available models.
 Choosing an unavailable model returns `invalid_params`. A generated title updates the existing chat title
 through the usual events. A title given by the owner always wins.
+
+`replySuggestions` controls the replies `sessions.suggestReply` offers in chats with that machine's profiles,
+and its two fields work like those of `chatTitles`. The chosen model reads the conversation's words, the owner's and
+the profile's: the latest messages, up to about 15,000 tokens, and always the first one. It gets no reasoning,
+tool output or file contents, and known secrets are removed.
 
 ## Gateway upkeep
 

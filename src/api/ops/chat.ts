@@ -222,6 +222,14 @@ export const chatOps: Op[] = [
 		},
 	},
 	{
+		// Answers when the model has. Nothing is announced: the reply is for the message box of the app that asks.
+		name: "sessions.suggestReply",
+		forward: true,
+		http: "POST /sessions/:id/suggestion",
+		members: true,
+		handle: async (p, cx) => ({ suggestion: await cx.core.suggestions.forChat(localSession(cx, p.str("id")).id) }),
+	},
+	{
 		name: "sessions.commands",
 		forward: true,
 		http: "GET /sessions/:id/commands",

@@ -94,6 +94,19 @@ Naming sends the start of your opening message to that model, with known secrets
 is unclear, it may also use the next message. These extra requests can incur charges. The title model
 gets no attachments, tool output or profile replies. Chats you name yourself keep their titles.
 
+### Suggested replies
+
+In the panel, open **Gateway → Suggested replies** and turn on **Suggest a reply in the app's message box**. When
+a profile has answered in a chat you have open, a model writes what you might send next, and the app shows it in
+grey in the empty message box. It is off by default, takes effect immediately, and is set on the machine
+running the profile. In `config.yaml` it is `replySuggestions: { enabled: true, model: null }`, with `null` or
+`provider/model` as for titles.
+
+Each suggestion is one extra request, which can incur charges. It sends the conversation's recent messages, yours
+and the profile's (up to about 15,000 tokens), with known secrets removed, and no tool output or file contents. A small, fast model is
+enough. Reasoning is left off where the model allows that; a model that always reasons works too, but its
+suggestions come later and cost more.
+
 If naming fails, the chat keeps its first line. After the profile successfully answers a later message
 from you, the gateway tries once more with the original redacted text. For example, if the provider
 asks you to sign in again, sign in and continue the chat. The `chat-titles` warning in the gateway log

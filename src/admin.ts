@@ -278,7 +278,7 @@ export function configView(core: Pick<Core, "config" | "toolGroups" | "profiles"
 	const c = core.config;
 	return {
 		configPath: c.configPath,
-		gateway: { server: c.server, defaults: c.defaults, timezone: c.timezone, chatTitles: c.chatTitles },
+		gateway: { server: c.server, defaults: c.defaults, timezone: c.timezone, chatTitles: c.chatTitles, replySuggestions: c.replySuggestions },
 		toolGroups: [...core.toolGroups.keys()],
 		profiles: core.profiles.list().map((b) => ({
 			name: b.name,

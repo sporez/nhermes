@@ -321,3 +321,30 @@ test("a wake-up set by beta's profile shows on alpha's chat, and alpha cancels i
 		await n.close();
 	}
 });
+
+test("a suggested reply for a member's profile comes from the member, on its own setting and model", async () => {
+	const n = await network();
+	const app = await ApiSocketClient.connect(n.a.port);
+	try {
+		let here = 0;
+		n.a.core.models.completeSimple = async () => (here++, fauxAssistantMessage([fauxText("Unexpected")]));
+		n.b.core.models.completeSimple = async () => fauxAssistantMessage([fauxText("Check the backups too")]);
+		const { session: { id } } = await app.call<{ session: Session }>("sessions.create", { profileId: "nasbot-beta" });
+		await app.call("sessions.subscribe", { id });
+		n.b.faux.setResponses([fauxAssistantMessage([fauxText("The pool is healthy.")])]);
+		await app.call("sessions.submit", { id, text: "Check the pool" });
+		await app.waitEvent(finished(id));
+		type Answer = { suggestion: { turnId: string; text: string } | null };
+		n.a.core.config.replySuggestions.enabled = true;
+		assert.deepEqual(await app.call<Answer>("sessions.suggestReply", { id }), { suggestion: null }, "off on the member");
+		n.b.core.config.replySuggestions.enabled = true;
+		const { items } = await http(n.a.port)<{ items: Turn[] }>(`GET /sessions/${id}/turns`);
+		const want = { suggestion: { turnId: items.at(-1)!.id, text: "Check the backups too" } };
+		assert.deepEqual(await app.call<Answer>("sessions.suggestReply", { id }), want);
+		assert.deepEqual(await http(n.a.port)<Answer>(`POST /sessions/${id}/suggestion`), want);
+		assert.equal(here, 0);
+	} finally {
+		await app.close();
+		await n.close();
+	}
+});

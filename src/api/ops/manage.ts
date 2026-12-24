@@ -74,6 +74,7 @@ export function settingsPatch(p: Params, core: Core): GatewayPatch {
 	const hide = p.optList("hiddenModelProviders");
 	if (hide) patch.modelLists = { hide };
 	if (p.raw.chatTitles !== undefined) patch.chatTitles = p.raw.chatTitles as GatewayPatch["chatTitles"];
+	if (p.raw.replySuggestions !== undefined) patch.replySuggestions = p.raw.replySuggestions as GatewayPatch["replySuggestions"];
 	if (p.raw.addedRules === null) patch.addedRules = null;
 	else if (p.has("addedRules")) patch.addedRules = p.optStr("addedRules")!;
 	const r = p.optObject("review");

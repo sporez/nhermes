@@ -19,7 +19,7 @@ async function networkScreen() {
 			"create, edit and remove this machine's profiles, whoever can use them: name, description, model, reasoning, tools, memory spaces, recent chats, approvals, who can use them, Default and instructions",
 			"turn its profiles' skills on and off, and read the system prompts of all its profiles",
 			"add, edit, remove and test its MCP servers",
-			"change its gateway settings: default model, reasoning and approvals, automatic chat titles, how long approvals and questions wait, time zone, hidden model providers, the permission review, and the rules added for every profile",
+			"change its gateway settings: default model, reasoning and approvals, automatic chat titles, suggested replies, how long approvals and questions wait, time zone, hidden model providers, the permission review, and the rules added for every profile",
 			"start and answer sign-ins to model providers here (Logins tab); the sign-in is saved on this machine and no tokens are sent to them",
 			"set keys in this machine's secrets.env (the values travel encrypted; they are never sent back)",
 			"in work they start here, ask you to change this machine's settings (each change is a card you answer)",

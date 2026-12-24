@@ -130,7 +130,9 @@ export type Config = {
 	/** Model providers left out of model pickers (the client API, the panel); `models.hide` in config.yaml. */
 	modelLists: { hide: string[] };
 	/** Automatic chat titles use the chat's own model when no separate model is set. */
-	chatTitles: { enabled: boolean; model: string | null };
+	chatTitles: SideJob;
+	/** A reply suggested in the message box once a profile has answered (src/core/reply-suggestions.ts). */
+	replySuggestions: SideJob;
 	pi: { authPath: string; modelsPath: string };
 	defaults: { model: string; thinking: ThinkingLevel; approvals: ApprovalMode; approvalTimeoutS: number; questionTimeoutS: number };
 	skillsDir: string;
@@ -160,19 +162,22 @@ export type SpacesConfig = { cua: string; image: string; perProfile: number; tot
 
 export const NODE_NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;
 
+/** A small job a model does beside a chat (src/core/side-request.ts), on the chat's own model when `model` is null. */
+export type SideJob = { enabled: boolean; model: string | null };
+
 export type ReviewConfig = { enabled: boolean; keyEnv: string; allowThreshold: number; timeoutMs: number };
 
 /** Read only supported fields so a partial settings edit leaves the rest alone. */
-export function chatTitlesPatch(raw: unknown): Partial<Config["chatTitles"]> {
-	if (raw === null) throw new ConfigError("chatTitles must be an object");
-	const r = asRecord(raw, "chatTitles");
-	const patch: Partial<Config["chatTitles"]> = {};
+export function sideJobPatch(raw: unknown, where: "chatTitles" | "replySuggestions"): Partial<SideJob> {
+	if (raw === null) throw new ConfigError(`${where} must be an object`);
+	const r = asRecord(raw, where);
+	const patch: Partial<SideJob> = {};
 	if (r.enabled !== undefined) {
-		if (typeof r.enabled !== "boolean") throw new ConfigError("chatTitles.enabled must be true or false");
+		if (typeof r.enabled !== "boolean") throw new ConfigError(`${where}.enabled must be true or false`);
 		patch.enabled = r.enabled;
 	}
 	if (r.model !== undefined) {
-		patch.model = str(r.model, "chatTitles.model") ?? null;
+		patch.model = str(r.model, `${where}.model`) ?? null;
 		if (patch.model !== null) splitModel(patch.model);
 	}
 	return patch;
@@ -554,7 +559,8 @@ export function loadConfig(configPath: string): Config {
 		review: parseReview(doc.review),
 		// OpenRouter's key is there for Jev review; its hundreds of models stay out of the pickers unless asked for.
 		modelLists: { hide: strList(asRecord(doc.models, "models").hide, "models.hide") ?? ["openrouter"] },
-		chatTitles: { enabled: false, model: null, ...chatTitlesPatch(doc.chatTitles) },
+		chatTitles: { enabled: false, model: null, ...sideJobPatch(doc.chatTitles, "chatTitles") },
+		replySuggestions: { enabled: false, model: null, ...sideJobPatch(doc.replySuggestions, "replySuggestions") },
 		pi: {
 			authPath: expandPath(str(pi.authPath, "pi.authPath") ?? "~/.pi/agent/auth.json", configDir),
 			modelsPath: expandPath(str(pi.modelsPath, "pi.modelsPath") ?? "~/.pi/agent/models.json", configDir),

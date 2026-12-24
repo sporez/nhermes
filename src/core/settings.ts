@@ -6,7 +6,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, 
 import { dirname } from "node:path";
 import type { Models } from "@earendil-works/pi-ai";
 import { type Document, isMap, isSeq, parseDocument, type YAMLMap } from "yaml";
-import { APPROVAL_MODES, type ApprovalMode, type ProfileConfig, parseApprovalMode, chatTitlesPatch, type Config, ConfigError, loadConfig, MCP_SERVER_NAME, type McpServerConfig, type ThinkingLevel } from "../config.ts";
+import { APPROVAL_MODES, type ApprovalMode, type ProfileConfig, parseApprovalMode, sideJobPatch, type Config, ConfigError, loadConfig, MCP_SERVER_NAME, type McpServerConfig, type SideJob, type ThinkingLevel } from "../config.ts";
 import { logger, redact } from "../log.ts";
 import { type Profiles, type ProfileOverrides, DEFAULT_TOOL_GROUPS } from "./profiles.ts";
 
@@ -25,7 +25,8 @@ export type GatewayPatch = {
 	addedRules?: string | null;
 	/** Model providers to leave out of model pickers. */
 	modelLists?: { hide?: string[] };
-	chatTitles?: Partial<Config["chatTitles"]>;
+	chatTitles?: Partial<SideJob>;
+	replySuggestions?: Partial<SideJob>;
 	/** Jev permission review settings. */
 	review?: { enabled?: boolean; allowThreshold?: number; timeoutMs?: number; keyEnv?: string };
 };
@@ -65,6 +66,9 @@ const RESTART_ONLY: [string, (c: Config) => unknown][] = [
 	["secretsFile", (c) => c.secretsPath],
 ];
 
+/** The jobs a model does beside a chat, and what each is called in a message. */
+const SIDE_JOBS = [["chatTitles", "title"], ["replySuggestions", "suggested reply"]] as const;
+
 export type SettingsDeps = {
 	config: Config;
 	profiles: Profiles;
@@ -76,6 +80,8 @@ export type SettingsDeps = {
 	applied?: () => void;
 	/** A new title model or opt-in choice invalidates pending title requests. */
 	chatTitlesChanged?: () => void;
+	/** The same for suggested replies. */
+	replySuggestionsChanged?: () => void;
 	/** Called when `mcp.servers` changed (connections follow it). */
 	mcpChanged?: () => void;
 };
@@ -276,17 +282,18 @@ export class Settings {
 		});
 	}
 
-	/** Check the selected provider on the machine doing the naming. Turning it off must work even after a sign-out. */
+	/** Check the selected provider on the machine doing the job. Turning it off must work even after a sign-out. */
 	async editGateway(patch: GatewayPatch, models: Models): Promise<ReloadResult> {
-		if (patch.chatTitles !== undefined) {
-			const titles = chatTitlesPatch(patch.chatTitles);
-			const current = this.d.config.chatTitles;
-			const ref = titles.model === undefined ? current.model : titles.model;
-			if (ref && (ref !== current.model || titles.enabled === true)) {
+		for (const [key, what] of SIDE_JOBS) {
+			if (patch[key] === undefined) continue;
+			const job = sideJobPatch(patch[key], key);
+			const current = this.d.config[key];
+			const ref = job.model === undefined ? current.model : job.model;
+			if (ref && (ref !== current.model || job.enabled === true)) {
 				const available = await models.getAvailable();
-				if (!available.some((m) => `${m.provider}/${m.id}` === ref)) throw new ConfigError("Choose an available title model on this gateway or use the chat model.");
+				if (!available.some((m) => `${m.provider}/${m.id}` === ref)) throw new ConfigError(`Choose an available ${what} model on this gateway or use the chat model.`);
 			}
-			patch = { ...patch, chatTitles: titles };
+			patch = { ...patch, [key]: job };
 		}
 		return this.setGateway(patch);
 	}
@@ -299,7 +306,7 @@ export class Settings {
 			for (const [k, v] of Object.entries(patch.defaults ?? {})) if (v !== undefined) doc.setIn(["defaults", k], v);
 			if (patch.timezone !== undefined) doc.set("timezone", patch.timezone);
 			if (patch.modelLists?.hide !== undefined) doc.setIn(["models", "hide"], doc.createNode(patch.modelLists.hide, { flow: true }));
-			for (const [k, v] of Object.entries(patch.chatTitles ?? {})) doc.setIn(["chatTitles", k], v);
+			for (const [key] of SIDE_JOBS) for (const [k, v] of Object.entries(patch[key] ?? {})) doc.setIn([key, k], v);
 			for (const [k, v] of Object.entries(patch.review ?? {})) if (v !== undefined) doc.setIn(["review", "jev", k], v);
 			if (patch.addedRules === null || patch.addedRules?.trim() === "") doc.delete("addedRules");
 			else if (patch.addedRules !== undefined) doc.set("addedRules", doc.createNode(`${patch.addedRules.trim()}\n`));
@@ -355,12 +362,13 @@ export class Settings {
 		config.addedRules = next.addedRules;
 		config.review = next.review;
 		config.modelLists = next.modelLists;
-		const titlesChanged = config.chatTitles.enabled !== next.chatTitles.enabled || config.chatTitles.model !== next.chatTitles.model;
-		config.chatTitles = next.chatTitles;
+		const [titlesChanged, suggestionsChanged] = SIDE_JOBS.map(([key]) => config[key].enabled !== next[key].enabled || config[key].model !== next[key].model);
+		for (const [key] of SIDE_JOBS) config[key] = next[key];
 		config.defaults = { ...next.defaults, approvalTimeoutS: config.defaults.approvalTimeoutS };
 		const mcpChanged = JSON.stringify(config.mcp) !== JSON.stringify(next.mcp);
 		config.mcp = next.mcp;
 		if (titlesChanged) this.d.chatTitlesChanged?.();
+		if (suggestionsChanged) this.d.replySuggestionsChanged?.();
 		if (mcpChanged) this.d.mcpChanged?.();
 		for (const n of [...changed, ...removed]) this.d.profileChanged(n);
 		this.d.applied?.();

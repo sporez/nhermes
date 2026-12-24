@@ -11,17 +11,7 @@ async function gatewayScreen() {
 	const models = [...state.models];
 	if (g.defaults.model && !models.includes(g.defaults.model)) models.unshift(g.defaults.model);
 	const model = select(models, g.defaults.model);
-	const titles = g.chatTitles;
-	const titleModels = ["", ...state.models];
-	const titleLabels = { "": "Use chat model" };
-	if (titles.model && !titleModels.includes(titles.model)) {
-		titleModels.push(titles.model);
-		titleLabels[titles.model] = `${titles.model} (unavailable)`;
-	}
-	const titleModel = select(titleModels, titles.model ?? "", titleLabels);
-	const titleOn = h("input", { type: "checkbox", checked: titles.enabled });
-	titleModel.disabled = !titleOn.checked;
-	titleOn.addEventListener("change", () => { titleModel.disabled = !titleOn.checked; });
+	const titles = sideJob(g.chatTitles), replies = sideJob(g.replySuggestions);
 	const thinking = select(THINKING, g.defaults.thinking);
 	const mode = select(["ask", "smart", "yolo"], g.defaults.approvals, MODE_LABELS);
 	const timeout = h("input", { type: "number", value: g.defaults.approvalTimeoutS, min: 1 });
@@ -43,10 +33,9 @@ async function gatewayScreen() {
 		if (Number(timeout.value) !== g.defaults.approvalTimeoutS) defaults.approvalTimeoutS = Number(timeout.value);
 		if (Object.keys(server).length) patch.server = server;
 		if (Object.keys(defaults).length) patch.defaults = defaults;
-		const chatTitles = {};
-		if (titleOn.checked !== titles.enabled) chatTitles.enabled = titleOn.checked;
-		if (titleModel.value !== (titles.model ?? "")) chatTitles.model = titleModel.value || null;
+		const chatTitles = titles.changes(), replySuggestions = replies.changes();
 		if (Object.keys(chatTitles).length) patch.chatTitles = chatTitles;
+		if (Object.keys(replySuggestions).length) patch.replySuggestions = replySuggestions;
 		if (tz.value.trim() !== (g.timezone ?? "")) patch.timezone = tz.value.trim();
 		const review = {};
 		if (rvOn.checked !== rv.enabled) review.enabled = rvOn.checked;
@@ -85,8 +74,11 @@ async function gatewayScreen() {
 		h("div", { class: "card" }, h("h3", {}, "Defaults"),
 			h("div", { class: "grid2" }, field("Model", model), field("Thinking", thinking), field("Approval mode", mode), field("Approval timeout (seconds)", timeout, "Takes effect after a restart")),
 			h("h3", {}, "Chat titles"),
-			h("div", { class: "checks" }, h("label", {}, titleOn, "Automatically name new chats")),
-			field("Title model", titleModel, "The selected model sees the start of your first message and, if needed, your next one. Extra requests may cost money. Chats you name yourself keep their titles."),
+			h("div", { class: "checks" }, h("label", {}, titles.on, "Automatically name new chats")),
+			field("Title model", titles.model, "The selected model sees the start of your first message and, if needed, your next one. Extra requests may cost money. Chats you name yourself keep their titles."),
+			h("h3", {}, "Suggested replies"),
+			h("div", { class: "checks" }, h("label", {}, replies.on, "Suggest a reply in the app's message box")),
+			field("Suggestion model", replies.model, "When a profile has answered in a chat you have open, the selected model reads the conversation's recent messages, yours and the profile's, and suggests what to send next. Extra requests may cost money."),
 			h("h3", {}, "Server"),
 			h("div", { class: "grid2" }, field("Host", host), field("Port", port), field("Public name", pname), field("Time zone", tz)),
 			h("div", { class: "hint" }, "Server and time zone changes take effect after a restart."),
@@ -101,6 +93,22 @@ async function gatewayScreen() {
 		h("div", { class: "card" }, h("h3", {}, "Panel password"), pass),
 		softwareCard(),
 		piCard());
+}
+
+/** The switch and model of a small job a model does beside a chat, and what of them was changed. */
+function sideJob(job) {
+	const models = ["", ...state.models];
+	const labels = { "": "Use chat model" };
+	if (job.model && !models.includes(job.model)) {
+		models.push(job.model);
+		labels[job.model] = `${job.model} (unavailable)`;
+	}
+	const model = select(models, job.model ?? "", labels);
+	const on = h("input", { type: "checkbox", checked: job.enabled });
+	model.disabled = !on.checked;
+	on.addEventListener("change", () => { model.disabled = !on.checked; });
+	const changes = () => ({ ...(on.checked !== job.enabled ? { enabled: on.checked } : {}), ...(model.value !== (job.model ?? "") ? { model: model.value || null } : {}) });
+	return { on, model, changes };
 }
 
 /** Which providers' models appear in the model pickers here and in the app. */

@@ -518,6 +518,18 @@ retried about 2 s later on Pi 1.10.0 and every call carries the timeout. Live: n
 - Local panel check in light and dark with throwaway gateways. Saved a separate model and switched back
   to the chat model, reloading after each save. No live provider or Apple delivery was used.
 
+## Suggested replies
+
+- Automated with faux providers in `test/core/reply-suggestions.test.ts`, `test/core/settings.test.ts`,
+  `test/api/manage.test.ts` and `test/api/members.test.ts`. Tests cover what the suggestion model reads (the
+  conversation's words, redacted, without tool output), long conversations, one request for a reply however many
+  devices ask, no request while suggestions are off, a reply runs or one failed, a failed request asked again,
+  settings changes, answers that are not something to send, and a member's profile using the member's setting.
+- Like titles, suggestions set no cap on the answer's length.
+- Local panel check in light and dark with a throwaway gateway: the section shows, and a separate model saved without
+  touching the chat titles.
+- No live provider was used, so how good the suggestions of a given model are is not checked here.
+
 ## Projects in the native app
 
 Automated with temporary gateways and faux models. `test/api/projects.test.ts` covers catalogue

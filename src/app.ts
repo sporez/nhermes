@@ -18,6 +18,7 @@ import { Rooms } from "./core/rooms.ts";
 import { Scheduler } from "./core/scheduler.ts";
 import { type ChatScope, Sessions } from "./core/sessions.ts";
 import { ChatTitles } from "./core/chat-titles.ts";
+import { ReplySuggestions } from "./core/reply-suggestions.ts";
 import { ChatIndex } from "./core/chat-index.ts";
 import { gatewayFilesPattern } from "./core/policy.ts";
 import { JevReviewer, ReviewLog } from "./core/review.ts";
@@ -85,6 +86,7 @@ export type Core = {
 	engine: Engine;
 	profiles: Profiles;
 	sessions: Sessions;
+	suggestions: ReplySuggestions;
 	/** Pictures and files uploaded for a session's next prompt. */
 	attachments: Attachments;
 	hub: Hub;
@@ -499,6 +501,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	mcpTools.attach(engine.registry);
 	const titles = new ChatTitles(config, engine, db, hub);
 	sessions = new Sessions(engine, db, profiles, hub, approvals, agentFor, titles, (m) => logins.modelOutcome(m));
+	const suggestions = new ReplySuggestions({ config, engine, sessions, approvals, hub });
 	// The chats of a profile that are followed hear about its spaces; one space belongs to all of the profile's chats.
 	spaces.onChanged((profile) => {
 		const list = spaces.list(profile);
@@ -529,6 +532,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		profileChanged: (name) => hosts.reset(name),
 		applied: () => hub.publishGlobal({ type: "profiles.changed" }),
 		chatTitlesChanged: () => titles.settingsChanged(),
+		replySuggestionsChanged: () => suggestions.settingsChanged(),
 		mcpChanged: () => {
 			mcp.apply();
 			mcpTools?.republish();
@@ -568,6 +572,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		engine,
 		profiles,
 		sessions,
+		suggestions,
 		attachments,
 		hub,
 		approvals,
@@ -619,6 +624,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			piUpdates.stop();
 			catalogs.stop();
 			titles.close();
+			suggestions.close();
 			chatIndex.stop();
 			push.stop();
 			apns.close();

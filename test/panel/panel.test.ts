@@ -373,11 +373,12 @@ test("panel: providers can be left out of model pickers; OpenRouter is by defaul
 		const picks = await pickableModels(core.models, core.config.modelLists.hide, { provider: "faux", modelId: "faux-1" });
 		assert.deepEqual(picks.map((m) => [m.provider, m.id]), [["faux", "faux-1"]]);
 		// A title model already in use stays visible even when its provider is hidden afterward.
-		assert.equal((await panel("PATCH", "/gateway", { modelLists: { hide: [] }, chatTitles: { enabled: true, model: "faux/faux-2" } })).status, 200);
+		assert.equal((await panel("PATCH", "/gateway", { modelLists: { hide: [] }, chatTitles: { enabled: true, model: "faux/faux-2" }, replySuggestions: { enabled: true } })).status, 200);
 		assert.equal((await panel("PATCH", "/gateway", { modelLists: { hide: ["faux"] } })).status, 200);
 		assert.equal((await panel("PATCH", "/gateway", { chatTitles: { model: "faux/unknown" } })).status, 400);
-		const named = (await panel("GET", "/state")).json as typeof state & { gateway: { chatTitles: typeof core.config.chatTitles } };
+		const named = (await panel("GET", "/state")).json as typeof state & { gateway: Pick<typeof core.config, "chatTitles" | "replySuggestions"> };
 		assert.deepEqual(named.gateway.chatTitles, { enabled: true, model: "faux/faux-2" });
+		assert.deepEqual(named.gateway.replySuggestions, { enabled: true, model: null });
 		assert.ok(named.models.includes("faux/faux-2"));
 		assert.equal((await panel("PATCH", "/gateway", { chatTitles: { model: null } })).status, 200);
 		assert.deepEqual(loadConfig(path).chatTitles, { enabled: true, model: null });
