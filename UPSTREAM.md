@@ -5,7 +5,7 @@ Reference clones live in `reference/` (git-ignored, read-only). Re-create them w
 
 | Project | Repository | Pinned commit | Commit date | Recorded | License |
 |---|---|---|---|---|---|
-| Pi (incl. Pi Durable) | https://github.com/earendil-works/pi | `23b38e60d3506a7fefc2b31db65e680f4d7a8350` (tag `v1.10.0`) | 2026-12-11 | 2026-12-17 | MIT (Mario Zechner) |
+| Pi (incl. Pi Durable) | https://github.com/earendil-works/pi | `145f6b3a1f9239e82e587ad60a17290227ae1b55` (tag `v1.12.0`) | 2026-12-25 | 2026-12-26 | MIT (Mario Zechner) |
 | Hermes Agent (credit for ported code; not cloned) | https://github.com/NousResearch/hermes-agent | `300228d24c593f779055204753921fbe9a2163c5` | 2026-10-14 | 2026-10-14 | MIT (Nous Research) |
 
 `src/core/review.ts` adapts the permission-review rules and Jev request handling of the owner's
@@ -19,12 +19,12 @@ We pin the release tag because it is what npm publishes; reading `main` would de
 
 | Package | Version | Why we use it |
 |---|---|---|
-| `@earendil-works/pi-durable` | 1.10.0 | Agent engine: durable conversations, generation/tool tasks, SQLite storage, conversation views, compaction, subagent ownership |
-| `@earendil-works/pi-ai` | 1.10.0 | Model/provider layer used by Durable (`Models`) |
-| `@earendil-works/chord` | 1.10.0 | `Context` / cancellation that every Durable call takes |
-| `@earendil-works/pi-coding-agent` | 1.10.0 | `ModelRuntime` (reads Pi's `auth.json` + `models.json`, OAuth refresh under a file lock) and the SKILL.md loader |
-| `@earendil-works/pi-env` | 1.10.0 | `RemoteExecutionEnv` over SSH (Mode A remote execution) |
-| `@earendil-works/pi-mcp` | 1.10.0 | MCP client (`McpClient`, `StreamableHttpTransport`, `toLlmContent`) for MCP servers (`src/mcp/`) |
+| `@earendil-works/pi-durable` | 1.12.0 | Agent engine: durable conversations, generation/tool tasks, SQLite storage, conversation views, compaction, subagent ownership |
+| `@earendil-works/pi-ai` | 1.12.0 | Model/provider layer used by Durable (`Models`) |
+| `@earendil-works/chord` | 1.12.0 | `Context` / cancellation that every Durable call takes |
+| `@earendil-works/pi-coding-agent` | 1.12.0 | `ModelRuntime` (reads Pi's `auth.json` + `models.json`, OAuth refresh under a file lock) and the SKILL.md loader |
+| `@earendil-works/pi-env` | 1.12.0 | `RemoteExecutionEnv` over SSH (Mode A remote execution) |
+| `@earendil-works/pi-mcp` | 1.12.0 | MCP client (`McpClient`, `StreamableHttpTransport`, `toLlmContent`) for MCP servers (`src/mcp/`) |
 
 To move to a newer Pi: `npm run update-pi`. It pins the newest release all six packages have (here, in `package.json`
 and in `scripts/fetch-upstream.sh`), installs it, moves `reference/pi` to it, and runs the type check, the contract

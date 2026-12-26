@@ -94,11 +94,6 @@ Status per phase: see `docs/STATUS.md`.
   - `sessions.search`: an FTS5 index of turn text, answering chats with the matching turn and a snippet.
   - `memory.list` / `update` / `delete` / `pin`, so the app can show and edit what profiles remember.
 
-- **Pi updates in the nHermes app** (`docs/API.md` "Pi updates"): the gateway and panel side is done
-  (2026-12-17). The app still needs the red dot on the sidebar entry that leads to Settings and on the Settings
-  row, the banner at the top of Settings with the update button and its progress lines, and dismissing a release
-  (`pi.dismiss`).
-
 - **Quick chats** (`docs/API.md` "Quick chats"): the gateway side is done (2026-12-18): chats that are not kept
   (`ephemeral`), chats with memory off (`context: false`), Keep, the `source` list filter and the 24-hour sweep,
   also for chats with a member's profile. The app's panel, windows and shortcut are its own.

@@ -610,6 +610,14 @@ and names not in Keys get no card. Work another machine started gets no card, an
 lets other machines manage it. `test/panel/panel.test.ts` covers the panel's route and refusal, and
 `test/api/profiles.test.ts` that a member's profile settings carry no key names. No live model or deployed gateway was used.
 
+## Pi 1.12.0
+
+The six Pi packages moved from 1.10.0 to 1.12.0 together (2026-12-26), with `npm run update-pi`. The code needed no change:
+a conversation's `abort()` now answers what it withdrew, which we do not read, and the other breaking changes (a remote
+terminal's `foreground()`, Chord's app kit) are in parts not used here. The store's format is the same. Automated: the contract tests and the full suite, browser tests included.
+Live: the gateway on the hermes VM moved to 1.12.0 from the app (see Pi updates), and chats with tools, MCP servers, Jev
+reviews and notifications have run on it since.
+
 ## Pi 1.10.0
 
 The six Pi packages moved from 1.2.0 to 1.10.0 together (2026-12-17). Automated: `npm run test:upstream`, with a new
@@ -638,7 +646,8 @@ installed it in the test copy, type-checked, ran all 435 tests, ran the 2 that f
 Playwright browser on that VM) again on 1.9.1, where they failed too, then installed 1.10.0 with the checkout still
 clean, and restarted. The next start copied the store aside, ran 1.10.0, and finished the action with "Pi 1.10.0 is
 running." After an `npm ci` put 1.9.1 back, the next start put 1.10.0 back before loading Pi. About four minutes in
-all. Not yet: an update on a deployed gateway, or the app's dot and banner.
+all. Live (2026-12-26): the gateway on the hermes VM, updated from the nHermes app from 1.10.0 to 1.12.0 in seven minutes,
+nine seconds of them down. 586 of 588 tests passed there; the two browser tests failed on both releases.
 
 ## Profiles (renamed from bots)
 
