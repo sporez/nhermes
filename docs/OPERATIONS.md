@@ -511,7 +511,9 @@ extracted document text live in `app.sqlite`. Keep the original files separately
   `pi-update/durable-before/`; if the gateway then fails to start twice, it goes back to the Pi before and that
   copy, and the update reports why. `pi-update/last-try.log` holds the last try's npm and test output. The
   override goes away by itself once a software update pins the same Pi or a newer one. Nothing updates Pi
-  unless the owner starts it.
+  unless the owner starts it. If you push to the repository your gateways update from, use `npm run update-pi` in your
+  checkout instead (`UPSTREAM.md`): the new Pi then arrives as an ordinary software update, already tested. Such an
+  update does not copy `durable.sqlite` aside, so take a backup first.
 - Interrupted work: runs and scheduled jobs in progress continue after a restart. A tool call that was
   executing is not repeated unless it is read-only; the model is told it was interrupted.
 

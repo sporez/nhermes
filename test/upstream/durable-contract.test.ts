@@ -1,4 +1,4 @@
-// Pins the parts of Pi Durable 1.10.0 this project relies on. Run first after any Pi upgrade.
+// Pins the parts of Pi Durable this project relies on. Run first after any Pi upgrade.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

@@ -31,7 +31,7 @@ import { UpdateError } from "./updates.ts";
 const log = logger("pi-updates");
 
 const REGISTRY = "https://registry.npmjs.org";
-const NOTES = (version: string) => `https://github.com/earendil-works/pi/releases/tag/v${version}`;
+export const NOTES = (version: string) => `https://github.com/earendil-works/pi/releases/tag/v${version}`;
 const DAY_MS = 24 * 3600_000;
 
 export type PiStatus = {
@@ -144,6 +144,24 @@ export function parseTestReport(output: string): { failed: FailedTest[]; tests: 
 
 const nodeNeeds = (range: string | undefined) => /(\d+(?:\.\d+){0,2})/.exec(range ?? "")?.[1];
 
+/** The newest release npm has for all six packages, and the Node it needs when the one running is older. */
+export async function newestPi(fetchJson: FetchJson = defaultFetchJson): Promise<{ version: string; needsNode?: string }> {
+	let docs: Packument[];
+	try {
+		docs = (await Promise.all(PI_PACKAGES.map((p) => fetchJson(`${REGISTRY}/${p}`)))) as Packument[];
+	} catch (error) {
+		throw new UpdateError(503, `Could not reach npm to check for a new Pi (${error instanceof Error ? error.message : String(error)}).`);
+	}
+	const tags = docs.map((d) => d["dist-tags"]?.latest).filter((v): v is string => typeof v === "string");
+	if (tags.length !== PI_PACKAGES.length) throw new UpdateError(503, "npm did not say which Pi release is the latest.");
+	// The six are released together; while one lags, the newest release all of them have is the one to take.
+	const version = tags.reduce((a, b) => (compareVersions(a, b) <= 0 ? a : b));
+	if (!docs.every((d) => d.versions?.[version])) throw new UpdateError(503, `npm does not list Pi ${version} for all six packages yet.`);
+	const needs = docs.map((d) => nodeNeeds(d.versions?.[version]?.engines?.node)).filter((v): v is string => v !== undefined);
+	const needsNode = needs.find((v) => compareVersions(process.versions.node, v) < 0);
+	return needsNode ? { version, needsNode } : { version };
+}
+
 export class PiUpdates {
 	private readonly db: AppDb;
 	private readonly dataDir: string;
@@ -216,19 +234,7 @@ export class PiUpdates {
 
 	/** Asks npm for the newest release that all six packages have. */
 	async check(): Promise<PiStatus> {
-		let docs: Packument[];
-		try {
-			docs = (await Promise.all(PI_PACKAGES.map((p) => this.fetchJson(`${REGISTRY}/${p}`)))) as Packument[];
-		} catch (error) {
-			throw new UpdateError(503, `Could not reach npm to check for a new Pi (${error instanceof Error ? error.message : String(error)}).`);
-		}
-		const tags = docs.map((d) => d["dist-tags"]?.latest).filter((v): v is string => typeof v === "string");
-		if (tags.length !== PI_PACKAGES.length) throw new UpdateError(503, "npm did not say which Pi release is the latest.");
-		// The six are released together; while one lags, the newest release all of them have is the one to take.
-		const version = tags.reduce((a, b) => (compareVersions(a, b) <= 0 ? a : b));
-		if (!docs.every((d) => d.versions?.[version])) throw new UpdateError(503, `npm does not list Pi ${version} for all six packages yet.`);
-		const needs = docs.map((d) => nodeNeeds(d.versions?.[version]?.engines?.node)).filter((v): v is string => v !== undefined);
-		const needsNode = needs.find((v) => compareVersions(process.versions.node, v) < 0);
+		const { version, needsNode } = await newestPi(this.fetchJson);
 		const before = this.latest()?.version;
 		this.setSetting("pi.latest", JSON.stringify({ version, checkedAt: Date.now(), ...(needsNode ? { needsNode } : {}) } satisfies Latest));
 		const s = this.status();

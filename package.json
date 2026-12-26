@@ -14,7 +14,8 @@
     "start": "node src/cli.ts serve",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=1 'test/**/*.test.ts'",
-    "test:upstream": "node --test 'test/upstream/*.test.ts'"
+    "test:upstream": "node --test 'test/upstream/*.test.ts'",
+    "update-pi": "node scripts/update-pi.ts"
   },
   "license": "MIT",
   "dependencies": {

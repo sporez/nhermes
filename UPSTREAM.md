@@ -26,6 +26,11 @@ We pin the release tag because it is what npm publishes; reading `main` would de
 | `@earendil-works/pi-env` | 1.10.0 | `RemoteExecutionEnv` over SSH (Mode A remote execution) |
 | `@earendil-works/pi-mcp` | 1.10.0 | MCP client (`McpClient`, `StreamableHttpTransport`, `toLlmContent`) for MCP servers (`src/mcp/`) |
 
+To move to a newer Pi: `npm run update-pi`. It pins the newest release all six packages have (here, in `package.json`
+and in `scripts/fetch-upstream.sh`), installs it, moves `reference/pi` to it, and runs the type check, the contract
+tests and the full suite. It leaves the change to look at; with `-- --push` it commits and pushes it. Gateways then
+get the new Pi with their next software update, tested with the code that ships with it.
+
 All six come from the same Pi release and must be upgraded together. Tool parameter schemas are TypeBox, imported
 from `typebox` itself (pinned to the version Pi's own packages use) since pi-ai 1.5 stopped re-exporting it.
 
