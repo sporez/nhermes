@@ -29,6 +29,8 @@ export type PushMessage = {
 	/** The persistent bot whose chat it is. */
 	botId?: string;
 	approvalId?: string;
+	/** The approval has no buttons on its notification: allowing it does more than run one call, which the chat's card says. */
+	answerInChat?: true;
 	/** A provider that needs signing in again, and the machine it needs it on (tapping it opens that sign-in). */
 	provider?: string;
 	/** An MCP server that needs signing in again (instead of `provider`). */
@@ -164,6 +166,7 @@ export class Push implements OptionalNotifier {
 			sessionId: r.sessionId,
 			profileId,
 			approvalId: r.requestId,
+			...(r.kind === "approval" && r.allowLabel ? { answerInChat: true as const } : {}),
 			collapse: `approval-${r.requestId}`,
 		});
 		this.open.set(r.requestId, { sessionId: r.sessionId, profileId, reached, question: r.kind === "question" });

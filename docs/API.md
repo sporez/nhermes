@@ -1376,7 +1376,8 @@ is taken out of the body (a banner shows its text as it is).
 Each notification carries `aps` (alert, sound, `category`, `thread-id`: the chat, `interruption-level`) and
 `nh: {kind, gateway, sessionId?, profileId?, approvalId?, provider?, mcpServer?, node?}`. `kind`: `approval` (category
 `NH_APPROVAL`, for
-actions Approve once and Deny, answered with `approvals.answer`), `settled` (the same approval answered, timed
+actions Approve once and Deny, answered with `approvals.answer`; one with `allowLabel`, where allowing does more than run the
+call, comes as `NH_QUESTION`, without actions, so it is read and answered in the chat), `settled` (the same approval answered, timed
 out or withdrawn: it replaces the approval's notification quietly, `NH_INFO`), `turn` and `notice`
 (`NH_TURN`), `error` (`NH_ERROR`), `cron` (a scheduled task's result), `test`, `question` (a profile's question,
 `NH_QUESTION`, time-sensitive and without actions: tapping it opens the chat at the question; a `settled`
@@ -1418,7 +1419,7 @@ sleeps, or (on a Mac) the person has not touched it for a while. The nHermes app
 call runs in (a delegated task's own session) and `toolCallId` the tool item it holds. `once` lets this call
 run, `chat` allows that profile every later call with the same `keys` for the rest of the chat, or of a scheduled
 task's run (a client labels that button with `chatLabel`, which says so), `deny` refuses it. `allowLabel`, when not `null`, is how the client labels the `once` button
-because allowing does more than run this call: a request for a key (see Keys for profiles and bots) gives it from then on. `choices` lists what the card offers: the always-ask list (wiping disks,
+because allowing does more than run this call: a request for a key (see Keys for profiles and bots) gives it from then on. `choices` lists what the card offers, and another answer is refused (`invalid_params`; the request goes on waiting): the always-ask list (wiping disks,
 rebooting, SSH access, changes to nHermes) offers only `once` and `deny`. A request no one answers is denied when the gateway's approval timeout passes.
 `kind` is `approval`, or `question` for a profile's question (see Questions), which carries `caption` and
 `questions` instead of `command`, `keys` and `chatLabel`.

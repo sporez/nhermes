@@ -153,6 +153,9 @@ chat's own Ask mode making a YOLO profile ask, the profile and task editors, and
   make one for a YOLO profile, a private one included, and rewrite the prompt of a task the owner had put in YOLO → such a task
   is held to the mode of the chat it came from and private profiles are refused (`test/core/scheduler.test.ts`, "a task a
   profile hands over"). Its card cut a long prompt before naming the profile → short arguments come first.
+- Found in the same review: a notification's Approve Once also allowed a request for a key, which holds for good → such a card's
+  notification has no buttons (`test/notify/apns.test.ts`, "a card that gives more than one call"). An answer a card did not
+  offer ran the call once → it is refused (`test/core/policy.test.ts`, "an answer a card did not offer").
 - Found during local Projects review. A chat could become private or a file could be removed while
   a search was waiting for a transcript. The search rechecks shared chats and reloads the project
   items before returning results. Covered by the pending search test in `test/api/project-context.test.ts`.

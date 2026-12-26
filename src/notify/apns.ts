@@ -77,7 +77,8 @@ export class ApnsTransport implements PushTransport {
 			aps: {
 				alert: { title: redact(m.title).slice(0, 120), body: redact(m.body).slice(0, 1000) },
 				...(quiet ? {} : { sound: "default" }),
-				category: CATEGORY[m.kind],
+				// The question's category: a tap opens the chat, and there is nothing to press before reading it there.
+				category: m.answerInChat ? CATEGORY.question : CATEGORY[m.kind],
 				"thread-id": m.sessionId ?? "nhermes",
 				"interruption-level": quiet ? "passive" : m.kind === "approval" || m.kind === "question" ? "time-sensitive" : "active",
 			},

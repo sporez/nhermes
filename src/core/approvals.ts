@@ -25,17 +25,14 @@ export function forwardedRequest(a: Record<string, unknown>): ForwardedRequest {
 		toolName: str(a.toolName, "tool"),
 		command: str(a.command, ""),
 		description: str(a.description, "needs approval"),
-		choices: choices.includes("deny") ? choices : ["once", "deny"],
+		// What it did not offer is not offered here; no is always possible.
+		choices: choices.includes("deny") ? choices : [...choices, "deny"],
 		...(typeof a.chatLabel === "string" ? { chatLabel: a.chatLabel } : {}),
 		...(typeof a.allowLabel === "string" ? { allowLabel: a.allowLabel } : {}),
 		...(question ? { question } : {}),
 	};
 }
 const CHOICES: readonly Choice[] = ["once", "chat", "deny"];
-
-function choiceOf(c: string): Choice | undefined {
-	return (CHOICES as readonly string[]).includes(c) ? (c as Choice) : undefined;
-}
 
 type Reason = "answered" | "timeout" | "cancelled";
 type Resolution = { choice: string; reason: Reason; values?: Answers };
@@ -147,10 +144,9 @@ export class Approvals {
 			else throw new Error(`A question is answered with "answer" and its values, or "dismiss".`);
 			return true;
 		}
-		const c = choiceOf(choice);
-		if (!c) throw new Error(`An approval is answered with one of: ${r.choices.join(", ")}.`);
-		// An answer the card did not offer ("chat" for a deadly command) counts as "once".
-		p.finish({ choice: r.choices.includes(c) ? c : "once", reason: "answered" });
+		// An answer the card did not offer ("chat" for a deadly command) is no answer: the request goes on waiting.
+		if (!(r.choices as readonly string[]).includes(choice)) throw new Error(`This request is answered with one of: ${r.choices.join(", ")}.`);
+		p.finish({ choice, reason: "answered" });
 		return true;
 	}
 

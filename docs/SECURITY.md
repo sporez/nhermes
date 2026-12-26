@@ -93,6 +93,9 @@ A card names the profile, the command, and why it asked. You can choose:
   that asked and no other: work it hands on asks for itself, and its card says so ("from Ops in this chat").
 - **Deny:** the profile is told you said no.
 
+A notification has Allow once and Deny on it. A card that gives something for good (a key) has no buttons there: you answer it in
+the chat, where it says what it gives.
+
 Nothing is remembered beyond the chat. There is no permanent "always allow"; Smart mode covers what that
 was for. If nobody answers before the timeout, the answer is Deny. The always-ask list offers only Allow
 once and Deny.

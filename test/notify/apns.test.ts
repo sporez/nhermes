@@ -153,6 +153,17 @@ test("an empty description keeps the command private and the quiet replacement u
 	}
 });
 
+test("a card that gives more than one call has no button on its notification: it is answered in the chat", async () => {
+	const { id } = await core.sessions.create("main");
+	const controller = new AbortController();
+	const pending = core.approvals.ask({ sessionId: id, profile: "main", toolName: "http_request", command: "http_request GET https://api.example.com with WEATHER_API_KEY", description: "let Main use the key", keys: [], choices: ["once", "deny"], allowLabel: "Let Main use WEATHER_API_KEY with api.example.com" }, controller.signal);
+	const push = await apple.next((s) => s.body.nh.sessionId === id && s.body.nh.kind === "approval");
+	assert.equal(push.body.aps.category, "NH_QUESTION");
+	assert.equal(push.body.aps["interruption-level"], "time-sensitive");
+	controller.abort();
+	assert.equal(await pending, "deny");
+});
+
 test("a failure leads with its reason and redacts the topic before shortening it", async () => {
 	const secret = "example-long-private-value-123456";
 	registerSecret(secret);
