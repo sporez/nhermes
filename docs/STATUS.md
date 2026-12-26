@@ -142,6 +142,9 @@ chat's own Ask mode making a YOLO profile ask, the profile and task editors, and
   the sites", "a read-only bot uses the keys it was given"). A deleted key's name stayed with its profiles, so another key under
   that name went to them → deleting takes it from everyone (same file). What a read-only bot gets from every tool group is
   pinned in `test/bots/access.test.ts` ("with every tool group on").
+- Found in the same review: a card for a change to nHermes offered "for the rest of this chat", keyed on the tool, so a yes to
+  a new description let the same profile set its own mode to YOLO without asking → each change is answered by itself
+  (`test/core/policy.test.ts`, "changes to nHermes ask in every mode").
 - Found during local Projects review. A chat could become private or a file could be removed while
   a search was waiting for a transcript. The search rechecks shared chats and reloads the project
   items before returning results. Covered by the pending search test in `test/api/project-context.test.ts`.

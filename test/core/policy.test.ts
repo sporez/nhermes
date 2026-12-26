@@ -46,13 +46,14 @@ test("the deadly commands ask the owner in every mode, call by call; Jev never a
 	assert.equal(decide(bash("grep reboot /var/log/syslog"), pc("ask")).action, "allow", "a word in an argument is not the command");
 });
 
-test("changes to nHermes ask in every mode and may be allowed for the chat", () => {
-	const d = decide({ name: "self_update", arguments: { description: "x" } }, pc("yolo"));
-	assert.ok(d.action === "ask");
-	assert.equal(d.reviewable, false);
-	assert.deepEqual(d.keys, ["config:self_update"]);
-	assert.deepEqual(d.choices, ["once", "chat", "deny"]);
-	assert.equal(decide({ name: "self_update", arguments: {} }, pc("smart", ["config:self_update"])).action, "allow");
+test("changes to nHermes ask in every mode, one by one; nothing said before covers the next", () => {
+	for (const mode of ["ask", "smart", "yolo"] as const) {
+		// An answer from before, when one could be given for the rest of a chat, counts for nothing.
+		const d = decide({ name: "gateway_profile_update", arguments: { name: "main", patch: { approvals: { mode: "yolo" } } } }, pc(mode, ["config:gateway_profile_update", "tool:gateway_profile_update"]));
+		assert.ok(d.action === "ask", mode);
+		assert.equal(d.reviewable, false);
+		assert.deepEqual([d.keys, d.choices], [[], ["once", "deny"]]);
+	}
 });
 
 test("the gateway's own files are refused in every mode; workspaces and skills are not its files", () => {

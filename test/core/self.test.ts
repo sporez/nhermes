@@ -225,16 +225,16 @@ test("config tools: always a card for the owner (even in YOLO), with a diff; den
 		const r = await run("ops", [["gateway_profile_update", { name: "main", patch: { description: "Front desk" } }]]);
 		assert.equal(r[0]!.isError, false);
 		assert.equal(cards.length, 1, "asked although the profile's approvals are off");
-		assert.deepEqual(cards[0]!.choices, ["once", "chat", "deny"]);
+		assert.deepEqual(cards[0]!.choices, ["once", "deny"]);
 		assert.match(cards[0]!.command, /Change profile "main"/);
 		assert.match(cards[0]!.command, /description: \(unset\) → Front desk/);
 		// Looking runs in any mode.
 		assert.equal(decide({ name: "self_info", arguments: {} }, { mode: "ask", chatRules: [] }).action, "allow");
-		// The decision is never reviewable and YOLO does not skip it; only a "chat" answer covers it.
+		// The decision is never reviewable and YOLO does not skip it; each change is answered by itself.
 		const d = decide({ name: "self_update", arguments: { description: "x" } }, { mode: "yolo", chatRules: [] });
 		assert.ok(d.action === "ask");
 		assert.equal(d.reviewable, false);
-		assert.deepEqual(d.choices, ["once", "chat", "deny"]);
+		assert.deepEqual(d.choices, ["once", "deny"]);
 		off();
 		const stop = answer("deny");
 		const denied = await run("main", [["self_update", { description: "Hacked" }]]);
@@ -244,13 +244,13 @@ test("config tools: always a card for the owner (even in YOLO), with a diff; den
 		assert.equal(cards.length, 2);
 		// "chat" keeps the answer for this chat only; the older "always" is refused.
 		const s = await core.sessions.create("main");
-		const ask = core.approvals.ask({ sessionId: s.id, profile: "main", toolName: "self_update", command: "x", description: "x", keys: ["config:self_update"], choices: ["once", "chat", "deny"] }, new AbortController().signal);
+		const ask = core.approvals.ask({ sessionId: s.id, profile: "main", toolName: "bash", command: "x", description: "x", keys: ["git"], choices: ["once", "chat", "deny"] }, new AbortController().signal);
 		const pending = core.approvals.pendingFor(s.id)[0]!.requestId;
 		assert.throws(() => core.approvals.answer(pending, "always"), /answered with one of/);
 		core.approvals.answer(pending, "chat");
 		assert.equal(await ask, "chat");
 		assert.deepEqual(core.approvals.rules("profile:main"), []);
-		assert.deepEqual(core.approvals.rules(`session:${s.id}`), ["config:self_update"]);
+		assert.deepEqual(core.approvals.rules(`session:${s.id}`), ["git"]);
 	} finally {
 		await core.close();
 		await cleanup();

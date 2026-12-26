@@ -3,7 +3,7 @@
 // answers. Reading never asks; the deadly commands and changes to nHermes ask the owner in every mode; the
 // gateway's own files are refused. Keyed on what the call does, never on what tool output said.
 import type { ApprovalMode } from "../config.ts";
-import { classifyCall, isConfigCall } from "./classify.ts";
+import { classifyCall } from "./classify.ts";
 import { listOf, requestKeys } from "./profile-keys.ts";
 
 /** The start of what a profile is told when the owner denies a call or does not answer in time. */
@@ -20,7 +20,7 @@ export type Decision =
 			command: string;
 			/** Why it asks, in plain words. */
 			description: string;
-			/** What "chat" allows for the rest of the chat (`git`, `tool:write`, `config:self_update`). */
+			/** What "chat" allows for the rest of the chat (`git`, `tool:write`). */
 			keys: string[];
 			choices: Choice[];
 			/** The "chat" choice as the card shows it. */
@@ -55,15 +55,9 @@ export function decide(call: { name: string; arguments: Record<string, unknown> 
 			return { action: "allow", command };
 		case "blocked":
 			return { action: "deny", command, description: "Profiles may not read or change the gateway's own configuration, secrets or databases." };
-		case "owner": {
-			// A change to nHermes may be allowed for the rest of the chat; the deadly commands are answered call by call.
-			if (isConfigCall(call.name, call.arguments)) {
-				const key = `config:${call.name}`;
-				if (pc.chatRules.includes(key)) return { action: "allow", command };
-				return { action: "ask", command, description: cls.reasons.join("; "), keys: [key], choices: ["once", "chat", "deny"], chatLabel: `Allow ${call.name} for the rest of this chat`, reviewable: false };
-			}
+		// Answered call by call: one tool can rename a profile or let it run everything, so a yes to one says nothing of the next.
+		case "owner":
 			return { action: "ask", command, description: cls.reasons.join("; "), keys: [], choices: ["once", "deny"], reviewable: false };
-		}
 		case "change": {
 			if (pc.mode === "yolo" || cls.keys.every((k) => pc.chatRules.includes(k))) return { action: "allow", command };
 			return { action: "ask", command, description: changeDescription(cls.keys), keys: cls.keys, choices: ["once", "chat", "deny"], chatLabel: chatLabel(cls.keys), reviewable: pc.mode === "smart" };

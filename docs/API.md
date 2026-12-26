@@ -1419,7 +1419,7 @@ call runs in (a delegated task's own session) and `toolCallId` the tool item it 
 run, `chat` allows every later call with the same `keys` for the rest of the chat (a client labels that button
 with `chatLabel`), `deny` refuses it. `allowLabel`, when not `null`, is how the client labels the `once` button
 because allowing does more than run this call: a request for a key (see Keys for profiles and bots) gives it from then on. `choices` lists what the card offers: the always-ask list (wiping disks,
-rebooting, SSH access) offers only `once` and `deny`. A request no one answers is denied when the gateway's approval timeout passes.
+rebooting, SSH access, changes to nHermes) offers only `once` and `deny`. A request no one answers is denied when the gateway's approval timeout passes.
 `kind` is `approval`, or `question` for a profile's question (see Questions), which carries `caption` and
 `questions` instead of `command`, `keys` and `chatLabel`.
 

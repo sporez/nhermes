@@ -163,7 +163,8 @@ rate on real history before any behavior changes.
     keeping the next word (`sudo apt`). Non-shell tools are keyed by tool ("Allow all file edits in this
     chat"). In a chained line, every command must be covered, and the card names them all.
   - **Deny.**
-  - Always-asks calls offer only Allow once and Deny. Config calls also keep "this chat".
+  - Always-asks calls offer only Allow once and Deny. (Config calls kept "this chat" until 2026-12-26: one yes to a harmless
+    change then covered every later one, a change of mode included.)
 - **Remove** `trusted` from approvals, `profile.approvals.ask/deny/allow`, and `always` answers.
 - **Migration** (`src/store/db.ts`): drop `approval_rules` rows. Config loading maps `manual`→`ask` and
   `off`→`yolo`, and ignores old rule lists with a warning in the log, so an updated gateway still starts.
