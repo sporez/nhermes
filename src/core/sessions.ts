@@ -319,14 +319,8 @@ export class Sessions {
 	 * A profile's chats with the owner, latest first: its own chats here, or the owner's relayed from a member.
 	 * Not jobs, delegated tasks, archived chats, chats with a member's profile, or work a member started.
 	 */
-	ownerChats(profileName: string, opts: { limit: number; except?: string; search?: string }): SessionRow[] {
-		const where = [OWNER_CHAT, "id != ?"];
-		const params: (string | number)[] = [profileName, opts.except ?? ""];
-		if (opts.search) {
-			where.push("(title LIKE ? OR preview LIKE ?)");
-			params.push(`%${opts.search}%`, `%${opts.search}%`);
-		}
-		return this.db.all<SessionRow>(`SELECT * FROM sessions WHERE ${where.join(" AND ")} ORDER BY last_active DESC LIMIT ?`, ...params, opts.limit);
+	ownerChats(profileName: string, opts: { limit: number; except?: string }): SessionRow[] {
+		return this.db.all<SessionRow>(`SELECT * FROM sessions WHERE ${OWNER_CHAT} AND id != ? ORDER BY last_active DESC LIMIT ?`, profileName, opts.except ?? "", opts.limit);
 	}
 
 	/** One of `ownerChats`, by id. */

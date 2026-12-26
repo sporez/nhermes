@@ -132,6 +132,9 @@ chat's own Ask mode making a YOLO profile ask, the profile and task editors, and
 
 ## Security findings fixed during live testing
 
+- Found in a permissions review: with Memory turned on, a bot got the profile's own `chat_search` and `chat_read`, which
+  followed the profile's rules, so it could read chats with memory off and chats with profiles taken off its list → every
+  chat tool a bot has follows the chats the owner lets it read (`test/bots/access.test.ts`, "with Memory a bot reads").
 - Found during local Projects review. A chat could become private or a file could be removed while
   a search was waiting for a transcript. The search rechecks shared chats and reloads the project
   items before returning results. Covered by the pending search test in `test/api/project-context.test.ts`.

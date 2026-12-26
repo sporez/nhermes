@@ -70,7 +70,7 @@ test("an ephemeral quick chat: reachable by id only, hidden from lists, recaps, 
 		await app.call("sessions.subscribe", { id: later.id });
 		await ask(g, app, later.id, "anything new?", "No.");
 		assert.doesNotMatch(await prompt(later.id), /wifi/);
-		assert.equal(g.core.sessions.ownerChats("alphamain", { limit: 10, search: "wifi" }).length, 0);
+		assert.equal(g.core.chatIndex.chats({ profiles: ["alphamain"] }, { limit: 10, search: "wifi" }).length, 0);
 		assert.equal(g.core.sessions.ownerChat("alphamain", quick.id), undefined, "chat_read cannot open it");
 
 		// What cannot change: it stays out of projects, a kept chat is not made temporary, memory is set at the start.
@@ -89,7 +89,7 @@ test("an ephemeral quick chat: reachable by id only, hidden from lists, recaps, 
 		assert.deepEqual(await listed({ source: "quick" }), [quick.id]);
 		assert.ok((await listed()).includes(quick.id));
 		for (const t of MEMORY_WRITES) assert.ok((await toolsOf(g, quick.id)).includes(t), `${t} offered once kept`);
-		assert.equal(g.core.sessions.ownerChats("alphamain", { limit: 10, search: "wifi" }).length, 1);
+		assert.equal(g.core.chatIndex.chats({ profiles: ["alphamain"] }, { limit: 10, search: "wifi" }).length, 1);
 		assert.equal(await code(g.api(`PATCH /sessions/${quick.id}`, { projectId: project.id })), "ok", "a kept chat may join a project");
 	} finally {
 		await app.close();

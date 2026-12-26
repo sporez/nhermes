@@ -7,6 +7,7 @@ import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { NOT_THE_OWNER } from "../agent/extensions.ts";
 import type { Feature, LateServices } from "../app.ts";
+import type { ChatAccess } from "../core/chat-index.ts";
 import type { ProjectContext } from "../core/project-context.ts";
 import type { Profile } from "../core/profiles.ts";
 import { autoTitle, type ChatScope, type SessionRow } from "../core/sessions.ts";
@@ -55,6 +56,11 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 		return row.project_id || row.project_relay ? row : undefined;
 	};
 	const sessionOf = (conversationId: number) => late.sessions().byConversation(conversationId)?.id ?? "unknown";
+	/** The chats chat_search and chat_read reach: a profile's own with the owner; for a bot, those the owner lets it read. */
+	const reach = (conversationId: number, profile: Profile): ChatAccess & { bot: boolean } => {
+		const bot = late.sessions().byConversation(conversationId)?.bot_id;
+		return bot ? { ...late.bots().chatAccess(late.bots().require(bot)), bot: true } : { profiles: [profile.name], bot: false };
+	};
 
 	const remember = defineTool({
 		name: "remember",
@@ -167,24 +173,25 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 		replay: "safe",
 		execute: async (args, api) => {
 			const profile = profileOf(api.conversationId as number);
-			const sessions = late.sessions();
+			const index = late.chatIndex();
 			const project = projectChat(api.conversationId as number);
 			if (project) return text((await projects.ask(project, { action: "search", query: args.query })).text);
+			const access = () => reach(api.conversationId as number, profile);
 			const here = sessionOf(api.conversationId as number);
 			const words = args.query.toLowerCase().split(/\s+/).filter(Boolean);
 			if (words.length === 0) return text("Give some words to search for.");
 			const limit = Math.min(Math.max(1, args.limit ?? 8), 20);
 			const hits = new Map<string, string>();
-			for (const m of await late.chatIndex().search({ profiles: [profile.name] }, args.query, { limit, perChat: 1, except: here })) {
-				const c = sessions.ownerChat(profile.name, m.session_id);
+			for (const m of await index.search(access(), args.query, { limit, perChat: 1, except: here })) {
+				const c = index.chat(access(), m.session_id);
 				if (c) hits.set(c.id, `- ${heading(c)}: ${JSON.stringify(clip(m.snippet, 400))}`);
 			}
 			// A chat whose title or last answer has the words, though no one message does.
-			for (const c of sessions.ownerChats(profile.name, { limit, except: here, search: words.join(" ") })) {
+			for (const c of index.chats(access(), { limit, except: here, search: words.join(" ") })) {
 				if (hits.size >= limit) break;
 				if (!hits.has(c.id)) hits.set(c.id, `- ${heading(c)}: ${JSON.stringify(clip(c.preview, 240))}`);
 			}
-			const allowed = [...hits].filter(([id]) => sessions.ownerChat(profile.name, id)).map(([, hit]) => hit);
+			const allowed = [...hits].filter(([id]) => index.chat(access(), id)).map(([, hit]) => hit);
 			return text(allowed.join("\n") || "No earlier chats match.");
 		},
 	});
@@ -199,11 +206,14 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 			const sessions = late.sessions();
 			const project = projectChat(api.conversationId as number);
 			if (project) return text((await projects.ask(project, { action: "read", ref: args.id, page: Math.max(1, Math.floor(args.page ?? 1)) })).text);
-			const chat = sessions.ownerChat(profile.name, args.id);
+			const access = () => reach(api.conversationId as number, profile);
+			const chat = late.chatIndex().chat(access(), args.id);
 			if (!chat) return text(`No chat ${args.id} of yours to read.`);
 			const rows = (await sessions.rows(chat.id)).filter((r) => (r.role === "user" || r.role === "assistant") && r.text.trim());
-			if (!sessions.ownerChat(profile.name, chat.id)) return text("That chat is no longer available.");
-			const parts = rows.map((r) => `${r.role === "user" ? "Owner" : "You"}: ${r.text.length > READ_MESSAGE ? `${r.text.slice(0, READ_MESSAGE)}…` : r.text}`);
+			if (!late.chatIndex().chat(access(), chat.id)) return text("That chat is no longer available.");
+			// A bot reads what a profile said, not itself.
+			const self = access().bot ? (late.profiles().get(chat.profile)?.displayName ?? chat.profile) : "You";
+			const parts = rows.map((r) => `${r.role === "user" ? "Owner" : self}: ${r.text.length > READ_MESSAGE ? `${r.text.slice(0, READ_MESSAGE)}…` : r.text}`);
 			// Pages from the end, whole messages each.
 			const pages: string[][] = [];
 			let page: string[] = [];

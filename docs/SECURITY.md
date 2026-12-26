@@ -156,7 +156,8 @@ A bot (`docs/PERSISTENT-BOTS.md`) reads, remembers and talks to you. It changes 
 - **It reads** the chats you let it read: by default those with its own profile, never chats with memory off, quick chats
   or work another machine started. A project's chats stay closed to bots until you turn on **Bots Can Read This Project**
   in that project, and its private chats stay closed even then. It also reads its profile's memories, and the MCP servers you turn on for
-  that bot. This is checked at every use.
+  that bot. This is checked at every use, whichever tool it reads with: turning on Memory gives a bot the memory tools, and no
+  chats beyond the ones you let it read.
 - **Its tools** are a few of its own, which only read, keep its list and notes, and talk to you in its chat, and those you
   turn on for it: MCP servers, and the gateway's own (shell, files, web, …). All are off for a new bot.
 - **Changes need three switches**, all off at first: the bot may make changes, that server or tool may be changed with, and, for

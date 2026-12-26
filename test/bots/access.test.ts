@@ -187,6 +187,43 @@ test("the gateway's own tools are switches like the servers: off, to read, to ch
 	}
 });
 
+test("with Memory a bot reads the profile's memories, and only the chats the owner lets it read, by whichever tool", async () => {
+	const s = await setup();
+	try {
+		const { core } = s;
+		const chatWith = async (profile: string, text: string, context = true) => {
+			const row = await core.sessions.create(profile, { context });
+			s.faux.setResponses([reply("Noted.")]);
+			const ev = collect(core.hub, row.id);
+			await core.sessions.submit(row.id, text);
+			await ev.until((e) => e.type === "run.finished");
+			ev.off();
+			return row.id;
+		};
+		const mine = await chatWith("main", "The giraffe is in the garden");
+		const off = await chatWith("main", "The zebra is a secret", false);
+		const ops = await chatWith("ops", "The walrus runs the servers");
+		core.memory.add(core.profiles.require("main"), { body: "Likes otters" });
+		core.bots.update(s.id, { builtin: core.bots.access.checkBuiltin([{ name: "memory" }]) });
+		const search = async (query: string) => (await s.say(call("chat_search", { query })))[0]!;
+		const read = async (id: string) => (await s.say(call("chat_read", { id })))[0]!;
+
+		assert.match((await s.say(call("recall", { query: "otters" })))[0]!, /Likes otters/);
+		assert.match(await search("giraffe"), new RegExp(mine));
+		assert.match(await read(mine), /Owner: The giraffe is in the garden\n\nMain: Noted\./, "what the profile said is not the bot's own words");
+		assert.match(await search("zebra"), /No earlier chats match/, "memory is off in that chat");
+		assert.match(await read(off), /No chat/);
+		assert.match(await search("walrus"), /No earlier chats match/);
+
+		core.bots.update(s.id, { sources: [{ kind: "chats", profiles: ["ops"] }] });
+		assert.match(await search("walrus"), new RegExp(ops), "a chat the owner picked, though another profile's");
+		assert.match(await search("giraffe"), /No earlier chats match/, "and no longer its own profile's");
+		assert.match(await read(mine), /No chat/);
+	} finally {
+		await s.close();
+	}
+});
+
 test("what counts as a change", () => {
 	const mcpReadOnly = (n: string) => n === LIST;
 	assert.deepEqual([LIST, START, "tool_search", "read", "write", "delegate", "remember", "wake_me"].map((n) => changes(n, {}, { mcpReadOnly })), [false, true, false, false, true, true, true, false]);

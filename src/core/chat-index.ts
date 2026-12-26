@@ -155,10 +155,11 @@ export class ChatIndex {
 		return this.db.get<SessionRow>(`SELECT * FROM sessions WHERE ${scope.sql} AND id = ?`, ...scope.params, id);
 	}
 
-	/** The chats `access` may see, latest first. */
-	chats(access: ChatAccess, o: { limit: number; activeAfter?: number; before?: number }): SessionRow[] {
+	/** The chats `access` may see, latest first; `search`: words in the title or the last answer. */
+	chats(access: ChatAccess, o: { limit: number; activeAfter?: number; before?: number; except?: string; search?: string }): SessionRow[] {
 		const scope = this.scope(access);
-		return this.db.all<SessionRow>(`SELECT * FROM sessions WHERE ${scope.sql} AND last_active > ? AND last_active < ? ORDER BY last_active DESC LIMIT ?`, ...scope.params, o.activeAfter ?? 0, o.before ?? Number.MAX_SAFE_INTEGER, o.limit);
+		const words = o.search ? `%${o.search}%` : "%";
+		return this.db.all<SessionRow>(`SELECT * FROM sessions WHERE ${scope.sql} AND id != ? AND last_active > ? AND last_active < ? AND (title LIKE ? OR preview LIKE ?) ORDER BY last_active DESC LIMIT ?`, ...scope.params, o.except ?? "", o.activeAfter ?? 0, o.before ?? Number.MAX_SAFE_INTEGER, words, words, o.limit);
 	}
 
 	/** One message, when its chat may be seen. */
