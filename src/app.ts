@@ -414,7 +414,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		selfFeature(late, selfServices),
 		cardsFeature(late),
 		askFeature(late, { approvals: () => approvals, attentionSession: (id) => rootSession(sessions!, id, bots), deadline: (id) => scheduler?.questionDeadline(id) }),
-		scheduleFeature(late, () => scheduler!, () => notifier),
+		scheduleFeature(late, () => scheduler!, () => notifier, (id) => workMode(deps, id)),
 		wakeFeature(late, { wakeUps: () => wakeUps, events: mcpEvents, now: options.wakeClock, pollMs: options.wakePollMs }),
 		webFeature(late),
 		browserFeature(late, () => browsers),

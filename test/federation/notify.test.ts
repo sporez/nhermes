@@ -113,7 +113,7 @@ test("the notify tool reports sent when forwarding is possible", async () => {
 		await pair(a, b);
 		const run = async (g: Gw) => {
 			const late = { sessions: () => ({ byConversation: () => undefined }) } as unknown as LateServices;
-			const tool = scheduleFeature(late, () => g.core.scheduler, () => g.core.notifier).groups?.get("notify")?.[0] as unknown as {
+			const tool = scheduleFeature(late, () => g.core.scheduler, () => g.core.notifier, () => "yolo").groups?.get("notify")?.[0] as unknown as {
 				execute: (a: unknown, api: unknown) => Promise<{ output: { text: string }[] }>;
 			};
 			return (await tool!.execute({ title: "t", message: "m" }, { conversationId: 1 })).output[0]!.text;

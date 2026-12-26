@@ -20,7 +20,7 @@ import type { AppDb } from "../store/db.ts";
 import type { Approvals } from "./approvals.ts";
 import type { Profiles } from "./profiles.ts";
 import type { Hub, SessionEvent } from "./events.ts";
-import { NOT_APPROVED } from "./policy.ts";
+import { NOT_APPROVED, strictest } from "./policy.ts";
 import { describeSpec, nextRun, parseSchedule, ScheduleError, type ScheduleSpec } from "./schedule.ts";
 import type { Sessions } from "./sessions.ts";
 
@@ -43,7 +43,10 @@ export type JobRow = {
 	notify: NotifyPolicy;
 	deliver: Deliver;
 	context: JobContext;
-	/** The task's own approval mode, set only by the owner; null runs in its profile's mode (docs/SECURITY.md). */
+	/**
+	 * The task's own approval mode; null runs in its profile's (docs/SECURITY.md). Only the owner loosens it: a task a
+	 * profile hands over gets the mode of the work it came from when that is stricter (`handedMode`).
+	 */
 	mode: ApprovalMode | null;
 	catch_up_s: number;
 	enabled: number;
@@ -87,6 +90,9 @@ export type JobInput = {
 	catchUpS?: number;
 	enabled?: boolean;
 };
+
+/** A profile's work that makes or rewrites a task, and the mode that work runs in. The owner's own changes have none. */
+export type HandedBy = { profile: string; mode: ApprovalMode };
 
 export class JobError extends Error {
 	override name = "JobError";
@@ -190,8 +196,21 @@ export class Scheduler {
 		}
 	}
 
-	create(input: JobInput): JobRow {
+	/**
+	 * A task is work handed over like any other: never looser than the work it came from, and not to a profile only the owner
+	 * uses. The mode it needs for that, or the one it has when that is strict enough.
+	 */
+	private handedMode(by: HandedBy, profile: string, mode: ApprovalMode | null): ApprovalMode | null {
+		const target = this.d.profiles.require(profile);
+		if (target.audience === "me" && target.name !== by.profile) throw new JobError(400, `unknown profile "${profile}"`);
+		const now = mode ?? target.approvals.mode;
+		const limit = strictest([now, by.mode]);
+		return limit === now ? mode : limit;
+	}
+
+	create(input: JobInput, by?: HandedBy): JobRow {
 		this.validate(input);
+		const mode = by ? this.handedMode(by, input.profile, input.mode ?? null) : (input.mode ?? null);
 		const tz = input.timezone ?? this.d.defaultTimezone;
 		const spec = this.spec(input.schedule, tz);
 		const now = Date.now() / 1000;
@@ -215,7 +234,7 @@ export class Scheduler {
 			input.notify ?? "on_error",
 			input.deliver ?? "session",
 			input.context ?? "fresh",
-			input.mode ?? null,
+			mode,
 			input.catchUpS ?? 6 * 3600,
 			input.enabled === false ? 0 : 1,
 			next ?? null,
@@ -227,7 +246,7 @@ export class Scheduler {
 		return this.get(id)!;
 	}
 
-	update(id: string, patch: Partial<JobInput>): JobRow {
+	update(id: string, patch: Partial<JobInput>, by?: HandedBy): JobRow {
 		const job = this.require(id);
 		this.validate(patch);
 		const tz = patch.timezone ?? job.timezone;
@@ -241,6 +260,8 @@ export class Scheduler {
 		if (patch.deliver !== undefined) fields.deliver = patch.deliver;
 		if (patch.context !== undefined) fields.context = patch.context;
 		if (patch.mode !== undefined) fields.mode = patch.mode;
+		// The words a run reads (its header names the task) are new work, whatever the owner let the old ones do.
+		if (by && ((patch.prompt !== undefined && fields.prompt !== job.prompt) || (patch.name !== undefined && fields.name !== job.name))) fields.mode = this.handedMode(by, job.profile, job.mode);
 		if (patch.catchUpS !== undefined) fields.catch_up_s = patch.catchUpS;
 		if (patch.timezone !== undefined) fields.timezone = tz;
 		if (patch.schedule !== undefined || patch.timezone !== undefined) {

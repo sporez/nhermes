@@ -24,7 +24,8 @@ throwaway gateways. Not yet running on a deployed gateway.
 | **YOLO** | Everything runs. The always-ask list still asks. |
 
 Each profile has a default mode. You can switch one chat or one scheduled task to a different mode. Only you
-can do that: a profile cannot change its own mode, and a scheduled task a profile creates uses the profile's mode.
+can do that: a profile cannot change its own mode, and a scheduled task a profile creates never runs looser than the chat it
+was made in.
 
 ## Reading versus changing
 
@@ -147,7 +148,9 @@ Start a fresh chat if earlier messages should stay separate.
 ## Scheduled tasks
 
 A scheduled task is treated as a chat that started itself. It uses its profile's mode unless you set a
-different one for that task. In Smart mode, Jev judges its calls against the task you wrote. Anything left
+different one for that task. A profile that makes a task, or rewrites one, is handing over work like any other: when the chat
+it does that in is stricter than the task would be, the task gets that chat's mode, shown in its settings, where you can loosen it.
+A task cannot be made for, or rewritten in, a profile that is **Just me** by any other profile. In Smart mode, Jev judges its calls against the task you wrote. Anything left
 for you arrives as a card with a notification, and waits until the task's next run is due. What you allow for the rest of a
 run ends with it: the next run asks again.
 

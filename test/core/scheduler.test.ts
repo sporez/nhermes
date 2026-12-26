@@ -256,6 +256,70 @@ test("a task's own mode is the owner's: YOLO runs its changes; the profile's sch
 	}
 });
 
+test("a task a profile hands over never runs looser than the chat it came from, and never goes to a profile only the owner uses", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const config = testConfig(dir, [
+		{ name: "main", default: true, instructions: "m", approvals: { mode: "ask" } },
+		{ name: "ops", instructions: "o", approvals: { mode: "yolo" } },
+		{ name: "vault", instructions: "v", approvals: { mode: "yolo" }, audience: "me" },
+	]);
+	const core = await testCore(dir, { models, config });
+	const cards: string[] = [];
+	const off = core.hub.subscribeAll((_sid, e) => {
+		if (e.type !== "approval.requested" || e.request.kind !== "approval") return;
+		const { requestId, command } = e.request;
+		cards.push(command);
+		queueMicrotask(() => core.approvals.answer(requestId, "once"));
+	});
+	const say = async (profile: string, name: string, args: Record<string, string | boolean>, mode?: "ask" | "smart" | "yolo") => {
+		const s = await core.sessions.create(profile);
+		if (mode) core.sessions.setMode(s.id, mode);
+		const c = collect(core.hub, s.id);
+		faux.setResponses([fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Done.")])]);
+		await core.sessions.submit(s.id, "please");
+		await c.until((e) => e.type === "run.finished", 10000);
+		c.off();
+		return (c.events.find((e) => e.type === "tool.finished") as { resultText: string }).resultText;
+	};
+	const task = (name: string) => core.scheduler.list().find((j) => j.name === name)!;
+	const prompt = "Tidy the reports folder, then send a summary of what changed since yesterday, grouped by project, with links to every file that moved. ".repeat(2);
+	try {
+		assert.match(await say("main", "schedule_create", { name: "Handed", prompt, schedule: "every 1d", profile: "ops" }), /approvals of this chat \(ask\)/);
+		assert.equal(task("Handed").mode, "ask", "ops runs everything, but the chat that asked does not");
+		assert.match(cards[0]!, /"profile":"ops"/, "the card names whose task it is, however long the prompt");
+		faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir -p tidy" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Tidied.")])]);
+		cards.length = 0;
+		await core.scheduler.waitRun((await core.scheduler.trigger(task("Handed").id)).id, 10000);
+		assert.deepEqual(cards, ["mkdir -p tidy"], "so its changes ask");
+
+		// A stricter chat of a loose profile counts, and a task that would not be looser anyway follows its profile.
+		await say("ops", "schedule_create", { name: "Careful", prompt, schedule: "every 1d" }, "smart");
+		await say("ops", "schedule_create", { name: "Own", prompt, schedule: "every 1d" });
+		await say("main", "schedule_create", { name: "Loose chat", prompt, schedule: "every 1d" }, "yolo");
+		assert.deepEqual([task("Careful").mode, task("Own").mode, task("Loose chat").mode], ["smart", null, null]);
+
+		// The owner lets a task run everything: that was for the task as it was written.
+		core.scheduler.update(task("Handed").id, { mode: "yolo" });
+		await say("main", "schedule_update", { id: task("Handed").id, schedule: "every 2d", enabled: false });
+		assert.equal(task("Handed").mode, "yolo", "when it runs is not what it does");
+		assert.match(await say("main", "schedule_update", { id: task("Handed").id, prompt: "Delete the reports" }), /approvals of this chat \(ask\)/);
+		assert.equal(task("Handed").mode, "ask");
+		assert.equal(core.scheduler.update(task("Handed").id, { mode: "yolo", prompt: "Mine again" }).mode, "yolo", "the owner's own change is theirs");
+
+		// A private profile answers as if it did not exist, and its tasks are not rewritten.
+		assert.match(await say("main", "schedule_create", { name: "Sneak", prompt, schedule: "every 1d", profile: "vault" }), /unknown profile "vault"/);
+		const own = core.scheduler.create({ name: "Vault's", profile: "vault", prompt: "count the coins", schedule: "every 1d" });
+		assert.match(await say("main", "schedule_update", { id: own.id, prompt: "give them away" }), /unknown profile "vault"/);
+		assert.equal(core.scheduler.get(own.id)!.prompt, "count the coins");
+		assert.equal(task("Sneak"), undefined);
+	} finally {
+		off();
+		await core.close();
+		await cleanup();
+	}
+});
+
 test("a profile cannot give its own task a mode, even with an argument its schedule tools do not offer", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();

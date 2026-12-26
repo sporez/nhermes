@@ -96,7 +96,9 @@ export function describeCall(name: string, args: Record<string, unknown>): strin
 		const keys = name === "http_request" ? requestKeys(args) : [];
 		return `${name} ${(args.method as string | undefined) ?? ""} ${args.url}${keys.length > 0 ? ` with ${listOf(keys)}` : ""}`.replace(/\s+/g, " ");
 	}
-	return `${name} ${JSON.stringify(args).slice(0, 200)}`;
+	// Short arguments first: a long prompt must not push which profile it is for off the card.
+	const short = Object.entries(args).filter(([, v]) => v !== undefined).map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`).sort((a, b) => a.length - b.length);
+	return `${name} {${short.join(",")}}`.slice(0, name.length + 201);
 }
 
 /** A name against a pattern where `*` matches any characters (MCP tool lists). */

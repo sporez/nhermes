@@ -4,7 +4,8 @@ import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
 import { cardableResult } from "../core/cards.ts";
 import { jobJson, runJson } from "../core/job-shapes.ts";
-import type { JobRow, Scheduler } from "../core/scheduler.ts";
+import type { ApprovalMode } from "../config.ts";
+import type { HandedBy, JobRow, Scheduler } from "../core/scheduler.ts";
 import { describeSpec, ScheduleError } from "../core/schedule.ts";
 import { specOf } from "../core/scheduler.ts";
 import type { Notifier } from "../notify/notifier.ts";
@@ -29,7 +30,7 @@ export function localTime(epochS: number, timezone: string): string {
 export function describeJob(s: Scheduler, j: JobRow): string {
 	const last = s.lastRun(j.id);
 	const next = j.next_run_at ? localTime(j.next_run_at, j.timezone) : "none";
-	return `${j.id} "${j.name}" profile=${j.profile} schedule="${describeSpec(specOf(j))}" tz=${j.timezone} ${j.enabled ? "enabled" : "paused"} next=${next} notify=${j.notify} context=${j.context}${last ? ` last=${last.status}` : ""}`;
+	return `${j.id} "${j.name}" profile=${j.profile} schedule="${describeSpec(specOf(j))}" tz=${j.timezone} ${j.enabled ? "enabled" : "paused"} next=${next} notify=${j.notify} context=${j.context}${j.mode ? ` approvals=${j.mode}` : ""}${last ? ` last=${last.status}` : ""}`;
 }
 
 const ContextMode = Type.Union([Type.Literal("fresh"), Type.Literal("continue")], {
@@ -37,12 +38,16 @@ const ContextMode = Type.Union([Type.Literal("fresh"), Type.Literal("continue")]
 });
 const NotifyPolicy = Type.Union([Type.Literal("never"), Type.Literal("always"), Type.Literal("on_error"), Type.Literal("on_change"), Type.Literal("agent")]);
 
-export function scheduleFeature(late: LateServices, scheduler: () => Scheduler, notifier: () => Notifier): Feature {
+/** `workMode`: the mode the work in a session runs in (src/agent/extensions.ts), which a task it hands over never loosens. */
+export function scheduleFeature(late: LateServices, scheduler: () => Scheduler, notifier: () => Notifier, workMode: (sessionId: string) => ApprovalMode): Feature {
 	const profileOf = (conversationId: number) => {
 		const profile = late.sessions().profileOf(conversationId);
 		if (!profile) throw new Error("this conversation has no profile");
 		return profile;
 	};
+	const handedBy = (conversationId: number): HandedBy => ({ profile: profileOf(conversationId).name, mode: workMode(late.sessions().byConversation(conversationId)!.id) });
+	/** Said when a task got a stricter mode than it would have had. */
+	const limited = (job: JobRow, before: ApprovalMode | null) => (job.mode && job.mode !== before ? `\nIt runs with the approvals of this chat (${job.mode}), which are stricter than it would have had. Only the owner can loosen them, in the task's settings.` : "");
 	const wrap = <T>(fn: () => T): T => {
 		try {
 			return fn();
@@ -73,9 +78,9 @@ export function scheduleFeature(late: LateServices, scheduler: () => Scheduler, 
 		execute: async (args, api) => {
 			const profile = profileOf(api.conversationId as number);
 			const job = wrap(() =>
-				scheduler().create({ name: args.name, prompt: args.prompt, schedule: args.schedule, timezone: args.timezone, profile: args.profile ?? profile.name, notify: args.notify, skills: args.skills, model: args.model, deliver: args.deliver, context: args.context }),
+				scheduler().create({ name: args.name, prompt: args.prompt, schedule: args.schedule, timezone: args.timezone, profile: args.profile ?? profile.name, notify: args.notify, skills: args.skills, model: args.model, deliver: args.deliver, context: args.context }, handedBy(api.conversationId as number)),
 			);
-			return withData(`Created ${describeJob(scheduler(), job)}`, "schedule_create", api.callId, { job: jobJson(scheduler(), job) });
+			return withData(`Created ${describeJob(scheduler(), job)}${limited(job, null)}`, "schedule_create", api.callId, { job: jobJson(scheduler(), job) });
 		},
 	});
 	const list = defineTool({
@@ -102,11 +107,11 @@ export function scheduleFeature(late: LateServices, scheduler: () => Scheduler, 
 			enabled: Type.Optional(Type.Boolean()),
 		}),
 		execute: async (args, api) => {
-			// Only the fields above: a task's mode is the owner's, so extra arguments never reach the scheduler.
 			// Only the fields above: a task's mode is the owner's, and the schema does not refuse extra arguments.
 			const { id, name, prompt, schedule, timezone, notify, context, enabled } = args;
-			const job = wrap(() => scheduler().update(id, { name, prompt, schedule, timezone, notify, context, enabled }));
-			return withData(`Updated ${describeJob(scheduler(), job)}`, "schedule_update", api.callId, { job: jobJson(scheduler(), job) });
+			const before = wrap(() => scheduler().require(id)).mode;
+			const job = wrap(() => scheduler().update(id, { name, prompt, schedule, timezone, notify, context, enabled }, handedBy(api.conversationId as number)));
+			return withData(`Updated ${describeJob(scheduler(), job)}${limited(job, before)}`, "schedule_update", api.callId, { job: jobJson(scheduler(), job) });
 		},
 	});
 	const remove = defineTool({

@@ -52,7 +52,7 @@ test("each scheduler tool returns its Job or Run beside its text with a named ha
 		faux.setResponses([fauxAssistantMessage([fauxText("ok")])]);
 		const late = { sessions: () => ({ profileOf: () => undefined }) } as unknown as LateServices;
 		type Tool = { execute: (a: unknown, api: unknown) => Promise<{ output: { text: string }[]; details: { structured: Obj } }> };
-		const tools = scheduleFeature(late, () => core.scheduler, () => core.notifier).groups!.get("schedule") as unknown as (Tool & { name: string })[];
+		const tools = scheduleFeature(late, () => core.scheduler, () => core.notifier, () => "yolo").groups!.get("schedule") as unknown as (Tool & { name: string })[];
 		const tool = (name: string) => tools.find((t) => t.name === name)!;
 		const ran = await tool("schedule_run").execute({ id: existing.id }, { callId: "k_run", conversationId: 1 });
 		assert.match(ran.output[0]!.text, line("k_run", "Scheduled task"));

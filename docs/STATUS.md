@@ -149,6 +149,10 @@ chat's own Ask mode making a YOLO profile ask, the profile and task editors, and
   allowed covered the profile that handed it over; a scheduled task kept it for every later run, a rewritten prompt included →
   it belongs to the profile that asked and ends with a run (`test/core/delegate.test.ts`, "what the owner allows a profile";
   `test/core/scheduler.test.ts`, "what the owner allows for the rest of a run").
+- Found in the same review: a task was the one way to hand work over without the strictest-mode rule. An Ask profile could
+  make one for a YOLO profile, a private one included, and rewrite the prompt of a task the owner had put in YOLO → such a task
+  is held to the mode of the chat it came from and private profiles are refused (`test/core/scheduler.test.ts`, "a task a
+  profile hands over"). Its card cut a long prompt before naming the profile → short arguments come first.
 - Found during local Projects review. A chat could become private or a file could be removed while
   a search was waiting for a transcript. The search rechecks shared chats and reloads the project
   items before returning results. Covered by the pending search test in `test/api/project-context.test.ts`.
