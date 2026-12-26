@@ -174,10 +174,10 @@ test("the gateway's own tools are switches like the servers: off, to read, to ch
 		assert.throws(() => access.checkBuiltin([{ name: "mcp:threads" }]), /no built-in tools named/);
 		s.core.bots.update(s.id, { builtin: access.checkBuiltin([{ name: "shell", allowOutside: true }, { name: "files" }, { name: "delegate" }, { name: "memory" }]) });
 		assert.equal(await may("bash", { command: "uptime" }), undefined);
-		for (const [tool, args] of [["bash", { command: "rm -rf build" }], ["bash", { command: "uptime; touch x" }], ["write", { path: "a", content: "b" }], ["delegate", { profile: "ops", task: "do it" }], ["remember", { text: "x" }]] as const)
+		for (const [tool, args] of [["bash", { command: "mkdir build" }], ["bash", { command: "uptime; touch x" }], ["write", { path: "a", content: "b" }], ["delegate", { profile: "ops", task: "do it" }], ["remember", { text: "x" }]] as const)
 			assert.match((await may(tool, args as JsonObject))!, /lets you only read/, `${tool} ${JSON.stringify(args)}`);
 		s.core.bots.update(s.id, { canWrite: true, builtin: access.checkBuiltin([{ name: "shell", write: true }], [{ name: "shell" }]) });
-		assert.equal(await may("bash", { command: "rm -rf build" }), undefined);
+		assert.equal(await may("bash", { command: "mkdir build" }), undefined);
 		assert.match((await may("write", { path: "a", content: "b" }))!, /not turned it on/);
 		await s.say(call("bash", { command: "echo from the workspace" }));
 		assert.match(s.seen.at(-1)!, /from the workspace/);

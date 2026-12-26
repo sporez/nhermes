@@ -236,7 +236,7 @@ try {
 	save("session-create.json", { session });
 	await app.call("sessions.subscribe", { id: session.id });
 	a.faux.setResponses([
-		fauxAssistantMessage([fauxThinking("The owner wants the temp folder cleaned."), fauxText("Cleaning it now."), fauxToolCall("bash", { command: "rm -rf ./tmpdir; echo cleaned" })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxThinking("The owner wants the temp folder cleaned."), fauxText("Cleaning it now."), fauxToolCall("bash", { command: "mkdir tidy; echo cleaned" })], { stopReason: "toolUse" }),
 		fauxAssistantMessage([fauxText("Done: the **temp folder** is clean.")]),
 	]);
 	const png = pngBytes(12, 12);

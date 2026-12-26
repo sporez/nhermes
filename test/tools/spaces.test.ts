@@ -295,7 +295,7 @@ test("approvals: the space tools run in smart mode and ask in manual mode; deskt
 	const pc = (mode: "ask" | "smart" | "yolo", extra = {}) => ({ mode, chatRules: [], ...extra });
 	const call = (name: string, args: Record<string, unknown>) => ({ name, arguments: args });
 	for (const name of ["space_open", "space_close", "space_shell", "space_copy", "desktop_click"]) {
-		const args = name === "space_copy" ? { space: "s-1", from: "a", to: "b", direction: "to_space" } : { space: "s-1", command: "sudo apt-get install -y mousepad" };
+		const args = name === "space_copy" ? { space: "s-1", from: "a", to: "b", direction: "to_space" } : { space: "s-1", command: "mkdir mousepad" };
 		assert.equal(decide(call(name, args), pc("ask")).action, "ask", `${name} in Ask mode`);
 		assert.equal(decide(call(name, args), pc("smart")).action, "ask", `${name} in Smart mode goes to Jev`);
 		assert.equal(decide(call(name, args), pc("yolo")).action, "allow", `${name} in YOLO`);

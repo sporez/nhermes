@@ -49,7 +49,7 @@ test("a chat turn streams, finishes, and is listed with a title", async () => {
 	}
 });
 
-test("a dangerous shell call asks for approval; 'once' runs it, 'deny' blocks it", async () => {
+test("a shell call that changes something asks for approval; 'once' runs it, 'deny' blocks it", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
 	const core = await testCore(dir, { models });
@@ -58,24 +58,24 @@ test("a dangerous shell call asks for approval; 'once' runs it, 'deny' blocks it
 		const s = await core.sessions.create("main");
 		const c = collect(core.hub, s.id);
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("bash", { command: "rm -rf ./scratch && echo removed" })], { stopReason: "toolUse" }),
-			fauxAssistantMessage([fauxText("Removed it.")]),
+			fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir scratch && echo made" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxText("Made it.")]),
 		]);
-		await core.sessions.submit(s.id, "clean up scratch");
+		await core.sessions.submit(s.id, "make a scratch folder");
 		const asked = await c.until((e) => e.type === "approval.requested");
 		if (asked.type !== "approval.requested" || asked.request.kind !== "approval") return assert.fail("an approval was asked");
 		assert.equal(asked.request.toolName, "bash");
-		assert.deepEqual(asked.request.keys, ["rm"]);
+		assert.deepEqual(asked.request.keys, ["mkdir"]);
 		assert.equal(core.approvals.pendingFor(s.id).length, 1);
 		assert.ok(core.approvals.answer(asked.request.requestId, "once"));
 		const finished = await c.until((e) => e.type === "tool.finished");
 		if (finished.type !== "tool.finished") return;
-		assert.match(finished.resultText, /removed/);
+		assert.match(finished.resultText, /made/);
 		await c.until((e) => e.type === "run.finished");
 
 		// Second time: deny → the tool never runs and the model is told.
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("bash", { command: "rm -rf ./other && echo removed-other" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir other && echo made-other" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Understood, leaving it.")]),
 		]);
 		const c2 = collect(core.hub, s.id);
@@ -87,7 +87,7 @@ test("a dangerous shell call asks for approval; 'once' runs it, 'deny' blocks it
 		if (fin2.type !== "tool.finished") return;
 		assert.equal(fin2.isError, true);
 		assert.match(fin2.resultText, /did not approve/);
-		assert.doesNotMatch(fin2.resultText, /removed-other/);
+		assert.doesNotMatch(fin2.resultText, /made-other/);
 	} finally {
 		await core.close();
 		await cleanup();

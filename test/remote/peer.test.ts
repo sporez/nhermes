@@ -25,7 +25,7 @@ test("another gateway runs a task: answer, relayed approval, reconnect without d
 	const asked: { description: string }[] = [];
 	try {
 		pf.setResponses([
-			fauxAssistantMessage([fauxToolCall("bash", { command: "wipefs -a /dev/sdz" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("bash", { command: "./missing/wipefs scratch" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Pool tank is ONLINE. " + "detail ".repeat(150))]),
 		]);
 		const pending = runOnPeer({ url: `http://127.0.0.1:${peer.port}`, token: TOKEN, profile: "nasbot" }, "Wipe the old scratch disk and report pool health", {

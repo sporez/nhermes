@@ -193,7 +193,7 @@ a.faux.setResponses([fauxAssistantMessage([fauxText("Tuesday night.")])]);
 await a.core.sessions.submit(s1.id, "When does the trash go out?");
 while (a.core.sessions.isRunning(s1.id)) await new Promise((r) => setTimeout(r, 50));
 const s2 = await a.core.sessions.create("ops");
-a.faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "sudo reboot" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Not rebooted.")])]);
+a.faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "./missing/reboot" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Not rebooted.")])]);
 await a.core.sessions.submit(s2.id, "Reboot the server");
 
 // Two reviewed calls: one Jev lets through, one it sends to the owner (left waiting in Status).

@@ -132,6 +132,12 @@ chat's own Ask mode making a YOLO profile ask, the profile and task editors, and
 
 ## Security findings fixed during live testing
 
+- Found after the first Pi update started from the app (2026-12-26): the update runs the test suite on the live gateway, and
+  one test approved `sudo mkdir -p /srv/reports`, which made that folder as root on a machine whose sudo asks for no password.
+  Another piped a page from example.com into `sh`. Others named commands such as `sudo reboot` and relied on the approval
+  being denied, by the Pi under test → only a short list of harmless commands reaches a shell in the tests, whatever they ask
+  for or approve, the home folder is a temporary one, and dangerous commands are written only where they are judged as text
+  (`test/safety.ts`, `test/safety.test.ts`).
 - Found in a permissions review: with Memory turned on, a bot got the profile's own `chat_search` and `chat_read`, which
   followed the profile's rules, so it could read chats with memory off and chats with profiles taken off its list → every
   chat tool a bot has follows the chats the owner lets it read (`test/bots/access.test.ts`, "with Memory a bot reads").

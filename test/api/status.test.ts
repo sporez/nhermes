@@ -82,20 +82,20 @@ test("permission reviews: newest first, filtered and limited, with the last day'
 	try {
 		assert.deepEqual(await g.api("GET /reviews"), { items: [], lastDay: { autoAllowed: 0, asked: 0, unavailable: 0 }, active: false });
 		const record = (command: string, outcome: Parameters<typeof g.core.reviewLog.record>[0]["outcome"]) =>
-			g.core.reviewLog.record({ sessionId: "20261101_000000_child1", attentionId: "20261101_000000_root01", profile: "alphamain", tool: "bash", command, reasons: "recursive delete", outcome });
-		const old = record("rm -r /tmp/old", { kind: "allow", reason: "fine", elapsedMs: 100, probabilities: { allow: 0.95, deny: 0.05 }, confidence: 0.9 });
+			g.core.reviewLog.record({ sessionId: "20261101_000000_child1", attentionId: "20261101_000000_root01", profile: "alphamain", tool: "bash", command, reasons: "run mkdir (it may change something)", outcome });
+		const old = record("mkdir /tmp/old", { kind: "allow", reason: "fine", elapsedMs: 100, probabilities: { allow: 0.95, deny: 0.05 }, confidence: 0.9 });
 		g.core.db.run("UPDATE reviews SET at = at - 90000 WHERE id = ?", old);
-		const asked = record("rm -r /tmp/a", { kind: "ask", reason: "not what was asked", elapsedMs: 200, probabilities: { allow: 0.2, deny: 0.8 }, confidence: 0.7 });
+		const asked = record("mkdir /tmp/a", { kind: "ask", reason: "not what was asked", elapsedMs: 200, probabilities: { allow: 0.2, deny: 0.8 }, confidence: 0.7 });
 		g.core.reviewLog.ownerAnswered(asked, "deny");
-		record("rm -r /tmp/b", { kind: "ask", reason: "Jev review unavailable", error: "no answer", elapsedMs: 3000 });
+		record("mkdir /tmp/b", { kind: "ask", reason: "Jev review unavailable", error: "no answer", elapsedMs: 3000 });
 		const before = Date.now() - 10_000;
-		record("rm -r /tmp/c", { kind: "allow", reason: "fine", elapsedMs: 90, probabilities: { allow: 0.9, deny: 0.1 }, confidence: 0.8 });
+		record("mkdir /tmp/c", { kind: "allow", reason: "fine", elapsedMs: 90, probabilities: { allow: 0.9, deny: 0.1 }, confidence: 0.8 });
 
 		process.env.TEST_JEV_KEY = "sk-test-jev-key-1234567890";
 		const all = await g.api<Obj>("GET /reviews");
 		assert.equal(all.active, true);
 		assert.deepEqual(all.lastDay, { autoAllowed: 1, asked: 1, unavailable: 1 });
-		assert.deepEqual(all.items.map((r: Obj) => [r.command, r.outcome]), [["rm -r /tmp/c", "auto_allowed"], ["rm -r /tmp/b", "unavailable"], ["rm -r /tmp/a", "asked"], ["rm -r /tmp/old", "auto_allowed"]]);
+		assert.deepEqual(all.items.map((r: Obj) => [r.command, r.outcome]), [["mkdir /tmp/c", "auto_allowed"], ["mkdir /tmp/b", "unavailable"], ["mkdir /tmp/a", "asked"], ["mkdir /tmp/old", "auto_allowed"]]);
 		const { at, id, ...rest } = all.items[2];
 		assert.equal(id, asked);
 		assert.ok(at >= before - 60_000 && at <= Date.now(), "milliseconds");
@@ -104,8 +104,8 @@ test("permission reviews: newest first, filtered and limited, with the last day'
 			callSessionId: "20261101_000000_child1",
 			profileId: "alphamain",
 			tool: "bash",
-			command: "rm -r /tmp/a",
-			reasons: "recursive delete",
+			command: "mkdir /tmp/a",
+			reasons: "run mkdir (it may change something)",
 			outcome: "asked",
 			pAllow: 0.2,
 			pDeny: 0.8,
@@ -115,7 +115,7 @@ test("permission reviews: newest first, filtered and limited, with the last day'
 			ownerChoice: "deny",
 		});
 		assert.deepEqual([all.items[1].pAllow, all.items[1].ownerChoice], [null, null]);
-		assert.deepEqual((await g.api<Obj>("GET /reviews", { outcome: "auto_allowed" })).items.map((r: Obj) => r.command), ["rm -r /tmp/c", "rm -r /tmp/old"]);
+		assert.deepEqual((await g.api<Obj>("GET /reviews", { outcome: "auto_allowed" })).items.map((r: Obj) => r.command), ["mkdir /tmp/c", "mkdir /tmp/old"]);
 		assert.equal((await g.api<Obj>("GET /reviews", { limit: 2 })).items.length, 2);
 		assert.equal(await code(g.api("GET /reviews", { outcome: "allowed" })), "invalid_params");
 		assert.equal(await code(g.api("GET /reviews", { limit: 501 })), "invalid_params");

@@ -145,12 +145,16 @@ changes to these areas as security-relevant:
 ## Testing
 
 - `npm run typecheck`: under a second. Run it after every meaningful edit.
-- `npm test`: the whole suite, about 150 tests in under a minute, faux model, no network. Run it before
+- `npm test`: the whole suite, about 600 tests in two to three minutes, faux model, no network. Run it before
   handing off any code change. A single file: `node --test test/core/schedule.test.ts`.
 - `npm run test:upstream`: the Pi Durable contract tests. Run them after any Pi bump or engine change.
 - Tests live under `test/<area>/` and mirror `src/`. Shared setup is `test/helpers.ts`; the client API's test
   client is `test/api/client.ts`. A new behavior, state transition or security rule gets a test in
   the matching area.
+- A test never harms the machine it runs on, not even when approvals are broken: the suite also runs on live gateways.
+  No `sudo`, `rm -r`, `curl | sh` or anything outside the test's own folders. `test/safety.ts` lets only a short list of
+  commands reach a shell and fails the file that tries another; do not widen it to get a test through. For a command
+  that is only judged, name a program that is not there (`./missing/reboot`).
 - Wait for real events (`waitEvent`, completions, fakes' own signals). Do not add sleeps or polling loops
   to make a test pass, and do not weaken assertions or raise timeouts to get green.
 - Live checks are opt-in and cost real model calls: `scripts/smoke.ts`, `scripts/approval-smoke.ts`. Run

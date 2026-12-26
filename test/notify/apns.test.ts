@@ -80,7 +80,7 @@ test("an approval goes to Apple with a signed provider token, and is replaced qu
 	const { session } = await app.call<{ session: { id: string } }>("sessions.create", {});
 	await app.call("sessions.subscribe", { id: session.id });
 	const events = collect(core.hub, session.id);
-	faux.setResponses([fauxAssistantMessage([fauxText("Checking the folder."), fauxToolCall("bash", { command: "rm -rf ./tmpdir" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Cleaned.\n\nNothing else changed.")])]);
+	faux.setResponses([fauxAssistantMessage([fauxText("Checking the folder."), fauxToolCall("bash", { command: "mkdir tidy" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Cleaned.\n\nNothing else changed.")])]);
 	await app.call("sessions.submit", { id: session.id, text: "clean tmpdir" });
 	const ask = await app.waitEvent("approval.requested");
 	const approvalId = (ask.data.approval as { id: string }).id;
@@ -90,7 +90,7 @@ test("an approval goes to Apple with a signed provider token, and is replaced qu
 	assert.equal(push.headers["apns-priority"], "10");
 	assert.equal(push.headers["apns-collapse-id"], `approval-${approvalId}`);
 	assert.equal(push.body.aps.category, "NH_APPROVAL");
-	assert.deepEqual(push.body.aps.alert, { title: "Main · Approval · clean tmpdir", body: "run rm (it may change something)" });
+	assert.deepEqual(push.body.aps.alert, { title: "Main · Approval · clean tmpdir", body: "run mkdir (it may change something)" });
 	assert.equal(push.body.aps["interruption-level"], "time-sensitive");
 	assert.equal(push.body.nh.sessionId, session.id);
 	assert.equal(push.body.nh.gateway, core.members.self().id);
@@ -121,7 +121,7 @@ test("a reboot names why it asks and keeps the shell command in the chat; a word
 		const { session } = await app.call<{ session: { id: string } }>("sessions.create", { title: "System   logs" });
 		await app.call("sessions.subscribe", { id: session.id });
 		// Reading about a reboot runs; rebooting asks in every mode, YOLO included.
-		const command = "sudo reboot";
+		const command = "./missing/reboot";
 		faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "printf 'last reboot for example'" }), fauxToolCall("bash", { command })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Skipped.")])]);
 		await app.call("sessions.submit", { id: session.id, text: "Find the latest entries" });
 		const ask = (await app.waitEvent("approval.requested")).data.approval as { id: string; command: string; choices: string[] };

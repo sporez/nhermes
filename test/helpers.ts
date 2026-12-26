@@ -1,4 +1,5 @@
 // Shared test setup: a Config built in code, a faux model provider, and a temp data dir.
+import "./safety.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -55,7 +55,7 @@ test("an approval pending at restart is asked again and the tool had not run", a
 		let core = await testCore(dir, { models: a.models, config });
 		const s = await core.sessions.create("main");
 		const marker = join(core.profiles.require("main").workspace, "formatted.txt");
-		a.faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: `mkfs.ext4 /dev/null-test; touch ${marker}` })], { stopReason: "toolUse" })]);
+		a.faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: `./missing/mkfs.ext4 disk; touch formatted.txt` })], { stopReason: "toolUse" })]);
 		const c = collect(core.hub, s.id);
 		await core.sessions.submit(s.id, "format the disk");
 		await c.until((e) => e.type === "approval.requested");

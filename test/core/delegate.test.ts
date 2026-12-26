@@ -215,7 +215,7 @@ test("an approval inside a delegated task is asked in the root chat", async () =
 		const c = collect(core.hub, s.id);
 		faux.setResponses([
 			fauxAssistantMessage([fauxToolCall("delegate", { profile: "ops", task: "wipe the scratch disk" })], { stopReason: "toolUse" }),
-			fauxAssistantMessage([fauxToolCall("bash", { command: "wipefs -a /dev/sdz" })], { stopReason: "toolUse" }), // ops
+			fauxAssistantMessage([fauxToolCall("bash", { command: "./missing/wipefs scratch" })], { stopReason: "toolUse" }), // ops
 			fauxAssistantMessage([fauxText("I was not allowed to wipe it.")]), // ops
 			fauxAssistantMessage([fauxText("Ops was not allowed.")]), // main
 		]);
@@ -290,7 +290,7 @@ test("delegation never loosens: work runs in the strictest mode of its chat and 
 		const c = collect(core.hub, s.id);
 		faux.setResponses([
 			fauxAssistantMessage([fauxToolCall("delegate", { profile: "ops", task: "install cowsay" })], { stopReason: "toolUse" }),
-			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo apt-get install -y cowsay" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir cowsay" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Not allowed.")]),
 			fauxAssistantMessage([fauxText("Ops could not install it.")]),
 		]);

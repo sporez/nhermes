@@ -319,15 +319,15 @@ test("approvals reach every device, whoever answers; the answer is enforced and 
 	const b = await socket(); // not following the chat
 	const sid = await newChat(a);
 	faux.setResponses([
-		fauxAssistantMessage([fauxToolCall("bash", { command: "rm -rf ./tmpdir; echo cleaned" })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir tidy; echo cleaned" })], { stopReason: "toolUse" }),
 		fauxAssistantMessage([fauxText("Done cleaning.")]),
 	]);
 	await a.call("sessions.submit", { id: sid, text: "clean tmpdir" });
 	const onB = await b.waitEvent("approval.requested");
 	const approval = onB.data.approval as { id: string; sessionId: string; keys: string[]; chatLabel: string; toolCallId: string; choices: string[] };
 	assert.equal(approval.sessionId, sid);
-	assert.deepEqual(approval.keys, ["rm"]);
-	assert.equal(approval.chatLabel, "Allow all rm commands in this chat");
+	assert.deepEqual(approval.keys, ["mkdir"]);
+	assert.equal(approval.chatLabel, "Allow all mkdir commands in this chat");
 	await a.waitEvent("approval.requested");
 	const listed = await api()<{ items: { id: string }[] }>("GET /approvals", { sessionId: sid });
 	assert.deepEqual(listed.items.map((x) => x.id), [approval.id]);
@@ -350,8 +350,8 @@ test("a denied call is a blocked tool item, and an interrupt ends the turn as in
 	t.after(() => void (core.config.defaults.approvals = "yolo"));
 	const c = await socket();
 	const sid = await newChat(c);
-	faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "rm -rf ./x" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("I did not.")])]);
-	await c.call("sessions.submit", { id: sid, text: "delete x" });
+	faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir x" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("I did not.")])]);
+	await c.call("sessions.submit", { id: sid, text: "make x" });
 	const ask = await c.waitEvent("approval.requested");
 	await c.call("approvals.answer", { id: (ask.data.approval as { id: string }).id, choice: "deny" });
 	await c.waitEvent(finished(sid));
@@ -359,7 +359,7 @@ test("a denied call is a blocked tool item, and an interrupt ends the turn as in
 	assert.equal(blocked?.status, "blocked");
 	assert.equal(blocked?.isError, true);
 
-	faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "mkfs.ext4 /dev/sdz" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("ok")])]);
+	faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "./missing/mkfs.ext4 disk" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("ok")])]);
 	await c.call("sessions.submit", { id: sid, text: "format it" });
 	const second = await c.waitEvent((e) => e.event === "approval.requested" && (e.data.approval as { id: string }).id !== (ask.data.approval as { id: string }).id);
 	assert.equal((await c.call<{ interrupted: boolean }>("sessions.interrupt", { id: sid })).interrupted, true);
@@ -427,7 +427,7 @@ test("turns, items, events and approvals never carry a registered secret", async
 	const c = await socket();
 	const sid = await newChat(c);
 	faux.setResponses([
-		fauxAssistantMessage([fauxThinking(`thinking about ${secret}`), fauxText(`here: ${secret}`), fauxToolCall("bash", { command: `echo '${secret}'; rm -rf ./tmpdir` })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxThinking(`thinking about ${secret}`), fauxText(`here: ${secret}`), fauxToolCall("bash", { command: `echo '${secret}'; mkdir secret-test` })], { stopReason: "toolUse" }),
 		fauxAssistantMessage([fauxText("done")]),
 	]);
 	await c.call("sessions.submit", { id: sid, text: `remember ${secret}` });

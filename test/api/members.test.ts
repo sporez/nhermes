@@ -67,7 +67,7 @@ test("the app on alpha chats with beta's profile: calls, events, approvals and h
 		assert.equal(snap.session.profileId, "nasbot-beta");
 
 		n.b.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo apt-get install -y cowsay" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir cowsay" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("I did not install cowsay. The pool is healthy.")]),
 		]);
 		await app.call("sessions.submit", { id: sid, text: "Install cowsay and check the pool" });
@@ -189,7 +189,7 @@ test("a reply in a chat with beta's profile ends on alpha after the app that sta
 		const sid = session.id;
 		await phone.call("sessions.subscribe", { id: sid });
 		n.b.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo apt-get install -y cowsay" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir cowsay" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Left cowsay alone.")]),
 		]);
 		await phone.call("sessions.submit", { id: sid, text: "Install cowsay" });
@@ -217,7 +217,7 @@ test("alpha learns that a reply in a chat with beta's profile ended even when it
 		const { session } = await app.call<{ session: Session }>("sessions.create", { profileId: "nasbot-beta" });
 		const sid = session.id;
 		n.b.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo apt-get install -y cowsay" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir cowsay" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Left cowsay alone.")]),
 		]);
 		await app.call("sessions.submit", { id: sid, text: "Install cowsay" });

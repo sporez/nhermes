@@ -180,7 +180,7 @@ test("a scheduled run's change asks the owner and waits; a denied step is report
 		const job = core.scheduler.create({ name: "Cleanup", profile: "main", prompt: "free disk space", schedule: "every 1d", notify: "on_error" });
 		assert.equal(job.mode, null, "the profile's mode unless the owner sets one");
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("bash", { command: "rm -rf /var/cache/old && echo freed" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir freed && echo freed" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("I could not delete the cache without approval.")]),
 		]);
 		await core.scheduler.trigger(job.id);

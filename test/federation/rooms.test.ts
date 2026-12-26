@@ -2,6 +2,7 @@
 // beta in a room session there (work alpha started: not trusted there, its approvals asked on alpha), and an
 // offline member's turn fails instead of hanging the room.
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
@@ -135,7 +136,7 @@ test("a member's profile takes its turns in a group chat on its own machine", as
 
 		// A change in work alpha started is asked on beta (Smart mode, and Jev does not review another machine's work), and the card is alpha's.
 		b.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo mkdir -p /srv/reports" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir reports" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("/srv is 3 TB.")]),
 		]);
 		a.core.rooms.send({ room_id: "net-1", event_id: "e2", payload: { text: "@nasbot-beta how big is /srv?", thread_id: "main" } });
@@ -161,6 +162,7 @@ test("a member's profile takes its turns in a group chat on its own machine", as
 		const tail = a.core.rooms.log({ room_id: "net-1", since_seq: 8 }).events;
 		assert.deepEqual(kinds(tail), ["message.user", "turn.started:nasbot-beta", "room.activity:nasbot-beta", "message.member:nasbot-beta", "turn.settled:nasbot-beta", "room.activity"]);
 		assert.equal(tail[3]!.payload.text, "/srv is 3 TB.");
+		assert.ok(existsSync(join(b.core.profiles.require("nasbot").workspace, "reports")), "the approved command ran on beta, in its workspace");
 		assert.equal(a.core.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM room_turns")!.n, 0);
 
 		// beta goes away: its turn fails at once and the room settles.

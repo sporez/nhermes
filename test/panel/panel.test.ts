@@ -240,13 +240,13 @@ test("sessions, memory and approvals from the panel", async () => {
 		// A run that waits for an approval: listed in Status, answered from the panel, then the chat is listed.
 		const s = await core.sessions.create("ops");
 		const ev = collect(core.hub, s.id);
-		faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "sudo reboot" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Not rebooted.")])]);
+		faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "./missing/reboot" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Not rebooted.")])]);
 		await core.sessions.submit(s.id, "Reboot the server");
 		await ev.until((e) => e.type === "approval.requested", 10000);
 		const status = await panel("GET", "/status");
 		const pending = status.json.approvals as { id: string; command: string }[];
 		assert.equal(pending.length, 1);
-		assert.equal(pending[0]!.command, "sudo reboot");
+		assert.equal(pending[0]!.command, "./missing/reboot");
 		assert.deepEqual((await panel("POST", `/approvals/${pending[0]!.id}`, { choice: "deny" })).json, { answered: true });
 		await ev.until((e) => e.type === "run.finished", 10000);
 

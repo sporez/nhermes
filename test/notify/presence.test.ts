@@ -110,7 +110,7 @@ test("an approval is pushed even with its chat on screen", async (t) => {
 	const { session } = await mac.call<{ session: { id: string } }>("sessions.create", {});
 	await mac.call("sessions.subscribe", { id: session.id });
 	await mac.call("presence.set", { chats: [session.id] });
-	faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "rm -rf ./tmpdir" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Done.")])]);
+	faux.setResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir tidy" })], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("Done.")])]);
 	await mac.call("sessions.submit", { id: session.id, text: "clean tmpdir" });
 	const ask = (await mac.waitEvent("approval.requested")).data.approval as { id: string };
 	const push = await apple.next((s) => s.body.nh.approvalId === ask.id);

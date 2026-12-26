@@ -26,7 +26,7 @@ test("backup taken from a live gateway restores sessions, transcripts, memory, j
 		await c.until((e) => e.type === "run.finished");
 		core.memory.add(core.profiles.require("main"), { body: "The backup drive is the blue one.", pinned: true });
 		core.scheduler.create({ name: "Nightly", profile: "ops", prompt: "check", schedule: "0 2 * * *" });
-		core.approvals.addRule("profile:ops", "rm -rf");
+		core.approvals.addRule("profile:ops", "git");
 		// Taken while the gateway is running.
 		const r = makeBackup(core, out, false);
 		assert.ok(r.bytes > 1000);
@@ -48,7 +48,7 @@ test("backup taken from a live gateway restores sessions, transcripts, memory, j
 		assert.equal(core2.sessions.require(sessionId).title, "something worth keeping");
 		assert.match(core2.memory.search(core2.profiles.require("main"), "backup drive")[0]!.body, /blue one/);
 		assert.equal(core2.scheduler.list()[0]?.name, "Nightly");
-		assert.deepEqual(core2.approvals.rules("profile:ops"), ["rm -rf"]);
+		assert.deepEqual(core2.approvals.rules("profile:ops"), ["git"]);
 		// And it keeps working.
 		const c = collect(core2.hub, sessionId);
 		b.faux.setResponses([fauxAssistantMessage([fauxText("Still here.")])]);

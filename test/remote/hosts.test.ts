@@ -69,9 +69,9 @@ test("high-impact commands on a trusted host profile still ask; routine ones do 
 		const s = await core.sessions.create("nas");
 		const c = collect(core.hub, s.id);
 		faux.setResponses([
-			// rm -rf in a working dir is routine for a trusted profile; zpool destroy is not.
-			fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir -p junk && rm -rf junk && echo cleaned" })], { stopReason: "toolUse" }),
-			fauxAssistantMessage([fauxToolCall("bash", { command: "zpool destroy tank" })], { stopReason: "toolUse" }),
+			// Changing files in its folder is routine in YOLO; destroying ZFS data is not.
+			fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir junk && rmdir junk && echo cleaned" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("bash", { command: "./missing/zpool destroy tank" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("done")]),
 		]);
 		await core.sessions.submit(s.id, "tidy up and destroy tank");
@@ -79,7 +79,7 @@ test("high-impact commands on a trusted host profile still ask; routine ones do 
 		if (asked.type !== "approval.requested" || asked.request.kind !== "approval") return assert.fail("an approval was asked");
 		assert.deepEqual(asked.request.choices, ["once", "deny"], "destroying ZFS data is answered call by call");
 		const firstTool = c.events.find((e) => e.type === "tool.finished");
-		assert.ok(firstTool?.type === "tool.finished" && /cleaned/.test(firstTool.resultText), "rm -rf ran without asking");
+		assert.ok(firstTool?.type === "tool.finished" && /cleaned/.test(firstTool.resultText), "the change ran without asking");
 		core.approvals.answer(asked.request.requestId, "deny");
 		await c.until((e) => e.type === "run.finished");
 	} finally {

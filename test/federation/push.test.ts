@@ -51,7 +51,7 @@ test("a member's profile: the connected gateway notifies, the member does not", 
 		const sid = session.id;
 		await app.call("sessions.subscribe", { id: sid });
 		b.faux.setResponses([
-			fauxAssistantMessage([fauxText("Checking the pool."), fauxToolCall("bash", { command: "sudo apt-get install -y cowsay" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxText("Checking the pool."), fauxToolCall("bash", { command: "mkdir cowsay" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Skipped cowsay. The pool is healthy.")]),
 		]);
 		await app.call("sessions.submit", { id: sid, text: "Install cowsay and check the pool" });

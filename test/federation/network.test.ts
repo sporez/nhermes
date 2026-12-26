@@ -62,9 +62,9 @@ test("a member's profiles are delegated to with approvals in the caller's chat a
 			},
 			fauxAssistantMessage([fauxText("The NAS profile was not allowed to install it.")]),
 		]);
-		// Smart on both machines with no Jev here: sudo asks, in the chat on alpha that started the work.
+		// Smart on both machines with no Jev here: a change asks, in the chat on alpha that started the work.
 		b.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("bash", { command: "sudo apt-get install -y cowsay" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("bash", { command: "mkdir cowsay" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("I was not allowed to install cowsay.")]),
 		]);
 		await a.core.sessions.submit(s.id, "@nasbot-beta install cowsay");
