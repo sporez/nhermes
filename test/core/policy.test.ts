@@ -33,6 +33,7 @@ test("a chat answer covers its commands only, and every command in a line must b
 	assert.equal(decide(bash("git pull && npm install"), pc("ask", ["git", "npm"])).action, "allow");
 	assert.equal(decide({ name: "write", arguments: { path: "a.txt", content: "" } }, pc("ask", ["tool:write"])).action, "allow");
 	assert.equal(chatLabel(["tool:write"]), "Allow all write calls in this chat");
+	assert.equal(chatLabel(["git"], { handedTo: "Ops", run: true }), "Allow all git commands from Ops in this run");
 });
 
 test("the deadly commands ask the owner in every mode, call by call; Jev never answers them", () => {

@@ -74,6 +74,20 @@ export class Approvals {
 		this.db.run("INSERT OR IGNORE INTO approval_rules (scope, rule, created_at) VALUES (?, ?, ?)", scope, rule, Date.now() / 1000);
 	}
 
+	/**
+	 * What the owner allowed a profile for the rest of a chat. It is that profile's alone: work handed to another one, or
+	 * coming back from it, asks for itself.
+	 */
+	chatRules(sessionId: string, profile: string): string[] {
+		return this.rules(chatScope(sessionId, profile));
+	}
+
+	/** Forgets what was allowed in a chat, for every profile (a scheduled task's new run starts without its last one's answers). */
+	forget(sessionId: string): void {
+		const prefix = chatScope(sessionId, "");
+		this.db.run("DELETE FROM approval_rules WHERE substr(scope, 1, ?) = ?", prefix.length, prefix);
+	}
+
 	/** Waits for an approval. Rejects never; aborting resolves "deny". */
 	ask(input: ApprovalInput, signal: AbortSignal): Promise<Choice> {
 		const { unattended, ...rest } = input;
@@ -81,7 +95,7 @@ export class Approvals {
 		const timeoutMs = unattended ? (unattended.until ? Math.max(unattended.until - Date.now(), 1000) : this.questionTimeoutMs()) : this.timeoutMs;
 		return this.hold(request, timeoutMs, signal, "deny", (r) => {
 			const choice = r.choice as Choice;
-			if (choice === "chat") for (const key of request.keys) this.addRule(`session:${request.sessionId}`, key);
+			if (choice === "chat") for (const key of request.keys) this.addRule(chatScope(request.sessionId, request.profile), key);
 			return choice;
 		});
 	}
@@ -186,6 +200,7 @@ export class Approvals {
 }
 
 const newId = () => randomUUID().slice(0, 12);
+const chatScope = (sessionId: string, profile: string) => `session:${sessionId}:${profile}`;
 
 /** An approval description that says which machine the request came from (once; a prefix already there is kept). */
 export function fromMachine(machine: string, description: string): string {

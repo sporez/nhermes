@@ -17,6 +17,7 @@ import { APPROVAL_MODES, type ApprovalMode } from "../config.ts";
 import { logger } from "../log.ts";
 import type { Notifier } from "../notify/notifier.ts";
 import type { AppDb } from "../store/db.ts";
+import type { Approvals } from "./approvals.ts";
 import type { Profiles } from "./profiles.ts";
 import type { Hub, SessionEvent } from "./events.ts";
 import { NOT_APPROVED } from "./policy.ts";
@@ -115,6 +116,7 @@ export type SchedulerDeps = {
 	engine: Engine;
 	sessions: Sessions;
 	profiles: Profiles;
+	approvals: Approvals;
 	hub: Hub;
 	notifier: Notifier;
 	defaultTimezone: string;
@@ -371,6 +373,8 @@ export class Scheduler {
 		const run = this.d.db.get<RunRow>("SELECT * FROM job_runs WHERE job_id = ? AND occurrence = ?", job.id, occurrence)!;
 		try {
 			const session = await this.ensureSession(job);
+			// Every run uses the one session, but what the owner allowed for the rest of a run ends with it.
+			this.d.approvals.forget(session.id);
 			this.d.db.run("UPDATE sessions SET skills = ? WHERE id = ?", job.skills, session.id);
 			if (job.model) {
 				const i = job.model.indexOf("/");

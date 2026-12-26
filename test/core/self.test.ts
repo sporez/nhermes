@@ -250,7 +250,7 @@ test("config tools: always a card for the owner (even in YOLO), with a diff; den
 		core.approvals.answer(pending, "chat");
 		assert.equal(await ask, "chat");
 		assert.deepEqual(core.approvals.rules("profile:main"), []);
-		assert.deepEqual(core.approvals.rules(`session:${s.id}`), ["git"]);
+		assert.deepEqual([core.approvals.chatRules(s.id, "main"), core.approvals.chatRules(s.id, "ops")], [["git"], []], "and for the profile that asked");
 	} finally {
 		await core.close();
 		await cleanup();

@@ -88,7 +88,8 @@ A card names the profile, the command, and why it asked. You can choose:
 
 - **Allow once:** this call only.
 - **Allow all `git` commands in this chat:** every later command starting with the same word, until the
-  chat ends. The button names the command. A line with several commands needs all of them allowed.
+  chat ends. The button names the command. A line with several commands needs all of them allowed. It covers the profile
+  that asked and no other: work it hands on asks for itself, and its card says so ("from Ops in this chat").
 - **Deny:** the profile is told you said no.
 
 Nothing is remembered beyond the chat. There is no permanent "always allow"; Smart mode covers what that
@@ -147,7 +148,8 @@ Start a fresh chat if earlier messages should stay separate.
 
 A scheduled task is treated as a chat that started itself. It uses its profile's mode unless you set a
 different one for that task. In Smart mode, Jev judges its calls against the task you wrote. Anything left
-for you arrives as a card with a notification, and waits until the task's next run is due.
+for you arrives as a card with a notification, and waits until the task's next run is due. What you allow for the rest of a
+run ends with it: the next run asks again.
 
 ## Group chats
 

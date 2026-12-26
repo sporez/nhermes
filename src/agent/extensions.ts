@@ -233,7 +233,7 @@ export function guardExtension(deps: AgentDeps): Extension {
 					if (!row || !profile) return { block: "this conversation has no profile" };
 					const approvals = deps.approvals();
 					const attention = deps.attentionSession(row.id);
-					const chatRules = [...new Set([...approvals.rules(`session:${row.id}`), ...approvals.rules(`session:${attention}`)])];
+					const chatRules = approvals.chatRules(attention, profile.name);
 					const mode = workMode(deps, row.id);
 					const root = sessions.get(attention);
 					const job = root?.kind === "job";
@@ -294,7 +294,7 @@ export function guardExtension(deps: AgentDeps): Extension {
 					const reviewer = deps.reviewer?.active() ? deps.reviewer : undefined;
 					const decision = decide(
 						{ name: call.name, arguments: args },
-						{ mode, chatRules, gatewayFiles: deps.gatewayFiles, mcpReadOnly: (name) => deps.mcpTool?.(name)?.readOnly === true },
+						{ mode, chatRules, ...(attention === row.id ? {} : { handedTo: profile.displayName }), run: job, gatewayFiles: deps.gatewayFiles, mcpReadOnly: (name) => deps.mcpTool?.(name)?.readOnly === true },
 					);
 					if (decision.action === "allow") return undefined;
 					if (decision.action === "deny") return { block: decision.description };

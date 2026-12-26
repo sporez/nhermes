@@ -159,7 +159,7 @@ records the call's intent:
    chat, followed or not), and waits (cancellable by interrupt, with a timeout that fails closed). The
    answer is an ordinary call from any device; every socket hears `approval.resolved`.
 4. `once` lets this call run; `chat` allows the call's commands (`git`, `sudo apt`, `tool:write`) for the
-   rest of the chat (in `app.sqlite`); `deny`/timeout blocks the call and the model is told so. Nothing is
+   rest of the chat, for the profile that asked (in `app.sqlite`; a scheduled run starts with none); `deny`/timeout blocks the call and the model is told so. Nothing is
    remembered beyond the chat; the always-ask list offers only `once` and `deny`.
 
 If the gateway restarts while a call waits, the call has no intent yet, so Pi Durable reruns the `call`

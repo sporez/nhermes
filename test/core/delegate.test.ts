@@ -235,6 +235,45 @@ test("an approval inside a delegated task is asked in the root chat", async () =
 	}
 });
 
+test("what the owner allows a profile for the rest of a chat is that profile's: handed-over work asks for itself, both ways", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const core = await testCore(dir, { models });
+	core.config.defaults.approvals = "ask";
+	const cards: { profile: string; label?: string }[] = [];
+	const off = core.hub.subscribeAll((_sid, e) => {
+		if (e.type !== "approval.requested" || e.request.kind !== "approval") return;
+		const { requestId, profile, chatLabel } = e.request;
+		cards.push({ profile, label: chatLabel });
+		queueMicrotask(() => core.approvals.answer(requestId, "chat"));
+	});
+	const mkdir = (name: string) => fauxAssistantMessage([fauxToolCall("bash", { command: `mkdir -p ${name}` })], { stopReason: "toolUse" });
+	const hand = () => fauxAssistantMessage([fauxToolCall("delegate", { profile: "ops", task: "make a folder" })], { stopReason: "toolUse" });
+	const run = async (id: string, ...steps: ReturnType<typeof mkdir>[]) => {
+		cards.length = 0;
+		faux.setResponses(steps);
+		const c = collect(core.hub, id);
+		await core.sessions.submit(id, "make the folders");
+		await c.until((e) => e.type === "run.finished", 10000);
+		c.off();
+		return [...cards];
+	};
+	const done = () => fauxAssistantMessage([fauxText("Done.")]);
+	try {
+		const s = await core.sessions.create("main");
+		assert.deepEqual(await run(s.id, mkdir("a"), mkdir("b"), hand(), mkdir("c"), done(), hand(), mkdir("d"), done(), done()), [
+			{ profile: "main", label: "Allow all mkdir commands in this chat" },
+			{ profile: "ops", label: "Allow all mkdir commands from Ops in this chat" },
+		], "each asked once, the second task for ops included");
+		const t = await core.sessions.create("main");
+		assert.deepEqual((await run(t.id, hand(), mkdir("e"), done(), mkdir("f"), done())).map((c) => c.profile), ["ops", "main"], "nor does ops's answer cover main");
+	} finally {
+		off();
+		await core.close();
+		await cleanup();
+	}
+});
+
 test("delegation never loosens: work runs in the strictest mode of its chat and every profile it passed through", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();

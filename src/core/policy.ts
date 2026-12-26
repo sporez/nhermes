@@ -32,8 +32,11 @@ export type Decision =
 export type PolicyContext = {
 	/** The mode the work runs in (the strictest along its delegation chain, see `strictest`). */
 	mode: ApprovalMode;
-	/** Keys the owner allowed for the rest of the chat. */
+	/** Keys the owner allowed this profile for the rest of the chat. */
 	chatRules: readonly string[];
+	/** The profile's name when the work was handed to it, and whether it is a scheduled run: what the "chat" choice covers. */
+	handedTo?: string;
+	run?: boolean;
 	/** The gateway's own files (config, secrets, databases; not the profiles' workspaces or skills). */
 	gatewayFiles?: RegExp;
 	/** An MCP tool the owner marked read-only, by its tool name (src/tools/mcp.ts). */
@@ -60,7 +63,7 @@ export function decide(call: { name: string; arguments: Record<string, unknown> 
 			return { action: "ask", command, description: cls.reasons.join("; "), keys: [], choices: ["once", "deny"], reviewable: false };
 		case "change": {
 			if (pc.mode === "yolo" || cls.keys.every((k) => pc.chatRules.includes(k))) return { action: "allow", command };
-			return { action: "ask", command, description: changeDescription(cls.keys), keys: cls.keys, choices: ["once", "chat", "deny"], chatLabel: chatLabel(cls.keys), reviewable: pc.mode === "smart" };
+			return { action: "ask", command, description: changeDescription(cls.keys), keys: cls.keys, choices: ["once", "chat", "deny"], chatLabel: chatLabel(cls.keys, pc), reviewable: pc.mode === "smart" };
 		}
 	}
 }
@@ -74,10 +77,10 @@ function changeDescription(keys: string[]): string {
 	return `${list(parts)} (it may change something)`;
 }
 
-/** "Allow all git and npm commands in this chat", "Allow all write calls in this chat". */
-export function chatLabel(keys: string[]): string {
+/** "Allow all git and npm commands in this chat", "Allow all write calls from Ops in this chat", "… in this run". */
+export function chatLabel(keys: string[], of: Pick<PolicyContext, "handedTo" | "run"> = {}): string {
 	const parts = [...(commandsOf(keys).length ? [`${list(commandsOf(keys))} commands`] : []), ...(toolsOf(keys).length ? [`${list(toolsOf(keys))} calls`] : [])];
-	return `Allow all ${list(parts)} in this chat`;
+	return `Allow all ${list(parts)}${of.handedTo ? ` from ${of.handedTo}` : ""} in this ${of.run ? "run" : "chat"}`;
 }
 
 export function shellCommandOf(name: string, args: Record<string, unknown>): string | undefined {

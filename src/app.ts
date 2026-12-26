@@ -522,6 +522,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		engine,
 		sessions,
 		profiles,
+		approvals,
 		hub,
 		notifier,
 		defaultTimezone: config.timezone,

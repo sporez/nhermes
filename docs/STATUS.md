@@ -145,6 +145,10 @@ chat's own Ask mode making a YOLO profile ask, the profile and task editors, and
 - Found in the same review: a card for a change to nHermes offered "for the rest of this chat", keyed on the tool, so a yes to
   a new description let the same profile set its own mode to YOLO without asking → each change is answered by itself
   (`test/core/policy.test.ts`, "changes to nHermes ask in every mode").
+- Found in the same review: "for the rest of this chat" also covered profiles the work was handed to, and what one of them was
+  allowed covered the profile that handed it over; a scheduled task kept it for every later run, a rewritten prompt included →
+  it belongs to the profile that asked and ends with a run (`test/core/delegate.test.ts`, "what the owner allows a profile";
+  `test/core/scheduler.test.ts`, "what the owner allows for the rest of a run").
 - Found during local Projects review. A chat could become private or a file could be removed while
   a search was waiting for a transcript. The search rechecks shared chats and reloads the project
   items before returning results. Covered by the pending search test in `test/api/project-context.test.ts`.

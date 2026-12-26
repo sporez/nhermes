@@ -199,6 +199,37 @@ test("a scheduled run's change asks the owner and waits; a denied step is report
 	}
 });
 
+test("what the owner allows for the rest of a run ends with it: the next run asks again, whichever context it starts with", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const core = await testCore(dir, { models });
+	core.config.defaults.approvals = "ask";
+	const labels: (string | undefined)[] = [];
+	const off = core.hub.subscribeAll((_sid, e) => {
+		if (e.type !== "approval.requested" || e.request.kind !== "approval") return;
+		const { requestId, chatLabel } = e.request;
+		labels.push(chatLabel);
+		queueMicrotask(() => core.approvals.answer(requestId, "chat"));
+	});
+	const mkdir = (name: string) => fauxAssistantMessage([fauxToolCall("bash", { command: `mkdir -p ${name}` })], { stopReason: "toolUse" });
+	try {
+		for (const context of ["fresh", "continue"] as const) {
+			labels.length = 0;
+			const job = core.scheduler.create({ name: `Tidy ${context}`, profile: "main", prompt: "tidy up", schedule: "every 1d", context });
+			for (const n of [1, 2]) {
+				faux.setResponses([mkdir("a"), mkdir("b"), fauxAssistantMessage([fauxText("Tidied.")])]);
+				const run = await core.scheduler.trigger(job.id);
+				await core.scheduler.waitRun(run.id, 10000);
+				assert.deepEqual(labels, Array.from({ length: n }, () => "Allow all mkdir commands in this run"), `${context}, run ${n}: asked once`);
+			}
+		}
+	} finally {
+		off();
+		await core.close();
+		await cleanup();
+	}
+});
+
 test("a task's own mode is the owner's: YOLO runs its changes; the profile's schedule tools cannot set one", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
