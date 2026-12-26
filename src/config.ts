@@ -97,6 +97,8 @@ export type McpServerConfig = {
 	tools: { include: string[]; exclude: string[]; readOnly: string[] };
 	/** Also count the server's own readOnlyHint (the spec says hints are untrusted unless the server is). */
 	trustReadOnlyHint: boolean;
+	/** Connect whatever TLS certificate the server shows (self-signed, expired, for another name): it is not checked at all. */
+	acceptAnyCertificate?: boolean;
 	/** Sign in with OAuth: the gateway holds and renews the token, so no Authorization header is allowed. */
 	auth?: McpAuthConfig;
 	/** Other machines that may use this server (docs/MCP-SHARED.md): `all`, or the names of members. Without it the server is local. */
@@ -464,6 +466,7 @@ function parseMcpServer(name: string, raw: unknown): McpServerConfig {
 			readOnly: strList(tools.readOnly, `${where}.tools.readOnly`) ?? [],
 		},
 		trustReadOnlyHint: r.trustReadOnlyHint === true,
+		...(r.acceptAnyCertificate === true ? { acceptAnyCertificate: true } : {}),
 		...(auth ? { auth } : {}),
 		...(share ? { share } : {}),
 	};

@@ -16,6 +16,7 @@ const STATE = {
 	offline: ["offline", "warn"],
 	needs_key: ["needs a key", "bad"],
 	needs_sign_in: ["needs a sign-in", "warn"],
+	untrusted_certificate: ["certificate not trusted", "bad"],
 	failed: ["set up wrong", "bad"],
 	disabled: ["turned off", ""],
 	closed: ["closed", ""],
@@ -64,6 +65,7 @@ function form(s, done, base = "") {
 	const include = h("input", { type: "text", value: listText(s?.tools.include ?? ["*"]), autocapitalize: "off" });
 	const exclude = h("input", { type: "text", value: listText(s?.tools.exclude), autocapitalize: "off" });
 	const hint = h("input", { type: "checkbox", checked: s?.trustReadOnlyHint ?? false });
+	const anyCertificate = h("input", { type: "checkbox", checked: s?.acceptAnyCertificate ?? false });
 	const timeout = h("input", { type: "number", value: s?.timeoutS ?? 60, min: 1 });
 	const maxTimeout = h("input", { type: "number", value: s?.maxTimeoutS ?? 300, min: 1 });
 	const health = h("input", { type: "number", value: s?.healthCheckS ?? 60, min: 0 });
@@ -108,6 +110,7 @@ function form(s, done, base = "") {
 			trustReadOnlyHint: hint.checked,
 			tools: { include: listOf(include.value), exclude: listOf(exclude.value), readOnly: listOf(readOnly.value) },
 		};
+		if (anyCertificate.checked !== (s?.acceptAnyCertificate ?? false)) body.acceptAnyCertificate = anyCertificate.checked;
 		const sharing = share.value();
 		if (sharing !== undefined && (s || sharing !== null)) body.share = sharing;
 		// A member on an older version has no such setting: send it only when it is known or changed.
@@ -141,6 +144,7 @@ function form(s, done, base = "") {
 	return h("div", {},
 		!s && field("Name", name, "Its tools are named mcp__<name>__<tool>; profiles get them with the tool group mcp:<name>."),
 		field("URL", url, "The server's Streamable HTTP endpoint (MCP 2025-11-25 or earlier, or a server that speaks both)."),
+		h("div", { class: "field checks" }, h("label", {}, anyCertificate, "Connect without checking its certificate (for a self-signed one on your own network; another machine on the way could pose as this server)")),
 		field("Description", description),
 		h("div", { class: "field" }, h("div", { class: "small muted" }, "Headers"), rows,
 			h("button", { class: "link", on: { click: () => { addRow(); headersChanged = true; } } }, "+ Add a header"),
@@ -189,6 +193,11 @@ function card(s, redo, base = "") {
 		await redo();
 	});
 	const toggle = () => run(async () => { restartNote(await api("PATCH", path, { enabled: !s.enabled })); await redo(); });
+	const trust = () => run(async () => {
+		if (!await ask(`Connect to ${s.name} without checking its certificate?\nThe connection stays encrypted, but another machine on the way could pose as this server and read what is sent to it, keys included. Do this only for a server on your own network.`, "Connect Anyway")) return;
+		restartNote(await api("PATCH", path, { acceptAnyCertificate: true }));
+		await redo();
+	});
 	const remove = () => run(async () => {
 		const who = s.profiles.length ? `\nIt is taken off ${s.profiles.join(", ")}.` : "";
 		if (!await ask(`Remove the MCP server ${s.name}?${who}`, "Remove")) return;
@@ -222,6 +231,7 @@ function card(s, redo, base = "") {
 				h("div", { class: "muted small" }, s.profiles.length ? `Profiles: ${s.profiles.join(", ")}` : "No profile has it yet: add ", !s.profiles.length && h("span", { class: "mono" }, s.group), !s.profiles.length && ` to a profile's tools${base ? " on that machine" : ""} on the `, !s.profiles.length && h("a", { href: "#profiles" }, "Profiles"), !s.profiles.length && " tab."),
 				s.warnings.map((w) => h("div", { class: "small warn-text" }, w))),
 			h("div", { class: "row" },
+				s.enabled && s.status.state === "untrusted_certificate" && h("button", { on: { click: trust } }, "Connect Anyway"),
 				s.enabled && h("button", { on: { click: act("test", "Tested") } }, "Test"),
 				s.auth && s.enabled && (s.auth.open
 					? h("button", { class: "primary", on: { click: () => signIn(s.auth.open) } }, "Continue Sign-In")

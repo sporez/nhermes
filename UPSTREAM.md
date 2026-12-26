@@ -34,6 +34,8 @@ included, is in `AGENTS.md` ("Updating Pi").
 
 All six come from the same Pi release and must be upgraded together. Tool parameter schemas are TypeBox, imported
 from `typebox` itself (pinned to the version Pi's own packages use) since pi-ai 1.5 stopped re-exporting it.
+`undici` (`src/mcp/certificate.ts`) is pinned to the version pi-coding-agent brings along; `update-pi` does not move it, and a
+different one in a later Pi only means two copies.
 
 Upgrading Pi Durable migrates `durable.sqlite` in place on first open (1.4.0: schema 2, 1.8.0: schema 3), and an
 older release cannot open the migrated file. Going back past such an upgrade needs the backup taken before it. `test/upstream/` holds the

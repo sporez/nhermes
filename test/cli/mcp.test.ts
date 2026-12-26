@@ -21,6 +21,9 @@ test("the OAuth options become the server's auth settings, and sign-in shows the
 	assert.deepEqual(mcpFields({ oauth: true, scope: "read" }, { type: "oauth", clientId: "kept", scope: "old" }), { auth: { type: "oauth", clientId: "kept", scope: "read" } }, "an edit keeps what it does not name");
 	assert.deepEqual(mcpFields({ "no-oauth": true }), { auth: null });
 	assert.deepEqual(mcpFields({ description: "x" }), { description: "x" }, "no OAuth option leaves auth alone");
+	assert.deepEqual(mcpFields({ "accept-any-certificate": true }), { acceptAnyCertificate: true });
+	assert.deepEqual(mcpFields({ "check-certificate": true }), { acceptAnyCertificate: false });
+	assert.match(message(() => mcpFields({ "accept-any-certificate": true, "check-certificate": true })), /cannot be used together/);
 	assert.match(message(() => mcpFields({ scope: "read" })), /need --oauth/);
 	assert.match(message(() => mcpFields({ "no-oauth": true, scope: "read" })), /turns sign-in off/);
 	assert.match(message(() => mcpFields({ oauth: true, "no-oauth": true })), /cannot be used together/);

@@ -478,6 +478,13 @@ MCP servers as tool groups (`src/mcp/`, `docs/MCP.md`):
   show, add, test, disable and rm run against the same gateways.
 - Not yet verified live against a real MCP server, nor on Vory's MCP Servers screen in the app.
 
+## MCP servers with a certificate that is not trusted
+
+- Automated against a fake server with a self-signed certificate (`test/mcp/certificate.test.ts`): refused in words with
+  nothing sent, connected to once `acceptAnyCertificate` is on, refused again once it is off, and every other host
+  still checked. The setting through the panel's API and the CLI options are in `test/mcp/manage.test.ts` and `test/cli/mcp.test.ts`.
+- Seen in the app (Mac, iPhone) and the panel against a test gateway.
+
 ## MCP servers that sign in with OAuth
 
 Plan `docs/MCP-OAUTH.md` (O0 to O6 done; a renewal against a real server is still to be seen):

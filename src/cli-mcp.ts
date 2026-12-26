@@ -35,6 +35,8 @@ export type McpOptions = {
 	include?: string[];
 	exclude?: string[];
 	exposure?: string;
+	"accept-any-certificate"?: boolean;
+	"check-certificate"?: boolean;
 	oauth?: boolean;
 	"no-oauth"?: boolean;
 	"client-id"?: string;
@@ -43,7 +45,7 @@ export type McpOptions = {
 	"callback-port"?: string;
 };
 
-const STATE_WORDS: Record<string, string> = { online: "online", offline: "offline", connecting: "connecting", needs_key: "needs a key", needs_sign_in: "needs a sign-in", failed: "set up wrong", disabled: "turned off", closed: "closed" };
+const STATE_WORDS: Record<string, string> = { online: "online", offline: "offline", connecting: "connecting", needs_key: "needs a key", needs_sign_in: "needs a sign-in", untrusted_certificate: "certificate not trusted", failed: "set up wrong", disabled: "turned off", closed: "closed" };
 
 /**
  * The settings the options name. `--oauth` turns sign-in on, with the client id, key reference, scope and callback
@@ -64,6 +66,8 @@ export function mcpFields(o: McpOptions, current?: Record<string, unknown>): Rec
 			}),
 		);
 	}
+	if (o["accept-any-certificate"] && o["check-certificate"]) throw new ConfigError("--accept-any-certificate and --check-certificate cannot be used together");
+	if (o["accept-any-certificate"] || o["check-certificate"]) out.acceptAnyCertificate = o["accept-any-certificate"] === true;
 	const tools: Record<string, string[]> = {};
 	if (o["read-only"]) tools.readOnly = o["read-only"];
 	if (o.include) tools.include = o.include;

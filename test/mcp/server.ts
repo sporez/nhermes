@@ -8,6 +8,7 @@
 // events/list and events/poll, refusing a call whose `Mcp-Name` header does not name its event, as servers do.
 import { EventEmitter } from "node:events";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer as createTlsServer } from "node:https";
 import type { AddressInfo, Socket } from "node:net";
 
 export type FakeTool = {
@@ -76,6 +77,8 @@ export class FakeMcpServer {
 	lastHeaders: Record<string, string | string[] | undefined> = {};
 	private server: Server | undefined;
 	private port = 0;
+	/** Speaks https with this certificate. */
+	private tls: { key: string; cert: string } | undefined;
 	private sessions = new Set<string>();
 	private nextSession = 1;
 	private sockets = new Set<Socket>();
@@ -86,16 +89,17 @@ export class FakeMcpServer {
 		this.tools = tools;
 	}
 
-	static async start(tools: FakeTool[] = [], opts: { token?: string; port?: number } = {}): Promise<FakeMcpServer> {
+	static async start(tools: FakeTool[] = [], opts: { token?: string; port?: number; tls?: { key: string; cert: string } } = {}): Promise<FakeMcpServer> {
 		const s = new FakeMcpServer(tools);
 		s.token = opts.token;
 		s.port = opts.port ?? 0;
+		s.tls = opts.tls;
 		await s.listen();
 		return s;
 	}
 
 	get url(): string {
-		return `http://127.0.0.1:${this.port}/mcp`;
+		return `http${this.tls ? "s" : ""}://127.0.0.1:${this.port}/mcp`;
 	}
 
 	get running(): boolean {
@@ -105,7 +109,8 @@ export class FakeMcpServer {
 	/** Starts listening again on the same port (after `stop()`). */
 	async listen(): Promise<void> {
 		if (this.server) return;
-		const server = createServer((req, res) => void this.handle(req, res));
+		const handle = (req: IncomingMessage, res: ServerResponse) => void this.handle(req, res);
+		const server: Server = this.tls ? createTlsServer(this.tls, handle) : createServer(handle);
 		server.on("connection", (socket) => {
 			this.sockets.add(socket);
 			socket.on("close", () => this.sockets.delete(socket));

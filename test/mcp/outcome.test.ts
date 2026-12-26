@@ -15,6 +15,7 @@ test("classify: what did and did not reach the tool", () => {
 	assert.equal(kinds(net("ECONNREFUSED")), "not_sent/no");
 	assert.equal(kinds(net("ENOTFOUND")), "not_sent/no");
 	assert.equal(kinds(net("UND_ERR_CONNECT_TIMEOUT")), "not_sent/no");
+	assert.equal(kinds(net("DEPTH_ZERO_SELF_SIGNED_CERT")), "untrusted_certificate/no");
 	assert.equal(kinds(net("ECONNRESET")), "lost/unknown");
 	assert.equal(kinds(net("UND_ERR_SOCKET")), "lost/unknown");
 	assert.equal(kinds(new McpConnectionClosedError()), "lost/unknown");

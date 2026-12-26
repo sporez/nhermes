@@ -381,6 +381,7 @@ mcp:
         # include: ["*"]  exclude: []               # which tools are exposed at all
       # exposure: deferred   # many tools: profiles find them with tool_search instead of seeing them all
       # timeoutS: 60   maxTimeoutS: 300   healthCheckS: 60   enabled: true   trustReadOnlyHint: false
+      # acceptAnyCertificate: true   # https with a self-signed certificate on your own network: not checked at all
       # maxResultKB: 64   # most text of one result profiles get (4 to 256); longer is cut to whole entries, and they are told
 profiles:
   - name: helper
@@ -402,6 +403,12 @@ profiles:
   for less at a time. What the app shows as a card is never cut.
 - **Keys.** Put the token in Keys (`nhermes secret set CALENDAR_MCP_TOKEN`); setting it reconnects the
   server. A refused key shows as "needs a key" and is retried every 30 minutes or when the key changes.
+- **Self-signed certificates.** A server whose certificate is not trusted (self-signed, expired, made for another
+  address) shows as "certificate not trusted", says what is wrong, and gets nothing sent. "Connect Anyway" in the app or the
+  panel (`acceptAnyCertificate: true`, `nhermes mcp edit <name> --accept-any-certificate`) connects without checking it.
+  The connection is still encrypted, but another machine on the way could pose as the server and read what is sent, the key
+  included, so use it only on your own network. It covers that server's host only: a sign-in through another machine is
+  still checked. `--check-certificate` turns the check back on.
 - **Protocol.** The client is Pi's and speaks MCP 2025-11-25 (with an `initialize` handshake). A server that
   refuses the handshake is tried with the newer stateless 2026-07-28; one that refuses both is shown as set up wrong.
 - Plain `http://` to another machine works, with a warning: the headers travel unencrypted unless the

@@ -51,6 +51,9 @@ Commands:
                 [--read-only 'list_*'] [--include p] [--exclude p] [--exposure direct|deferred]
                               Add a server (keys go in secrets.env: nhermes secret set NAME). A profile gets it
                               by adding mcp:<name> to its tools (panel, Profiles)
+                [--accept-any-certificate]
+                              Connect without checking the server's certificate, for a self-signed one on your
+                              own network (--check-certificate checks it again)
                 [--oauth [--client-id id] [--client-secret '{{secret:NAME}}'] [--scope s] [--callback-port n]]
                               The server signs in with OAuth (then: nhermes mcp sign-in <name>). Without a
                               client id the gateway registers itself with the server
@@ -323,6 +326,8 @@ async function main(): Promise<void> {
 			include: { type: "string", multiple: true },
 			exclude: { type: "string", multiple: true },
 			exposure: { type: "string" },
+			"accept-any-certificate": { type: "boolean" },
+			"check-certificate": { type: "boolean" },
 			oauth: { type: "boolean" },
 			"no-oauth": { type: "boolean" },
 			"client-id": { type: "string" },

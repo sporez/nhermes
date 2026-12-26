@@ -4,6 +4,7 @@
 // the request may have reached the tool. Nothing here retries anything.
 import { McpAbortError, McpAuthRequiredError, McpConnectionClosedError, McpError, McpHttpError, McpSessionExpiredError, McpTimeoutError } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
+import { certificateProblem } from "./certificate.ts";
 
 /** What an owner reads when a server that signs in with OAuth has no usable sign-in. */
 export const NEEDS_SIGN_IN = "this server needs a sign-in (MCP, Sign In)";
@@ -31,6 +32,8 @@ export type OutcomeKind =
 	| "cancelled"
 	/** The server is set up wrong (protocol version, URL), so nothing is sent. */
 	| "misconfigured"
+	/** The server's TLS certificate was not accepted: never sent. */
+	| "untrusted_certificate"
 	/** The session expired; the request was not processed and may be sent once more on a new session. */
 	| "session_expired";
 
@@ -55,7 +58,10 @@ function causeMessage(error: unknown): string {
 }
 
 export function errorText(error: unknown): string {
-	if (error instanceof TypeError && error.message === "fetch failed") return causeCode(error) || causeMessage(error) || "network error";
+	if (error instanceof TypeError && error.message === "fetch failed") {
+		const code = causeCode(error);
+		return certificateProblem(code) ?? (code || causeMessage(error) || "network error");
+	}
 	return error instanceof Error ? error.message : String(error);
 }
 
@@ -86,6 +92,7 @@ export function classify(error: unknown, aborted: "owner" | "deadline" | undefin
 	if (error instanceof McpConnectionClosedError) return { kind: "lost", sent: "unknown", message };
 	if (error instanceof TypeError && error.message === "fetch failed") {
 		const code = causeCode(error);
+		if (certificateProblem(code)) return { kind: "untrusted_certificate", sent: "no", message };
 		if (NOT_SENT_CODES.has(code) || /bad port|invalid url/i.test(causeMessage(error))) return { kind: "not_sent", sent: "no", message };
 		return { kind: "lost", sent: "unknown", message };
 	}
@@ -94,7 +101,7 @@ export function classify(error: unknown, aborted: "owner" | "deadline" | undefin
 
 /** Kinds after which the server should be treated as unreachable. */
 export function meansUnreachable(kind: OutcomeKind): boolean {
-	return kind === "not_sent" || kind === "lost";
+	return kind === "not_sent" || kind === "lost" || kind === "untrusted_certificate";
 }
 
 /**
@@ -118,6 +125,8 @@ export function modelText(o: { kind: OutcomeKind; message: string }, ctx: { serv
 			return `The MCP server "${s}" needs the owner to sign in to it again. The call was not sent, so nothing changed. Tell the owner to sign in (MCP, Sign In) if this is needed now.`;
 		case "misconfigured":
 			return `The MCP server "${s}" is not usable: ${o.message}. The call was not sent, so nothing changed. The owner needs to fix its settings.`;
+		case "untrusted_certificate":
+			return `The gateway does not trust the MCP server "${s}": ${o.message} The call was not sent, so nothing changed. The owner decides whether to connect anyway (MCP, Connect Anyway).`;
 		case "rejected":
 			return `The MCP server "${s}" refused the call to ${ctx.tool} without running it: ${o.message}`;
 		case "server_error":

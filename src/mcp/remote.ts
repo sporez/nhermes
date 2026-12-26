@@ -12,7 +12,7 @@ import type { Classified, OutcomeKind, Sent } from "./outcome.ts";
 /** Beyond the server's own longest call, for the trip and the home's own handling. */
 export const MARGIN_S = 15;
 
-const KINDS: ReadonlySet<string> = new Set<OutcomeKind>(["offline", "not_sent", "auth", "needs_sign_in", "rejected", "tool_error", "server_error", "lost", "timeout", "cancelled", "misconfigured", "session_expired"]);
+const KINDS: ReadonlySet<string> = new Set<OutcomeKind>(["offline", "not_sent", "auth", "needs_sign_in", "rejected", "tool_error", "server_error", "lost", "timeout", "cancelled", "misconfigured", "untrusted_certificate", "session_expired"]);
 const SENT: ReadonlySet<string> = new Set<Sent>(["no", "yes", "unknown"]);
 
 function outcomeFrom(raw: unknown): Classified {

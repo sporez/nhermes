@@ -25,7 +25,9 @@ import type { McpServerConfig } from "../config.ts";
 import { type SessionBase, SignInError, SignInSessions } from "../core/sign-in-session.ts";
 import { logger, redact } from "../log.ts";
 import type { AppDb } from "../store/db.ts";
+import { trustingFetch } from "./certificate.ts";
 import { effectiveScope, CLIENT_NAME, oauthSettings } from "./oauth.ts";
+import { errorText } from "./outcome.ts";
 import { fillSecrets, type McpServers } from "./servers.ts";
 
 const log = logger("mcp");
@@ -91,6 +93,12 @@ export class McpSignIns {
 		return c;
 	}
 
+	/** The fetch of a sign-in's requests, when it is not the built-in one. */
+	private fetchFor(c: McpServerConfig): { fetch?: typeof fetch } {
+		const f = this.o.fetch ?? (c.acceptAnyCertificate ? trustingFetch(c.url) : undefined);
+		return f ? { fetch: f } : {};
+	}
+
 	/** The id of the sign-in open for a server, if any (a client that is told "already open" joins it). */
 	openFor(name: string): string | undefined {
 		return this.sessions.openFor(name)?.session.id;
@@ -131,13 +139,13 @@ export class McpSignIns {
 		};
 		try {
 			const challenge = this.o.servers.connection(name)?.challenge();
-			const scope = await effectiveScope(c.url, settings, { ...(challenge ? { challenge } : {}), ...(this.o.fetch ? { fetch: this.o.fetch } : {}), signal });
+			const scope = await effectiveScope(c.url, settings, { ...(challenge ? { challenge } : {}), ...this.fetchFor(c), signal });
 			const withScope: McpOAuthSettings = scope ? { ...settings, scope } : settings;
 			const loopback = await listenForLoopbackSignIn({ serverUrl: c.url, store, settings: withScope, renderPage: page });
 			setCallback(loopback);
 			// A session that ended while the callback server was starting: close it now (onEnd ran before it existed).
 			if (entry.session.finishedAt !== undefined) void loopback.callback.close().catch(() => undefined);
-			const options = { serverUrl: c.url, store, settings: withScope, clientName: CLIENT_NAME, redirectUrl: loopback.redirectUrl, ...(challenge ? { challenge } : {}), signal };
+			const options = { serverUrl: c.url, store, settings: withScope, clientName: CLIENT_NAME, redirectUrl: loopback.redirectUrl, ...(challenge ? { challenge } : {}), ...this.fetchFor(c), signal };
 			const start = await startMcpSignIn(options);
 			if (start.kind === "authorized") {
 				this.afterSignIn(name);
@@ -171,7 +179,7 @@ export class McpSignIns {
 		} catch (error) {
 			if (entry.stopped) return end(entry.stopped.state, entry.stopped.message);
 			if (error instanceof McpSignInCancelledError) return end("cancelled", "Cancelled");
-			end("failed", redact(error instanceof Error ? error.message : String(error)) || "sign-in failed");
+			end("failed", redact(errorText(error)) || "sign-in failed");
 		}
 	}
 
@@ -240,9 +248,9 @@ export class McpSignIns {
 	/** Revokes the refresh token, then the access token, at the revocation endpoint (RFC 7009), within the time limit. */
 	private async revoke(c: McpServerConfig, state: NonNullable<Awaited<ReturnType<ReturnType<McpServers["auth"]["forServer"]>["load"]>>>): Promise<void> {
 		const signal = AbortSignal.timeout(this.o.revokeTimeoutMs ?? REVOKE_TIMEOUT_MS);
-		const f = this.o.fetch ?? fetch;
+		const f = this.fetchFor(c).fetch ?? fetch;
 		let meta = state.discovery?.authorizationServerMetadata;
-		if (!meta) meta = (await discoverOAuthServerInfo(c.url, { ...(this.o.fetch ? { fetch: this.o.fetch } : {}), signal }).catch(() => undefined))?.authorizationServerMetadata;
+		if (!meta) meta = (await discoverOAuthServerInfo(c.url, { ...this.fetchFor(c), signal }).catch(() => undefined))?.authorizationServerMetadata;
 		const endpoint = typeof meta?.revocation_endpoint === "string" ? new URL(meta.revocation_endpoint) : undefined;
 		if (!endpoint || (endpoint.protocol !== "https:" && !(endpoint.protocol === "http:" && isLoopback(endpoint)))) return;
 		let secret: string | undefined;

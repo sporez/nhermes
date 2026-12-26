@@ -17,6 +17,8 @@
 //   with a 401): no tokens means `needs_sign_in`, with nothing sent. A 401, or a renewal that the
 //   authorization server refused, moves it there too. Only a sign-in (or a config change, Test, Reconnect)
 //   leaves it: there is nothing to retry on a timer.
+// - A TLS certificate that is not accepted means `untrusted_certificate`, with nothing sent: the owner decides whether to
+//   connect anyway (`acceptAnyCertificate`). Asked again on the slow timer, since a certificate may be renewed.
 // - A server that does not declare `tools.listChanged` cannot say its list changed (a stateless server has no
 //   stream to say it on, and its list may follow the access it grants this client), so the idle health check
 //   lists its tools instead of pinging, about once every `healthCheckS`.
@@ -28,6 +30,7 @@ import { createMcpAuthProvider, type McpAuthProvider, type McpOAuthSettings, typ
 import type { McpServerConfig } from "../config.ts";
 import { logger, redact } from "../log.ts";
 import type { McpAuthStore } from "./auth-store.ts";
+import { trustingFetch } from "./certificate.ts";
 import { type EventsResult, listEvents, type McpEventType, neverAnswers, pollEvents, withEventName } from "./events.ts";
 import { CLIENT_NAME } from "./oauth.ts";
 import { type Classified, classify, errorText, meansUnreachable, NEEDS_SIGN_IN } from "./outcome.ts";
@@ -35,7 +38,7 @@ import { isOutside } from "./own-network.ts";
 
 const log = logger("mcp");
 
-export type McpState = "disabled" | "connecting" | "online" | "offline" | "needs_key" | "needs_sign_in" | "failed" | "closed";
+export type McpState = "disabled" | "connecting" | "online" | "offline" | "needs_key" | "needs_sign_in" | "untrusted_certificate" | "failed" | "closed";
 
 export type DiscoveredTools = {
 	tools: McpTool[];
@@ -311,6 +314,7 @@ export class McpConnection {
 		if (this.closed || !this.cfg.enabled) return { kind: "offline", sent: "no", message: "the server is turned off" };
 		if (this.stateValue === "needs_key") return { kind: "auth", sent: "no", message: this.lastError ?? "the server refused the key" };
 		if (this.stateValue === "needs_sign_in") return { kind: "needs_sign_in", sent: "no", message: NEEDS_SIGN_IN };
+		if (this.stateValue === "untrusted_certificate") return { kind: "untrusted_certificate", sent: "no", message: this.lastError ?? "its certificate is not trusted" };
 		if (this.stateValue === "failed") return { kind: "misconfigured", sent: "no", message: this.lastError ?? "set up wrong" };
 		return undefined;
 	}
@@ -430,8 +434,12 @@ export class McpConnection {
 		void events?.then((c) => c.close()).catch(() => undefined);
 	}
 
+	private fetchImpl(): typeof fetch {
+		return this.d.fetch ?? (this.cfg.acceptAnyCertificate ? trustingFetch(this.cfg.url) : globalThis.fetch);
+	}
+
 	private transport(headers: Record<string, string>): StreamableHttpTransport {
-		const fetchImpl = this.d.fetch ?? globalThis.fetch;
+		const fetchImpl = this.fetchImpl();
 		return new StreamableHttpTransport({
 			url: this.cfg.url,
 			headers,
@@ -525,6 +533,11 @@ export class McpConnection {
 			if (error instanceof McpInitializeRejectedError) return this.fail("failed", `the server refused the MCP handshake (${errorText(error.rejection)}) and did not answer server/discover either (${errorText(error.discoverError)}); is the URL the server's MCP endpoint?`);
 			const c = this.classified(error);
 			if (this.refused(c)) return;
+			if (c.kind === "untrusted_certificate") {
+				// With the check off for the server itself, the one refused is another machine's.
+				if (this.cfg.acceptAnyCertificate) return this.fail("failed", `the machine it signs in through is not trusted. ${c.message}`);
+				return this.fail("untrusted_certificate", c.message);
+			}
 			if (c.kind === "rejected" && c.rpcCode === undefined) return this.fail("failed", `${c.message} (is the URL the server's MCP endpoint?)`);
 			if (c.kind === "rejected" || /unsupported protocol version|Invalid MCP initialize/i.test(c.message)) return this.fail("failed", c.message);
 			return this.fail("offline", c.message);
@@ -543,6 +556,7 @@ export class McpConnection {
 			serverUrl: this.cfg.url,
 			store: store.forServer(this.name),
 			settings: () => settings(this.cfg),
+			fetch: this.fetchImpl(),
 			clientName: CLIENT_NAME,
 			onChallenge: (challenge) => {
 				this.lastChallenge = challenge;
@@ -576,7 +590,7 @@ export class McpConnection {
 		void this.connect();
 	}
 
-	private fail(state: "offline" | "needs_key" | "needs_sign_in" | "failed", message: string): void {
+	private fail(state: "offline" | "needs_key" | "needs_sign_in" | "untrusted_certificate" | "failed", message: string): void {
 		this.dropEvents();
 		const client = this.client;
 		this.client = undefined;
@@ -651,9 +665,9 @@ export class McpConnection {
 		this.stateValue = next;
 		this.sinceValue = Date.now();
 		if (next === "online") this.reported = undefined;
-		else if ((next === "offline" || next === "needs_key" || next === "needs_sign_in" || next === "failed") && this.reported !== next) {
+		else if ((next === "offline" || next === "needs_key" || next === "needs_sign_in" || next === "untrusted_certificate" || next === "failed") && this.reported !== next) {
 			this.reported = next;
-			const msg = next === "offline" ? "mcp server offline; retrying with backoff" : next === "needs_key" ? "mcp server needs a key (missing or refused)" : next === "needs_sign_in" ? "mcp server needs a sign-in" : "mcp server cannot be used";
+			const msg = next === "offline" ? "mcp server offline; retrying with backoff" : next === "needs_key" ? "mcp server needs a key (missing or refused)" : next === "needs_sign_in" ? "mcp server needs a sign-in" : next === "untrusted_certificate" ? "mcp server's certificate is not trusted" : "mcp server cannot be used";
 			log.warn(msg, { server: this.name, error: this.lastError });
 		}
 		this.d.onState(this);

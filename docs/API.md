@@ -907,7 +907,7 @@ pick from, and `defaults` what a new profile there gets for the settings it leav
 approvals, tools, recentChats}`).
 
 An MCP server: `{name, group, url, description, enabled, exposure, timeoutS, maxTimeoutS, healthCheckS, maxResultKB, tools:
-{include, exclude, readOnly}, trustReadOnlyHint, headers: [{name, value}], auth?, share?, unknownShare?, secrets: [{name, set}], profileIds,
+{include, exclude, readOnly}, trustReadOnlyHint, acceptAnyCertificate, headers: [{name, value}], auth?, share?, unknownShare?, secrets: [{name, set}], profileIds,
 warnings, status: {state, since, lastError, lastConnectedAt, offlineSince, nextAttemptAt, …}, toolCount,
 exposedCount, readOnlyCount, enabledForProfile?}` (a server shared with this machine has `home` instead of `url`: see Shared MCP servers). A header value is a `{{secret:NAME}}` reference, a harmless
 literal, or `null` when its name looks like a credential; no key is ever returned. `maxResultKB` (whole number,
@@ -916,7 +916,11 @@ result reaches them cut to whole entries, with a note saying so. A member on an 
 servers and refuses it in an edit (`invalid_params`), so send it only when the owner changed it.
 
 `status.state` is one of `online`, `connecting`, `offline`, `needs_key` (a header key is missing or refused),
-`needs_sign_in` (see MCP server sign-ins), `failed` (set up wrong) and `disabled`.
+`needs_sign_in` (see MCP server sign-ins), `untrusted_certificate`, `failed` (set up wrong) and `disabled`.
+
+`untrusted_certificate`: the server's TLS certificate was refused (self-signed, expired, made for another address, …) and
+nothing was sent. `status.lastError` says what is wrong with it, in words. `acceptAnyCertificate: true` in `mcp.create` or
+`mcp.update` connects to that server without checking its certificate, and `warnings` then says so; `false` checks it again.
 
 `auth` is present only for a server that signs in with OAuth: `{type: "oauth", signedIn, expiresAt?, scope?,
 lastError?, open?, settings}`. `signedIn`: tokens are stored on that machine. `expiresAt` (Unix ms) is when the

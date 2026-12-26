@@ -85,7 +85,7 @@ export function toolHash(t: McpTool): string {
 
 /** Settings whose change needs a new connection. */
 function connectionKey(c: McpServerConfig): string {
-	return JSON.stringify([c.url, c.headers, c.enabled, c.auth]);
+	return JSON.stringify([c.url, c.headers, c.enabled, c.auth, c.acceptAnyCertificate]);
 }
 
 type SnapshotRow = { server: string; url: string; discovered_at: number; connected_at: number | null; server_info: string; protocol_version: string; instructions: string; tools: string; events: string };

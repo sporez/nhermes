@@ -240,6 +240,7 @@ another, and a call waits only on its own server.
 | `offline` | unreachable; the last snapshot is kept | one on-demand reconnect attempt (3 s budget, shared by concurrent calls, at most every 5 s), then fail fast | backoff timer, a call, or the panel's Test/Reconnect → `connecting` |
 | `needs_key` | the server refused the gateway's credentials | fail fast: the owner must fix the key | the key or config changes, Test/Reconnect, or every 30 min → `connecting` |
 | `needs_sign_in` | the server has `auth: oauth` and there is no usable sign-in: no tokens stored (nothing is sent, not even `initialize`), a 401, or a renewal the authorization server refused | fail fast, not sent: "this server needs a sign-in (MCP, Sign In)"; known tools stay declared | a sign-in saves tokens, config changes, or Test/Reconnect → `connecting` (no timer: there is nothing to retry; `docs/MCP-OAUTH.md`) |
+| `untrusted_certificate` | the server's TLS certificate was refused, so nothing was sent | fail fast, not sent: what is wrong with the certificate, in words; the owner decides whether to connect anyway | `acceptAnyCertificate` or another config change, Test/Reconnect, or every 30 min → `connecting` |
 | `failed` | misconfigured: unsupported protocol version, invalid initialize result, refused URL | fail fast with the reason | config change, Test/Reconnect, or every 30 min → `connecting` |
 
 - **What counts as available.** Only `online` is available. A completed request proves the server
@@ -376,6 +377,7 @@ model again and again in between.
 | `not_sent` | Connection refused, DNS failure, host unreachable or connect timeout when sending | No | Same as offline. The server becomes `offline` |
 | `auth` | HTTP 401/403 | No | "calendar refused the gateway's key; nothing changed. The owner needs to update it." → `needs_key` |
 | `needs_sign_in` | The server signs in with OAuth and has no usable sign-in | No, never sent | "calendar needs the owner to sign in again; the call was not sent." → `needs_sign_in` |
+| `untrusted_certificate` | The TLS certificate was not accepted | No, never sent | "The gateway does not trust notes: its certificate is self-signed…" → `untrusted_certificate` |
 | `rejected` | HTTP 429 or 400; JSON-RPC −32600/−32601/−32602 | No | The server's reason |
 | `tool_error` | Result with `isError: true` | The server ran it and reports failure | The server's content, unchanged |
 | `server_error` | Any other JSON-RPC error, or HTTP 5xx | Unknown | "calendar reported an error: …. It may have partly run; check before repeating it." |
@@ -410,7 +412,7 @@ model again and again in between.
 | On-demand probe | One attempt, 3 s budget, shared by concurrent calls, at most every 5 s |
 | Health check | `ping` every `healthCheckS` while idle and online (`tools/list` instead, busy or idle, for a server without `tools.listChanged`); 10 s timeout; 2 misses → offline |
 | Before a call | On a connection idle for 1 s or more, one `ping` first (3 s): a pooled connection to a server that went away fails there, so the call is reported "offline, not sent" instead of "may have run" |
-| Backoff | 5 s doubling to 5 min, 50–100 % jitter; 30 min for `needs_key`/`failed`; a config or key change retries at once |
+| Backoff | 5 s doubling to 5 min, 50–100 % jitter; 30 min for `needs_key`/`untrusted_certificate`/`failed`; a config or key change retries at once |
 | Gateway restart mid-call | Durable rule: `unsafe` tools are not rerun, and the model gets `interrupted`. Read-only tools (`replay: "safe"`) rerun |
 | Redirects | Refused (`redirect: "error"` in the injected fetch), so headers never follow a redirect to another origin |
 
@@ -496,6 +498,7 @@ mcp:
         exclude: []
         readOnly: ["list_*", "get_*", "search_*"]
       trustReadOnlyHint: false
+      # acceptAnyCertificate: true  # do not check the server's TLS certificate (src/mcp/certificate.ts); this host only
       # auth: {type: oauth}         # sign in with OAuth instead of a header key (docs/MCP-OAUTH.md): optional clientId,
       #                             # clientSecret ({{secret:NAME}} only), scope, callbackPort, callbackUrl,
       #                             # authServerMetadataUrl. An Authorization header is refused with it.

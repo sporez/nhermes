@@ -43,6 +43,7 @@ export function mcpServerView(core: Core, c: McpServerConfig) {
 	const secrets = serverSecretNames(c).map((n) => ({ name: n, set: Boolean(process.env[n]) }));
 	const warnings: string[] = [];
 	if (cleartextRemote(c.url)) warnings.push("Plain http:// to another machine: the headers travel unencrypted unless the network encrypts them.");
+	if (c.acceptAnyCertificate && c.url.startsWith("https:")) warnings.push("Its certificate is not checked: another machine on the way could pose as this server and read what is sent to it, keys included.");
 	if (c.exposure === "direct" && exposedTools.length > MANY_TOOLS) warnings.push(`${exposedTools.length} tools are declared to every request of the profiles that have it; consider exposure: deferred or tools.include.`);
 	// While the server waits for a key, its status already says which one.
 	if (st.state !== "needs_key") for (const s of secrets) if (!s.set) warnings.push(`The key ${s.name} is not set (Keys).`);
@@ -63,6 +64,7 @@ export function mcpServerView(core: Core, c: McpServerConfig) {
 		maxResultKB: c.maxResultKB,
 		tools: c.tools,
 		trustReadOnlyHint: c.trustReadOnlyHint,
+		acceptAnyCertificate: c.acceptAnyCertificate ?? false,
 		headers: Object.entries(c.headers).map(([n, v]) => headerView(n, v)),
 		...(c.auth ? { auth: authView(core, c, c.auth, st.lastError) } : {}),
 		secrets,
@@ -239,7 +241,7 @@ function sharedDetail(core: Core, e: RemoteMcp) {
 	};
 }
 
-const KEYS = new Set(["url", "description", "enabled", "headers", "exposure", "timeoutS", "maxTimeoutS", "healthCheckS", "maxResultKB", "tools", "trustReadOnlyHint", "auth", "share"]);
+const KEYS = new Set(["url", "description", "enabled", "headers", "exposure", "timeoutS", "maxTimeoutS", "healthCheckS", "maxResultKB", "tools", "trustReadOnlyHint", "acceptAnyCertificate", "auth", "share"]);
 const TOOL_KEYS = new Set(["include", "exclude", "readOnly"]);
 
 function list(v: unknown, where: string): string[] | null {
@@ -284,6 +286,9 @@ export function mcpPatch(body: Record<string, unknown>): McpServerPatch {
 			// The names themselves are checked where members are known (src/mcp/shared.ts); an empty list stops sharing.
 			if (v !== "all" && (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !x.trim()))) throw new ConfigError('share must be "all", a list of machine names, or null to stop sharing');
 			out.share = Array.isArray(v) && v.length === 0 ? null : v;
+		} else if (k === "acceptAnyCertificate" && v !== null) {
+			if (typeof v !== "boolean") throw new ConfigError("acceptAnyCertificate must be true or false");
+			out.acceptAnyCertificate = v || null;
 		} else if (k === "description" && typeof v === "string" && !v.trim()) out.description = null;
 		else out[k] = v;
 	}
