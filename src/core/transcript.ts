@@ -19,8 +19,35 @@ export type TranscriptRow = {
 	has_tool_calls?: boolean;
 };
 
-type Block = { type: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: Record<string, unknown> };
+type Block = { type: string; text?: string; textSignature?: string; thinking?: string; id?: string; name?: string; arguments?: Record<string, unknown> };
 type Msg = { role: string; content: string | Block[]; timestamp?: number; stopReason?: string; errorMessage?: string; toolCallId?: string; toolName?: string; isError?: boolean; details?: { card?: CardDetails } };
+
+/** What the model said a reply part is: its working notes or its answer (docs/API.md "Turns"). */
+export type TextPhase = "commentary" | "answer";
+
+/**
+ * The phase the model gave a model reply's text, or undefined when it gave none. Models that label their messages
+ * (OpenAI's, through the Responses API) mark each as `commentary` or `final_answer`; Pi keeps that in the text
+ * block's `textSignature` (its `TextSignatureV1`: JSON with `v: 1`, `id` and `phase`). A reply with any part marked
+ * as the answer is the answer; it is commentary only when every part with words was marked so.
+ */
+export function textPhase(content: string | Block[] | undefined): TextPhase | undefined {
+	if (content === undefined || typeof content === "string") return undefined;
+	const phases = content.filter((b) => b.type === "text" && b.text).map((b) => signedPhase(b.textSignature));
+	if (phases.length === 0) return undefined;
+	if (phases.includes("final_answer")) return "answer";
+	return phases.every((p) => p === "commentary") ? "commentary" : undefined;
+}
+
+function signedPhase(signature: string | undefined): string | undefined {
+	if (!signature?.startsWith("{")) return undefined;
+	try {
+		const parsed = JSON.parse(signature) as { v?: unknown; phase?: unknown };
+		return parsed.v === 1 && typeof parsed.phase === "string" ? parsed.phase : undefined;
+	} catch {
+		return undefined;
+	}
+}
 
 export const TOOL_RESULT_PREVIEW = 2000;
 

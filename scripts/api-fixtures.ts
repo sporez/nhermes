@@ -230,14 +230,16 @@ try {
 	save("models.json", await a.api("GET /models", { profileId: "main" }));
 
 	// A turn that reasons, calls a tool that asks for approval, and answers. Smart mode with no review key asks
-	// the owner about a change; the other fixtures run in the tests' YOLO default.
+	// the owner about a change; the other fixtures run in the tests' YOLO default. Its model labels its messages as an
+	// OpenAI model does (Pi keeps the label in the text's signature), so its reply parts carry `phase`; others' do not.
+	const phased = (text: string, phase: string) => ({ ...fauxText(text), textSignature: JSON.stringify({ v: 1, id: `msg_${phase}`, phase }) });
 	a.core.config.defaults.approvals = "smart";
 	const { session } = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "main" });
 	save("session-create.json", { session });
 	await app.call("sessions.subscribe", { id: session.id });
 	a.faux.setResponses([
-		fauxAssistantMessage([fauxThinking("The owner wants the temp folder cleaned."), fauxText("Cleaning it now."), fauxToolCall("bash", { command: "mkdir tidy; echo cleaned" })], { stopReason: "toolUse" }),
-		fauxAssistantMessage([fauxText("Done: the **temp folder** is clean.")]),
+		fauxAssistantMessage([fauxThinking("The owner wants the temp folder cleaned."), phased("Cleaning it now.", "commentary"), fauxToolCall("bash", { command: "mkdir tidy; echo cleaned" })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([phased("Done: the **temp folder** is clean.", "final_answer")]),
 	]);
 	const png = pngBytes(12, 12);
 	const up = await fetch(`http://127.0.0.1:${a.server.port}/api/v1/sessions/${session.id}/attachments`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "x-filename": "screen.png" }, body: new Uint8Array(png) });

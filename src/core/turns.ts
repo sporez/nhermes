@@ -11,7 +11,7 @@ import { basename } from "node:path";
 import type { EntryRecord } from "../engine/engine.ts";
 import { redact } from "../log.ts";
 import { CARD_TOOLS, type CardDetails } from "./cards.ts";
-import { textOf, toolPreview } from "./transcript.ts";
+import { type TextPhase, textOf, textPhase, toolPreview } from "./transcript.ts";
 
 export type AttachmentRef = {
 	/** Its id in the attachments table; null for uploads from before attachments had ids. */
@@ -31,7 +31,8 @@ export type ToolStatus = "running" | "done" | "failed" | "blocked" | "unknown";
 
 export type TurnItem =
 	| { type: "reasoning"; id: string; text: string; at: number }
-	| { type: "text"; id: string; text: string; at: number }
+	/** `phase`: what the model said the part is, when it says (core/transcript.ts textPhase); absent while it streams. */
+	| { type: "text"; id: string; text: string; at: number; phase?: TextPhase }
 	| {
 			type: "tool";
 			id: string;
@@ -127,13 +128,18 @@ export type LivePartial = { turnId: string; ordinal: number; text: string; reaso
 export const turnId = (entryId: number): string => `t${entryId}`;
 export const replyItemId = (turn: string, n: number, kind: "r" | "t" | "e"): string => `${turn}.${n}${kind}`;
 
+/** A finished reply part, with the model's phase for it when it gave one. */
+export function textItem(id: string, text: string, at: number, phase: TextPhase | undefined): Extract<TurnItem, { type: "text" }> {
+	return phase ? { type: "text", id, text, at, phase } : { type: "text", id, text, at };
+}
+
 /** A tool result's status: Durable writes a refused call as `<harness>[error] Tool call blocked: …</harness>`. */
 export function toolStatus(text: string, isError: boolean | undefined): ToolStatus {
 	if (isError && /^<harness>\s*\[error\] Tool call blocked: /.test(text)) return "blocked";
 	return isError ? "failed" : "done";
 }
 
-type Block = { type: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: Record<string, unknown> };
+type Block = { type: string; text?: string; textSignature?: string; thinking?: string; id?: string; name?: string; arguments?: Record<string, unknown> };
 type Msg = {
 	role: string;
 	content: string | Block[];
@@ -286,7 +292,7 @@ export function projectTurns(entries: readonly EntryRecord[], live?: { running: 
 			const thought = blocks.filter((b) => b.type === "thinking").map((b) => b.thinking ?? "").filter(Boolean).join("\n");
 			if (thought) turn.items.push({ type: "reasoning", id: replyItemId(turn.id, ordinal, "r"), text: redact(thought), at });
 			const text = textOf(m.content);
-			if (text) turn.items.push({ type: "text", id: replyItemId(turn.id, ordinal, "t"), text: redact(text), at });
+			if (text) turn.items.push(textItem(replyItemId(turn.id, ordinal, "t"), redact(text), at, textPhase(m.content)));
 			if (m.stopReason === "error") {
 				const message = redact(m.errorMessage ?? "The model request failed.");
 				turn.items.push({ type: "error", id: replyItemId(turn.id, ordinal, "e"), message, at });

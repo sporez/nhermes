@@ -436,6 +436,12 @@ answer, in order.
   Cards), `notice` (`{kind, text, at, call?, summary?}`; `kind` is `compaction`, see Compaction, or `notice`), `error`
   (`{message, at}`). A notice with `call` says that the
   background task handed over by that `delegate` call (the tool item's `id`) was stopped without an answer.
+- A `text` item's `phase` is what the model said that reply part is, when its model says: `commentary` (a note on what
+  it is doing, written while it works, such as "I'll read the thread first.") or `answer` (its reply to the owner). It
+  is in `item.finished` and history, not in `item.started` (the label comes with the part's end). Absent when the
+  model gives none; OpenAI's models give it (through the Responses API, also with a ChatGPT sign-in), others do not.
+  A client may fold commentary into the run's activity once the turn has an answer; with no `phase`, show the part as
+  it is.
 - A `reasoning` or `text` item's `at` is when its model call began: the same in `item.started`, `item.finished`
   and history, so the time between two reply parts says how long the profile went without writing.
 - A tool item's `status`: `running`, `done`, `failed`, `blocked` (refused: the owner denied it or a rule

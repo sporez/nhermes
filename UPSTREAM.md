@@ -59,6 +59,7 @@ regression tests that pin the parts of their API we rely on; run them first afte
 
 ### Pi AI / coding agent / env
 - `packages/ai/README.md` §Auth, §Custom Providers, §OpenAI Compatibility: credential store contract, `createProvider`, `compat` flags.
+- `packages/ai/src/types.ts` `TextSignatureV1` and `src/api/openai-responses-shared.ts`: an OpenAI Responses message (also over the Codex sign-in) keeps its `phase` (`commentary` or `final_answer`) in its text block's `textSignature`, JSON `{v: 1, id, phase?}`, set when the message ends. `core/transcript.ts` `textPhase` reads it for the text item's `phase`.
 - `packages/coding-agent/src/core/model-runtime.ts`: `ModelRuntime.create({ authPath, modelsPath })` implements pi-ai `Models`.
 - `packages/coding-agent/src/core/auth-storage.ts`: `auth.json` with `proper-lockfile`; safe to share with a running Pi CLI.
 - `packages/coding-agent/src/core/skills.ts`: `loadSkillsFromDir`, `formatSkillsForPrompt` (Agent Skills spec).

@@ -9,12 +9,12 @@ import type { AgentEvent, ConvId, Engine, EngineWatch, EntryRecord } from "../en
 import { logger, redact } from "../log.ts";
 import type { Hub, RunStatus, UsageSummary } from "./events.ts";
 import { CARD_TOOLS, type CardDetails, cardNote } from "./cards.ts";
-import { textOf, toolPreview, userDisplay } from "./transcript.ts";
-import { cardItem, compactionItem, isAnswer, type LivePartial, noticeTurn, projectTurns, replyItemId, type RunRecord, toolStatus, type TurnItem, type TurnUsage, turnId, turnUser } from "./turns.ts";
+import { textOf, textPhase, toolPreview, userDisplay } from "./transcript.ts";
+import { cardItem, compactionItem, isAnswer, type LivePartial, noticeTurn, projectTurns, replyItemId, type RunRecord, textItem, toolStatus, type TurnItem, type TurnUsage, turnId, turnUser } from "./turns.ts";
 
 const log = logger("live");
 
-type Block = { type: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: Record<string, unknown> };
+type Block = { type: string; text?: string; textSignature?: string; thinking?: string; id?: string; name?: string; arguments?: Record<string, unknown> };
 type Msg = { role: string; content: string | Block[]; timestamp?: number; stopReason?: string; errorMessage?: string; usage?: TokenUsage; toolCallId?: string; toolName?: string; isError?: boolean; durationMs?: number; model?: string; provider?: string; details?: { structured?: unknown; card?: CardDetails } };
 type TokenUsage = { input: number; output: number; cacheRead: number; cacheWrite: number; reasoning?: number; totalTokens: number; cost?: { total: number } };
 type ToolItem = Extract<TurnItem, { type: "tool" }>;
@@ -364,7 +364,7 @@ export class LiveSession {
 			u.calls++;
 		}
 		if (thought) this.emit({ type: "item.finished", turnId: turn, item: { type: "reasoning", id: replyItemId(turn, this.ordinal, "r"), text: redact(thought), at } });
-		if (text) this.emit({ type: "item.finished", turnId: turn, item: { type: "text", id: replyItemId(turn, this.ordinal, "t"), text: redact(text), at } });
+		if (text) this.emit({ type: "item.finished", turnId: turn, item: textItem(replyItemId(turn, this.ordinal, "t"), redact(text), at, textPhase(m.content)) });
 		if (m.stopReason === "error") this.emit({ type: "item.finished", turnId: turn, item: { type: "error", id: replyItemId(turn, this.ordinal, "e"), message: redact(m.errorMessage ?? "The model request failed."), at } });
 		const blocks = typeof m.content === "string" ? [] : m.content;
 		for (const b of blocks) {

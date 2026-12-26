@@ -610,6 +610,13 @@ and names not in Keys get no card. Work another machine started gets no card, an
 lets other machines manage it. `test/panel/panel.test.ts` covers the panel's route and refusal, and
 `test/api/profiles.test.ts` that a member's profile settings carry no key names. No live model or deployed gateway was used.
 
+## Commentary and answers
+
+Automated with faux models (2026-12-26). `test/api/chat.test.ts`: a reply part whose text block carries Pi's signature
+with phase `commentary` or `final_answer` (as an OpenAI model's does) is a `text` item with `phase` `commentary` or
+`answer` in `item.finished` and in history, and an unlabelled part has no `phase`. `scripts/api-fixtures.ts` records
+that turn for the app's contract tests (`turns.json`, `events.jsonl`). Not yet checked against a live OpenAI reply.
+
 ## Pi 1.12.0
 
 The six Pi packages moved from 1.10.0 to 1.12.0 together (2026-12-26), with `npm run update-pi`. The code needed no change:
