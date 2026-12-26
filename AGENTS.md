@@ -121,7 +121,7 @@ changes to these areas as security-relevant:
   local and obvious.
 - Dependencies are exact versions, no ranges. Prefer Node built-ins (`node:sqlite`, `node:test`,
   `fetch`) before adding a package. The six `@earendil-works/*` packages come from one Pi release and
-  are upgraded together, with `npm run update-pi` (`UPSTREAM.md`).
+  are upgraded together, only with `npm run update-pi` (see "Updating Pi").
 - A file opens with a short comment saying what it owns and any invariant that is not obvious. Other
   comments explain a real invariant, compatibility fact or upstream behavior, briefly. Do not present an
   unconfirmed diagnosis as an invariant.
@@ -162,6 +162,31 @@ changes to these areas as security-relevant:
 - Panel work: `node scripts/panel-dev.ts` starts two throwaway local gateways with a fake model. Open
   the panel and look at the change, light and dark, before handing off a UI change.
 - Reuse a passing result when its inputs have not changed. Documentation-only edits need no test run.
+
+## Updating Pi
+
+A new Pi goes into this checkout, is tested here, and reaches the gateways as an ordinary software update. This is the only
+way to update it. Do not start a Pi update on a gateway that updates from this repository (the Pi button in the app or
+panel, `piUpdate` in the client API), do not run `npm install` in a gateway's checkout, and do not edit the pinned versions
+by hand: each leaves gateways and code on different releases, or the pins out of step.
+
+1. **Update here.** On `main`, with nothing uncommitted and level with its remote: `npm run update-pi`. It takes about four
+   minutes, so give the command enough time. It pins the newest release (`package.json`, the lockfile, `UPSTREAM.md`,
+   `scripts/fetch-upstream.sh`), installs it, moves `reference/pi` to it, and runs the type check, the contract tests and
+   the full suite. "Pi is up to date" means there is nothing to do.
+2. **If a check fails,** the new release stays in the working tree and nothing is committed. Find the cause: a change in Pi
+   (the script prints the command that shows its changelogs) or a bug of ours. Fix it here, then run `npm run typecheck`,
+   `npm run test:upstream` and `npm test` yourself, because the script does not start with uncommitted changes. To give up
+   the update, use the command it prints for going back.
+3. **Read what changed in Pi** with the changelog command it prints. For each breaking change, check whether `src/` uses it,
+   and correct what `UPSTREAM.md` says about it.
+4. **Commit** the pin files as `build(engine): Pi <version>`, with a "Pi <version>" entry in `docs/STATUS.md`. A fix that
+   stands on its own is its own commit. Push only when asked. `npm run update-pi -- --push` commits and pushes as soon as
+   the checks pass, along with any commits not pushed yet and without steps 3 and 4: only when the owner asks for that.
+5. **Update the gateways** only when asked, one after the other. On each: `nhermes status` says `"running": 0`; take a
+   backup (`nhermes backup --secrets --out <file>`), because a software update does not copy the chat store aside and an
+   older Pi may not open it again; `nhermes update`; then read its log since the restart, and check that `nhermes members`
+   reaches the others. The machines are in the local overlay.
 
 ## Docs With Every Change
 
