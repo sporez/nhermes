@@ -1,10 +1,12 @@
-// Which profiles may use which keys. A key in Keys (secrets.env) is only on the machine; a profile uses it in web requests
-// as {{secret:NAME}} (src/tools/web.ts) once the owner gives it to that profile, which is the profile's `secrets:` list in
-// config.yaml. The owner gives keys from Keys, from a profile's settings, or by allowing a profile's request for one (the
-// guard, src/agent/extensions.ts). A profile that can use a key can send it to any address, so the keys the gateway reads
-// itself (its token, the notification, push and review keys, every model provider's) are never given to a profile.
+// Who may use which keys, and with which sites. A key in Keys (secrets.env) is only on the machine; a web request puts it in
+// as {{secret:NAME}} (src/tools/web.ts) once the owner gives it to the profile or bot that asks: a profile's list is `secrets:`
+// in config.yaml, a bot's is its own (src/bots/), never its profile's. A key goes only to the sites the owner allowed it for,
+// so a page that misleads a profile cannot have the key sent elsewhere. The owner gives keys from Keys, from a profile's
+// settings, or by allowing a request (the guard, src/agent/extensions.ts), which also allows its site. The keys the gateway
+// reads itself (its token, the notification, push and review keys, every model provider's) are never given to anyone.
 // A list that already names such a key keeps working: only adding one is refused.
 import type { Config } from "../config.ts";
+import type { AppDb } from "../store/db.ts";
 import type { Profile } from "./profiles.ts";
 import type { Secrets } from "./secrets.ts";
 import type { Settings } from "./settings.ts";
@@ -26,67 +28,139 @@ export function requestKeys(args: Record<string, unknown>): string[] {
 /** "A", "A and B", "A, B and C". */
 export const listOf = (names: readonly string[]) => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
-export class ProfileKeys {
-	private readonly config: Config;
-	private readonly secrets: Secrets;
-	private readonly settings: () => Settings;
+/** The site an address is on, as keys are allowed for it: scheme, host and port. Nothing for one that is not http(s). */
+export function siteOf(url: string): string | undefined {
+	try {
+		const u = new URL(url);
+		return u.protocol === "https:" || u.protocol === "http:" ? u.origin : undefined;
+	} catch {
+		return undefined;
+	}
+}
 
-	constructor(config: Config, secrets: Secrets, settings: () => Settings) {
-		this.config = config;
-		this.secrets = secrets;
-		this.settings = settings;
+/** A site as the owner reads it: its host, with the scheme only when it is not https. */
+export const siteName = (site: string) => site.replace(/^https:\/\//, "");
+
+/** Who a key is given to: a profile of this machine, or a bot by its id. */
+export type KeyUser = { profile: string } | { bot: string };
+
+/** The bots' own key lists (src/bots/bots.ts). */
+export type BotKeys = { withKeys(): { id: string; keys: string[] }[]; setKeys(id: string, keys: string[]): void };
+
+export type ProfileKeysDeps = { config: Config; db: AppDb; secrets: Secrets; settings: () => Settings; bots: () => BotKeys };
+
+const SITES = "key.sites.";
+
+export class ProfileKeys {
+	private readonly d: ProfileKeysDeps;
+
+	constructor(deps: ProfileKeysDeps) {
+		this.d = deps;
 	}
 
 	/** This machine's profiles that may use the key. */
 	profilesWith(name: string): string[] {
-		return this.config.profiles.filter((b) => b.secrets?.includes(name)).map((b) => b.name);
+		return this.d.config.profiles.filter((b) => b.secrets?.includes(name)).map((b) => b.name);
 	}
 
-	/** Refuses keys a profile's list would gain that the gateway reads itself. `current`: what the list names now. */
+	/** The bots that may use the key, by id. */
+	botsWith(name: string): string[] {
+		return this.d.bots().withKeys().filter((b) => b.keys.includes(name)).map((b) => b.id);
+	}
+
+	/** The sites the owner allowed the key for. */
+	sites(name: string): string[] {
+		const v = this.d.db.get<{ value: string }>("SELECT value FROM settings WHERE key = ?", SITES + name)?.value;
+		return v ? (JSON.parse(v) as string[]) : [];
+	}
+
+	/** Allows the key for exactly these sites. */
+	setSites(name: string, sites: readonly string[]): void {
+		const next = sites.map((s) => {
+			const site = siteOf(s.includes("://") ? s : `https://${s}`);
+			if (!site) throw new ProfileKeyError(`"${s}" is not a site. Give an address like https://api.example.com.`);
+			return site;
+		});
+		if (next.length === 0) this.d.db.run("DELETE FROM settings WHERE key = ?", SITES + name);
+		else this.d.db.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", SITES + name, JSON.stringify([...new Set(next)].sort()));
+	}
+
+	/** Refuses keys a list would gain that the gateway reads itself. `current`: what the list names now. */
 	async check(added: readonly string[], current: readonly string[] = []): Promise<void> {
 		const refused: string[] = [];
-		for (const name of added) if (!current.includes(name) && !(await this.secrets.forProfiles(name))) refused.push(name);
-		if (refused.length > 0) throw new ProfileKeyError(`${listOf(refused)} ${refused.length === 1 ? "is one of nHermes's own keys" : "are nHermes's own keys"} (the gateway token, notification, review or model provider keys), which profiles can't be given.`);
+		for (const name of added) if (!current.includes(name) && !(await this.d.secrets.forProfiles(name))) refused.push(name);
+		if (refused.length > 0) throw new ProfileKeyError(`${listOf(refused)} ${refused.length === 1 ? "is one of nHermes's own keys" : "are nHermes's own keys"} (the gateway token, notification, review or model provider keys), which profiles and bots can't be given.`);
 	}
 
 	/** Checks a change to a profile's `secrets:` list (a profile edit), against the list it has. */
 	async checkEdit(profileName: string | undefined, secrets: unknown): Promise<void> {
 		if (secrets === undefined || secrets === null) return;
 		if (!Array.isArray(secrets) || !secrets.every((s) => typeof s === "string")) throw new ProfileKeyError("secrets must be a list of key names.");
-		const current = this.config.profiles.find((b) => b.name === profileName)?.secrets ?? [];
+		const current = this.d.config.profiles.find((b) => b.name === profileName)?.secrets ?? [];
 		await this.check(secrets, current);
 	}
 
-	/** Gives the key to exactly these profiles of this machine and takes it from the others. */
-	async setProfiles(name: string, profileNames: readonly string[]): Promise<void> {
-		const unknown = profileNames.filter((n) => !this.config.profiles.some((b) => b.name === n));
+	/** Gives the key to exactly these profiles of this machine, these bots, or both, and takes it from the others of that kind. */
+	async setUsers(name: string, to: { profiles?: readonly string[]; bots?: readonly string[] }): Promise<void> {
+		const bots = to.bots ? this.d.bots().withKeys() : [];
+		const unknown = (to.profiles ?? []).filter((n) => !this.d.config.profiles.some((b) => b.name === n));
 		if (unknown.length > 0) throw new ProfileKeyError(`There is no profile named ${listOf(unknown)} on this machine.`);
-		const want = new Set(profileNames);
-		if (want.size > 0) await this.check([name]);
-		for (const b of [...this.config.profiles]) {
-			const has = b.secrets?.includes(name) === true;
-			if (has === want.has(b.name)) continue;
-			const next = has ? b.secrets!.filter((n) => n !== name) : [...(b.secrets ?? []), name];
-			this.settings().editProfile(b.name, { secrets: next.length > 0 ? next : null });
+		const noBot = (to.bots ?? []).filter((id) => !bots.some((b) => b.id === id));
+		if (noBot.length > 0) throw new ProfileKeyError(`There is no bot with the id ${listOf(noBot)}.`);
+		if ((to.profiles?.length ?? 0) + (to.bots?.length ?? 0) > 0) await this.check([name]);
+		const changed = (list: readonly string[], want: boolean) => (list.includes(name) === want ? undefined : want ? [...list, name] : list.filter((n) => n !== name));
+		if (to.profiles) {
+			for (const b of [...this.d.config.profiles]) {
+				const next = changed(b.secrets ?? [], to.profiles.includes(b.name));
+				if (next) this.d.settings().editProfile(b.name, { secrets: next.length > 0 ? next : null });
+			}
+		}
+		for (const b of bots) {
+			const next = changed(b.keys, to.bots!.includes(b.id));
+			if (next) this.d.bots().setKeys(b.id, next);
 		}
 	}
 
-	/**
-	 * The keys a tool call would use that its profile has not been given and the owner could give it: only for a web
-	 * request, and only keys in Keys that are set and not the gateway's own. Others are left to the tool's own error.
-	 */
-	async wanted(profile: Profile, toolName: string, args: Record<string, unknown>): Promise<string[]> {
-		if (toolName !== "http_request" || profile.remote) return [];
-		const missing = requestKeys(args).filter((n) => !(profile.config.secrets ?? []).includes(n));
-		if (missing.length === 0) return [];
-		const listed = new Map((await this.secrets.list()).map((k) => [k.name, k]));
-		return missing.filter((n) => listed.get(n)?.set === true && listed.get(n)?.forProfiles === true);
+	/** Removes a key, with who could use it and where: another one set later under its name starts with nobody. */
+	async remove(name: string): Promise<{ restartNeeded: boolean }> {
+		const done = this.d.secrets.remove(name);
+		await this.setUsers(name, { profiles: [], bots: [] });
+		this.setSites(name, []);
+		return done;
 	}
 
-	/** Adds keys to a profile's list (the owner allowed its request). */
-	grant(profileName: string, names: readonly string[]): void {
-		const current = this.config.profiles.find((b) => b.name === profileName)?.secrets ?? [];
-		const next = [...new Set([...current, ...names])];
-		if (next.length !== current.length) this.settings().editProfile(profileName, { secrets: next });
+	/** The site a web request goes to, once its keys are filled in (a key can be part of the address). */
+	private requestSite(args: Record<string, unknown>): string | undefined {
+		return typeof args.url === "string" ? siteOf(args.url.replace(SECRET_REF, (ref, name: string) => process.env[name] ?? ref)) : undefined;
+	}
+
+	/**
+	 * The keys a tool call needs the owner's word for, and the site it would send them to: those its profile (or bot, as a
+	 * profile) was not given and could be, and those not allowed for that site yet. Only for a web request, and only keys that
+	 * are set; for a key that cannot be given, or an address that is not one, the tool says so itself.
+	 */
+	async wanted(profile: Profile, toolName: string, args: Record<string, unknown>): Promise<{ keys: string[]; site: string } | undefined> {
+		if (toolName !== "http_request" || profile.remote) return undefined;
+		const named = requestKeys(args);
+		const site = named.length > 0 ? this.requestSite(args) : undefined;
+		if (!site) return undefined;
+		const has = profile.config.secrets ?? [];
+		const inKeys = named.every((n) => has.includes(n)) ? [] : await this.d.secrets.list();
+		const keys = named.filter((n) => (has.includes(n) ? Boolean(process.env[n]) && !this.sites(n).includes(site) : inKeys.some((k) => k.name === n && k.set && k.forProfiles)));
+		return keys.length > 0 ? { keys, site } : undefined;
+	}
+
+	/** The owner allowed a request: whoever made it keeps the keys, and they may go to its site from now on. */
+	allow(user: KeyUser, keys: readonly string[], site: string): void {
+		const add = (current: readonly string[]) => [...new Set([...current, ...keys])];
+		if ("bot" in user) {
+			const bot = this.d.bots().withKeys().find((b) => b.id === user.bot);
+			if (bot) this.d.bots().setKeys(bot.id, add(bot.keys));
+		} else {
+			const current = this.d.config.profiles.find((b) => b.name === user.profile)?.secrets ?? [];
+			const next = add(current);
+			if (next.length !== current.length) this.d.settings().editProfile(user.profile, { secrets: next });
+		}
+		for (const k of keys) this.setSites(k, [...this.sites(k), site]);
 	}
 }

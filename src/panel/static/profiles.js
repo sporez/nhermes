@@ -207,7 +207,7 @@ function keysCard(profile) {
 		body.replaceChildren(h("div", {},
 			!profile.effective.tools.includes("web") && h("div", { class: "notice warn small" }, "The web tool group is off for this profile, so it cannot make web requests with these."),
 			keys.length ? keys.map(row) : h("div", { class: "muted small" }, "No keys yet. Add them in the Keys tab."),
-			h("div", { class: "hint" }, "The profile puts a key in its web requests as {{secret:NAME}} and never sees the value, but it can send it to any address. When it needs a key it doesn't have, you're asked. nHermes's own keys (the gateway token, notification, review and model provider keys) can't be given to profiles."),
+			h("div", { class: "hint" }, "The profile puts a key in its web requests as {{secret:NAME}} and never sees the value. When it needs a key it doesn't have, or would send one to a new site, you're asked. nHermes's own keys (the gateway token, notification, review and model provider keys) can't be given to profiles."),
 		));
 	});
 	const details = h("details", { class: "card", on: { toggle: () => details.open && load() } }, h("summary", {}, "Keys"), body);

@@ -584,6 +584,10 @@ const MIGRATIONS: readonly string[] = [
 	ALTER TABLE bots ADD COLUMN builtin TEXT NOT NULL DEFAULT '[]';
 	ALTER TABLE bots ADD COLUMN wake_limit INTEGER NOT NULL DEFAULT 5;
 	`,
+	// 34: the keys a bot was given for its web requests (names, a JSON list); before, it used its profile's
+	`
+	ALTER TABLE bots ADD COLUMN keys TEXT NOT NULL DEFAULT '[]';
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

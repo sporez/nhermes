@@ -173,7 +173,7 @@ export function adminRoutes(core: Core): Router {
 	r.on("POST", "/admin/software/rollback", () => updateCall(() => core.updates.rollback()));
 	r.on("GET", "/admin/secrets", async () => ({ secrets: await core.secrets.list() }));
 	r.on("PUT", "/admin/secrets/:name", (q) => secretCall(() => core.secrets.set(q.params.name!, String(obj(q.body).value ?? ""))));
-	r.on("DELETE", "/admin/secrets/:name", (q) => secretCall(() => core.secrets.remove(q.params.name!)));
+	r.on("DELETE", "/admin/secrets/:name", (q) => secretCall(() => core.profileKeys.remove(q.params.name!)));
 	r.on("POST", "/admin/secrets/token/new", () => secretCall(() => core.secrets.newToken()));
 	r.on("GET", "/admin/logins", async () => ({ providers: await core.logins.list() }));
 	r.on("POST", "/admin/logins", (q) => {
@@ -255,9 +255,9 @@ function updateCall<T>(fn: () => T): T {
 	}
 }
 
-function secretCall<T>(fn: () => T): T {
+async function secretCall<T>(fn: () => T | Promise<T>): Promise<T> {
 	try {
-		return fn();
+		return await fn();
 	} catch (error) {
 		if (error instanceof SecretError) throw new HttpError(error.status, error.message);
 		throw error;

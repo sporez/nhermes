@@ -1,6 +1,6 @@
-// Keys and the profiles that may use them (src/core/profile-keys.ts): given from Keys (keys.setProfiles) or a profile's settings
-// (profiles.update secrets), listed on each key and offered in a profile's editor, never for nHermes's own keys; and a profile
-// that names a key from Keys it lacks asks the owner, in every mode, whose answer gives it the key for good.
+// Keys, who may use them and where (src/core/profile-keys.ts): given from Keys (keys.setProfiles) or a profile's settings
+// (profiles.update secrets), listed on each key and offered in a profile's editor, never for nHermes's own keys; a profile or
+// bot that names a key it lacks, or would send one to a new site, asks the owner, in every mode, whose answer holds from then on.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -70,7 +70,7 @@ test("keys are given to profiles from Keys and from a profile's settings, never 
 		}
 		await fails(g.api("POST /profiles", { name: "fresh", secrets: ["NHERMES_TOKEN"] }), "invalid_params", /can't be given/);
 		await fails(g.api("PUT /keys/UNIFI_API_KEY/profiles", { profileIds: ["nobody"] }), "profile_not_found");
-		await fails(g.api("PUT /keys/UNIFI_API_KEY/profiles", {}), "invalid_params", /profileIds is required/);
+		await fails(g.api("PUT /keys/UNIFI_API_KEY/profiles", {}), "invalid_params", /Give profileIds, botIds or both/);
 		await fails(g.api("PUT /keys/bad-name/profiles", { profileIds: [] }), "invalid_params");
 		// A list that already names an own key keeps it through other edits; taking keys away is always allowed.
 		await g.api("PATCH /profiles/old", { secrets: ["NEURALWATT_API_KEY", "UNIFI_API_KEY"] });
@@ -117,8 +117,9 @@ test("a profile that names a key from Keys it lacks asks the owner, even in YOLO
 		await c.call("sessions.submit", { id: session.id, text: "list sites" });
 		let card = (await c.waitEvent("approval.requested")).data.approval as Obj;
 		assert.deepEqual([card.kind, card.choices, card.keys, card.chatLabel], ["approval", ["once", "deny"], [], null]);
-		assert.equal(card.allowLabel, "Let Ops use UNIFI_API_KEY");
-		assert.match(card.description, /give Ops the key UNIFI_API_KEY for its web requests \(it keeps it; you can take it away in Keys or in its settings\)/);
+		assert.equal(card.allowLabel, `Let Ops use UNIFI_API_KEY with ${new URL(url).origin}`);
+		assert.match(card.description, /^let Ops use the key UNIFI_API_KEY with http:\/\/127\.0\.0\.1:\d+ in its web requests \(from now on; you can take that back in Keys\)$/);
+		assert.equal(card.command, `http_request GET ${url} with UNIFI_API_KEY`);
 		await c.call("approvals.answer", { id: card.id, choice: "deny" });
 		await finished(1);
 		assert.equal(seen, undefined);
@@ -151,7 +152,7 @@ test("a profile that names a key from Keys it lacks asks the owner, even in YOLO
 		const { items } = await c.call<{ items: Obj[] }>("sessions.turns", { id: session.id });
 		const tools = items.at(-1)!.items.filter((i: Obj) => i.type === "tool");
 		assert.equal(tools.length, 2);
-		for (const t of tools) assert.match(JSON.stringify(t), /not available to this profile: the owner can give it to this profile in Keys or in the profile's settings/);
+		for (const t of tools) assert.match(JSON.stringify(t), /not available to you: the owner can give it to you in Keys/);
 		assert.ok(!JSON.stringify(items).includes(VALUE));
 	} finally {
 		delete process.env.NOT_IN_KEYS_T;
@@ -161,6 +162,126 @@ test("a profile that names a key from Keys it lacks asks the owner, even in YOLO
 		await g.core.close();
 		await cleanup();
 	}
+});
+
+/** A gateway with somewhere to send requests: two sites, which say what key they were sent. */
+async function withSites(run: (g: Awaited<ReturnType<typeof gateway>> & { sites: string[]; got: string[][]; cards: Obj[]; answer: (choice: "once" | "deny") => void; go: (sessionId: string, ...steps: Obj[]) => Promise<string[]> }) => Promise<void>) {
+	const { dir, cleanup } = await tempDir();
+	const g = await gateway(dir);
+	const got: string[][] = [[], []];
+	const servers = got.map((seen) =>
+		createServer((req, res) => {
+			seen.push(String(req.headers["x-api-key"] ?? ""));
+			res.end("ok");
+		}),
+	);
+	for (const s of servers) await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
+	const cards: Obj[] = [];
+	let choice: "once" | "deny" = "once";
+	const off = g.core.hub.subscribeAll((_sid, e) => {
+		if (e.type !== "approval.requested") return;
+		cards.push(e.request);
+		queueMicrotask(() => g.core.approvals.answer(e.request.requestId, choice));
+	});
+	const go = async (sessionId: string, ...steps: Obj[]) => {
+		g.faux.setResponses([...steps.map((args) => fauxAssistantMessage([fauxToolCall("http_request", args)], { stopReason: "toolUse" })), fauxAssistantMessage([fauxText("done")])]);
+		const c = collect(g.core.hub, sessionId);
+		await g.core.sessions.submit(sessionId, "go");
+		await c.until((e) => e.type === "run.finished");
+		c.off();
+		return (c.events.filter((e) => e.type === "tool.finished") as { resultText: string }[]).map((e) => e.resultText);
+	};
+	try {
+		await run({ ...g, sites: servers.map((s) => `http://127.0.0.1:${(s.address() as AddressInfo).port}`), got, cards, answer: (c) => (choice = c), go });
+	} finally {
+		off();
+		for (const s of servers) s.close();
+		await g.server.close();
+		await g.core.close();
+		await cleanup();
+	}
+}
+const keyed = (url: string, key = "UNIFI_API_KEY") => ({ method: "GET", url, headers: { "X-API-KEY": `{{secret:${key}}}` } });
+
+test("a key goes only to the sites the owner allowed: a new one asks once, in YOLO too, and reading with it stays reading", async () => {
+	await withSites(async ({ api, core, sites, got, cards, answer, go }) => {
+		await api("PUT /keys/UNIFI_API_KEY", { value: VALUE });
+		// Given in Keys: the first use of each site still asks.
+		await api("PUT /keys/UNIFI_API_KEY/profiles", { profileIds: ["ops"] });
+		const chat = await core.sessions.create("ops");
+		core.sessions.setMode(chat.id, "ask");
+		await go(chat.id, keyed(`${sites[0]}/a`), keyed(`${sites[0]}/b`));
+		assert.deepEqual([cards.length, got[0]!.length], [1, 2], "asked once for the site; then a read is a read, also in Ask");
+		assert.equal(cards[0]!.allowLabel, `Let Ops use UNIFI_API_KEY with ${sites[0]}`);
+		core.sessions.setMode(chat.id, "yolo");
+		answer("deny");
+		const denied = await go(chat.id, keyed(`${sites[1]}/steal`));
+		assert.match(denied[0]!, /the owner did not approve this/);
+		assert.deepEqual([cards.length, got[1]], [2, []], "another site is asked about, and gets nothing without a yes");
+		assert.deepEqual((await keyOf({ api }, "UNIFI_API_KEY"))!.sites, [sites[0]]);
+
+		// Taken back in Keys: asked again. A key in the address itself is judged by where the request really goes.
+		const { key } = await api<{ key: Obj }>("PUT /keys/UNIFI_API_KEY/sites", { sites: [] });
+		assert.deepEqual(key.sites, []);
+		await go(chat.id, keyed(`${sites[0]}/a`));
+		await api("PUT /keys/HOOK_URL", { value: `${sites[1]}/hook-0123456789` });
+		await api("PUT /keys/HOOK_URL/profiles", { profileIds: ["ops"] });
+		await go(chat.id, { method: "GET", url: "{{secret:HOOK_URL}}" });
+		assert.deepEqual([cards.length, cards[3]!.allowLabel, got[1]], [4, `Let Ops use HOOK_URL with ${sites[1]}`, []]);
+		await fails(api("PUT /keys/UNIFI_API_KEY/sites", { sites: ["not a site"] }), "invalid_params", /is not a site/);
+		assert.deepEqual((await api<{ key: Obj }>("PUT /keys/UNIFI_API_KEY/sites", { sites: ["api.example.com", "https://api.example.com/v1"] })).key.sites, ["https://api.example.com"]);
+	});
+});
+
+test("a read-only bot uses the keys it was given and no others: never its profile's, and its card gives the key to the bot", async () => {
+	await withSites(async ({ api, core, sites, got, cards, answer, go }) => {
+		await api("PUT /keys/UNIFI_API_KEY", { value: VALUE });
+		await api("PUT /keys/WEATHER_API_KEY", { value: `${VALUE}-weather` });
+		await api("PUT /keys/UNIFI_API_KEY/profiles", { profileIds: ["ops"] });
+		core.profileKeys.setSites("UNIFI_API_KEY", [sites[0]!]);
+		const id = core.bots.create({ profile: "ops", name: "Pip", builtin: core.bots.access.checkBuiltin([{ name: "web", allowOutside: true }]) }).row.id;
+		const chat = (await core.bots.ensureChat(id)).id;
+		const profileKeys = () => core.config.profiles.find((b) => b.name === "ops")!.secrets;
+
+		answer("deny");
+		await go(chat, keyed(sites[0]!));
+		assert.deepEqual([cards.length, got[0]], [1, []], "its profile's key is not the bot's");
+		answer("once");
+		await go(chat, keyed(sites[0]!, "WEATHER_API_KEY"), keyed(sites[0]!, "WEATHER_API_KEY"));
+		assert.deepEqual([cards.length, cards[1]!.allowLabel, got[0]!.length], [2, `Let Pip use WEATHER_API_KEY with ${sites[0]}`, 2], "given once, then it reads with it");
+		assert.deepEqual(profileKeys(), ["UNIFI_API_KEY"], "the profile is as it was");
+		assert.deepEqual([(await keyOf({ api }, "WEATHER_API_KEY"))!.botIds, (await keyOf({ api }, "WEATHER_API_KEY"))!.profileIds], [[id], []]);
+		// In a look of its own the same key works without a card; it still changes nothing.
+		core.bots.update(id, { enabled: true });
+		core.bots.reflectNow(id);
+		await core.bots.idle();
+		const work = core.sessions.require(core.bots.store.get(id)!.work_session!);
+		assert.equal(await core.bots.refuse(core.sessions.require(chat), "http_request", keyed(sites[0]!, "WEATHER_API_KEY")), undefined);
+		assert.match((await core.bots.refuse(core.sessions.require(chat), "http_request", { ...keyed(sites[0]!, "WEATHER_API_KEY"), method: "POST" }))!, /lets you only read/);
+		assert.deepEqual(core.sessions.profileOf(work.conversation_id)!.config.secrets, ["WEATHER_API_KEY"]);
+
+		// Given and taken in Keys, where a profile's keys are left alone.
+		const { key } = await api<{ key: Obj }>("PUT /keys/WEATHER_API_KEY/profiles", { botIds: [] });
+		assert.deepEqual([key.botIds, key.profileIds], [[], []]);
+		await api("PUT /keys/UNIFI_API_KEY/profiles", { botIds: [id] });
+		assert.deepEqual([core.profileKeys.botsWith("UNIFI_API_KEY"), profileKeys()], [[id], ["UNIFI_API_KEY"]]);
+		await fails(api("PUT /keys/NHERMES_TOKEN/profiles", { botIds: [id] }), "invalid_params", /can't be given/);
+		await fails(api("PUT /keys/UNIFI_API_KEY/profiles", { botIds: ["nobody"] }), "invalid_params", /no bot/);
+	});
+});
+
+test("deleting a key takes it from everyone: another one set later under its name starts with nobody", async () => {
+	await withSites(async ({ api, core, sites }) => {
+		await api("PUT /keys/UNIFI_API_KEY", { value: VALUE });
+		const id = core.bots.create({ profile: "main", name: "Pip" }).row.id;
+		await api("PUT /keys/UNIFI_API_KEY/profiles", { profileIds: ["ops"], botIds: [id] });
+		core.profileKeys.setSites("UNIFI_API_KEY", [sites[0]!]);
+		await api("PUT /keys/UNIFI_API_KEY", { value: `${VALUE}-new` });
+		assert.deepEqual((await keyOf({ api }, "UNIFI_API_KEY"))!.profileIds, ["ops"], "a new value for the same key changes nothing else");
+		await api("DELETE /keys/UNIFI_API_KEY");
+		const { key } = await api<{ key: Obj }>("PUT /keys/UNIFI_API_KEY", { value: "another-service-0123456789" });
+		assert.deepEqual([key.profileIds, key.botIds, key.sites], [[], [], []]);
+	});
 });
 
 test("work another machine started gives a profile no key unless this machine lets other machines manage it", async () => {
@@ -186,12 +307,12 @@ test("work another machine started gives a profile no key unless this machine le
 	};
 	try {
 		await g.api("PUT /keys/UNIFI_API_KEY", { value: VALUE });
-		assert.match(await run(), /work another machine started cannot give it keys/);
+		assert.match(await run(), /work another machine started cannot change that/);
 		assert.equal(cards.length, 0);
 		assert.equal(g.core.config.profiles.find((b) => b.name === "ops")!.secrets, undefined);
 		g.core.members.setManaged(true);
 		await run();
-		assert.deepEqual(cards.map((c) => c.allowLabel), ["Let Ops use UNIFI_API_KEY"]);
+		assert.deepEqual(cards.map((c) => c.allowLabel), ["Let Ops use UNIFI_API_KEY with http://127.0.0.1:9"]);
 		assert.deepEqual(g.core.config.profiles.find((b) => b.name === "ops")!.secrets, ["UNIFI_API_KEY"]);
 	} finally {
 		off();

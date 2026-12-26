@@ -198,7 +198,7 @@ export class Secrets {
 			const source = this.source(name, file);
 			return {
 				name,
-				description: known?.description ?? (own.has(name) ? "Not used by anything this gateway knows of" : "Not used yet: give it to a profile to use in its web requests"),
+				description: known?.description ?? (own.has(name) ? "Not used by anything this gateway knows of" : "For web requests, by the profiles and bots you give it to"),
 				usedBy: [...(known?.usedBy ?? [])],
 				set: source !== "unset",
 				source,

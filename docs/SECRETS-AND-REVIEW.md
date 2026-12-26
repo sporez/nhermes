@@ -6,7 +6,7 @@ Since then (2026-12-16) the permission model this plan worked within was replace
 plain words `docs/SECURITY.md`): in Smart mode the review answers every change, not a pattern list; `trusted`
 profiles, configured peers (and their `tokenEnv`) and "accept keys from network members" are gone, the last folded
 into the one switch "Let my other machines manage this one". Since 2026-12-19 a key is given to profiles from Keys or a
-profile's settings, or by allowing a profile's request for one (`docs/API.md` "Keys for profiles"); before, a profile's `secrets:`
+profile's settings, or by allowing a request for one (`docs/API.md` "Keys for profiles and bots"), and goes only to the sites the owner allowed; before, a profile's `secrets:`
 list could only be edited in `config.yaml`. The sections below keep their history.
 
 ## Goal

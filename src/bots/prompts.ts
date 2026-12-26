@@ -122,8 +122,8 @@ export type BotStatePrompt = {
 	ahead?: LookAhead[];
 	/** The MCP servers it may read, one per line. */
 	servers?: string;
-	/** The gateway's own tool groups it has. */
-	builtin?: { name: string; write: boolean }[];
+	/** The gateway's own tool groups it has; `keys`: those it was given for its web requests. */
+	builtin?: { name: string; write: boolean; keys?: string[] }[];
 	timezone: string;
 };
 
@@ -143,7 +143,7 @@ export function statePrompt(s: BotStatePrompt): string {
 			s.servers,
 		);
 	}
-	if (s.builtin?.length) out.push("", "## Your other tools", ...s.builtin.map((g) => `- ${g.name}: ${g.write ? "you may make changes with it" : "to read only"}`));
+	if (s.builtin?.length) out.push("", "## Your other tools", ...s.builtin.map((g) => `- ${g.name}: ${g.write ? "you may make changes with it" : "to read only"}${g.keys?.length ? `; the keys you have for http_request, by name: ${g.keys.map((k) => `{{secret:${k}}}`).join(", ")}` : ""}`));
 	out.push("", "## Your notes", s.bot.notes.trim() || "(none yet)");
 	if (looking && s.bot.notes.trim() && mayRewrite(s.bot.notes)) out.push("", `Your notes are ${s.bot.notes.length} characters, which is too long. Clean them up in this look: write them again with save_notes, once, in at most ${NOTES.aim} characters. First move what belongs to something on your list into its entry.`);
 	out.push("", "## Your list: open opportunities", s.open.length ? s.open.map((o) => opportunityLine(o, tz, looking)).join("\n") : "(none)");

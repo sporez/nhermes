@@ -135,6 +135,13 @@ chat's own Ask mode making a YOLO profile ask, the profile and task editors, and
 - Found in a permissions review: with Memory turned on, a bot got the profile's own `chat_search` and `chat_read`, which
   followed the profile's rules, so it could read chats with memory off and chats with profiles taken off its list → every
   chat tool a bot has follows the chats the owner lets it read (`test/bots/access.test.ts`, "with Memory a bot reads").
+- Found in the same review: a bot with Web used every key of its profile without being given one, and allowing its request for
+  another gave that key to the profile, in a bot that may only read → a bot has its own keys. And a key a profile had could be
+  sent to any address with a GET, which never asks, so a misleading page could have had it sent away → a key goes only to sites
+  the owner allowed, asked once each, checked again on the final address (`test/api/profile-keys.test.ts`, "a key goes only to
+  the sites", "a read-only bot uses the keys it was given"). A deleted key's name stayed with its profiles, so another key under
+  that name went to them → deleting takes it from everyone (same file). What a read-only bot gets from every tool group is
+  pinned in `test/bots/access.test.ts` ("with every tool group on").
 - Found during local Projects review. A chat could become private or a file could be removed while
   a search was waiting for a transcript. The search rechecks shared chats and reloads the project
   items before returning results. Covered by the pending search test in `test/api/project-context.test.ts`.

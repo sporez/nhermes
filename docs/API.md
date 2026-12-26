@@ -101,7 +101,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
   Every profile's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
   Sessions), `sessions.updateWaiting` (see Chat operations), `projects` (see Projects), `pi.updates` (see Pi updates), `push.apns` (see Push notifications),
-  `sessions.quick` (see Quick chats), `mcp.oauth` (see MCP server sign-ins), `mcp.shared` (see Shared MCP servers), `keys.profiles` (see Keys for profiles), `sessions.suggestReply` and `sessions.stopTask` (see Chat operations).
+  `sessions.quick` (see Quick chats), `mcp.oauth` (see MCP server sign-ins), `mcp.shared` (see Shared MCP servers), `keys.profiles` (see Keys for profiles and bots), `sessions.suggestReply` and `sessions.stopTask` (see Chat operations).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -211,10 +211,11 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `gateway.usage` | `GET /gateway/usage` | | `days?` (30, at most 366), `profileId?`. See Usage analytics |
 | `keys.list` | `GET /keys` | | `{items: [{name, set, source, description, usedBy, hint, profileIds, forProfiles}]}`. Never a value. See Keys |
 | `keys.set` | `PUT /keys/:name` | | `value`, `alsoOn?` (member names). `{key, restartNeeded, members: [{name, ok, error?}]}`. With `node` (a member's name), that member only: `{node, restartNeeded}`. The gateway's own token answers `not_allowed`. See Keys |
-| `keys.delete` | `DELETE /keys/:name` | | `{key, restartNeeded}` |
+| `keys.delete` | `DELETE /keys/:name` | | `{key, restartNeeded}`. Taken from every profile and bot too |
 | `keys.send` | `POST /keys/:name/send` | | `to` (member names). `{members: [{name, ok, error?}]}` |
 | `keys.hint` | `POST /keys/:name/hint` | | `{hint}` |
-| `keys.setProfiles` | `PUT /keys/:name/profiles` | | `profileIds` (this gateway's profiles; `[]` takes the key from all). `{key}`. See Keys for profiles |
+| `keys.setProfiles` | `PUT /keys/:name/profiles` | | `profileIds?`, `botIds?` (this gateway's profiles and bots, at least one of the two; `[]` takes the key from all of them). `{key}`. See Keys for profiles and bots |
+| `keys.setSites` | `PUT /keys/:name/sites` | | `sites`: where the key may be sent (`[]`: ask about each again). `{key}` |
 | `projects.list` | `GET /projects` | | `cursor?`. Returns `{items: [Project], nextCursor}`, including archived projects |
 | `projects.create` | `POST /projects` | | `name` and optional settings (see Projects). Returns `{project}` |
 | `projects.update` | `PATCH /projects/:id` | | One or more settings. Returns `{project}` |
@@ -889,7 +890,7 @@ opportunityId, cycleId}`, `kind` one of `created`, `cycle`, `nothing`, `opportun
 gateway keeps it, `effective` what is in force (`displayName`, `description`, `model` as `provider/id`,
 `thinking`, `tools`, `approvals`, `recentChats`, `audience`, `default`, `instructions`,
 `instructionsFrom`), `editableKeys` what may be changed from here, and `choices` the models, tool groups and
-shared memory spaces to pick from, and for this gateway's profiles the keys it can be given (`keys`, see Keys for profiles). For a member's profile it comes from that machine, which shows only what members
+shared memory spaces to pick from, and for this gateway's profiles the keys it can be given (`keys`, see Keys for profiles and bots). For a member's profile it comes from that machine, which shows only what members
 may change (never its host, workspace or keys), and changes need its "Let my other machines manage this
 one" switch (`not_allowed` until it is on). Without the switch a client can still read a shared profile's skills
 (`profiles.skills`) and prompt (`profiles.prompt`), list that machine's MCP servers and test one.
@@ -1090,27 +1091,33 @@ comes out: only whether it is set, where from, and its last characters.
   with `alsoOn` is `invalid_params`. Without `node`, or with this gateway's own name, it is this gateway, as
   above. A member's keys are not listed here.
 
-### Keys for profiles
+### Keys for profiles and bots
 
-A key in Keys is only on the machine. A profile puts one in its web requests as `{{secret:NAME}}` (the
-`http_request` tool) once the owner has given it to that profile: the profile's `secrets` list in its config. The profile never
-sees the value, but it can send it to any address, so nHermes's own keys (the gateway token, the notification,
-push and review keys, and every model provider's key, set or not) are never given to a profile. With feature
-`keys.profiles`:
+A key in Keys is only on the machine. A profile or bot puts one in its web requests as `{{secret:NAME}}` (the
+`http_request` tool) once the owner has given it to them, and only in requests to sites the owner allowed the key for. A
+profile's keys are the `secrets` list in its config; a bot has its own, never its profile's. Neither sees the value.
+nHermes's own keys (the gateway token, the notification, push and review keys, and every model provider's key, set or not)
+are never given to anyone. With feature `keys.profiles`:
 
-- `keys.list` gives each key `profileIds`, this gateway's profiles that may use it, and `forProfiles`, false for nHermes's own
-  keys.
-- `keys.setProfiles` gives the key to exactly the profiles in `profileIds` and takes it from the others. A key not set yet can
-  be given (the profiles use it once it is). `invalid_params` for one of nHermes's own keys, a bad name or a member's profile
-  (its machine gives it keys in its own settings), `profile_not_found` for an unknown profile.
+- `keys.list` gives each key `profileIds` and `botIds`, this gateway's profiles and bots that may use it, `sites`, where it may
+  be sent (`"https://api.weather.com"`: scheme, host and port), and `forProfiles`, false for nHermes's own keys.
+- `keys.setProfiles` gives the key to exactly the profiles in `profileIds` and takes it from the others, and the same for the
+  bots in `botIds`; whichever is left out stays as it is. A key not set yet can be given (it is used once it is).
+  `invalid_params` for one of nHermes's own keys, a bad name, an unknown bot or a member's profile (its machine gives it keys in
+  its own settings), `profile_not_found` for an unknown profile.
+- `keys.setSites` allows the key for exactly the `sites` given (an address, or a host alone for https). With none, the next
+  request to any site asks. `invalid_params` for one that is not an http(s) address.
+- `keys.delete` also takes the key from every profile and bot and forgets its sites; `keys.set` on a key that is set changes
+  only its value.
 - A profile's settings: `config.secrets` is its list, `choices.keys` (`[{name, set, description}]`) the keys it can be
   given, and `profiles.update` and `profiles.create` take `secrets`. Adding one of nHermes's own keys is `invalid_params`;
   a list that already names one keeps it. A member's profile has neither, and `secrets` is not among its
   `editableKeys`.
-- A profile that names a key from Keys it has not been given (set, and not one of nHermes's own) asks the owner first,
-  in every mode, never Jev: an approval with `choices: ["once", "deny"]`, `keys: []` and `allowLabel` ("Let Ops use
-  WEATHER_API_KEY"). Allowing it adds the key to the profile's list for good, and the request then runs as any other
-  (a change still asks in Ask mode). Denying refuses the request. Work another machine started asks only when this
+- A web request that names a key its profile or bot has not been given (set, and not one of nHermes's own), or that would send
+  one to a site not in its `sites`, asks the owner first, in every mode, never Jev: an approval with `choices: ["once",
+  "deny"]`, `keys: []` and `allowLabel` ("Let Ops use WEATHER_API_KEY with api.weather.com"; a site that is not https keeps its
+  `http://`). Allowing it gives them the key and allows the site from then on, and the request then runs as any other (a read
+  never asks, a change still asks in Ask mode). Denying refuses the request. Work another machine started asks only when this
   machine lets other machines manage it (`managed`, see Network); otherwise the request is refused. A name not in
   Keys, or one of nHermes's own, is not asked about: the tool fails and says why.
 
@@ -1411,7 +1418,7 @@ sleeps, or (on a Mac) the person has not touched it for a while. The nHermes app
 call runs in (a delegated task's own session) and `toolCallId` the tool item it holds. `once` lets this call
 run, `chat` allows every later call with the same `keys` for the rest of the chat (a client labels that button
 with `chatLabel`), `deny` refuses it. `allowLabel`, when not `null`, is how the client labels the `once` button
-because allowing does more than run this call: a profile's request for a key (see Keys for profiles) gives it the key. `choices` lists what the card offers: the always-ask list (wiping disks,
+because allowing does more than run this call: a request for a key (see Keys for profiles and bots) gives it from then on. `choices` lists what the card offers: the always-ask list (wiping disks,
 rebooting, SSH access) offers only `once` and `deny`. A request no one answers is denied when the gateway's approval timeout passes.
 `kind` is `approval`, or `question` for a profile's question (see Questions), which carries `caption` and
 `questions` instead of `command`, `keys` and `chatLabel`.

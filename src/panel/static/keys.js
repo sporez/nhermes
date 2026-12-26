@@ -15,18 +15,26 @@ function memberChecks(members, label = "Also set on") {
 	return { el, picked: () => boxes.filter((b) => b.checked).map((b) => b.value) };
 }
 
-/** Checkboxes for this machine's profiles: the ones that may use a key in their web requests. */
-function profileChecks(profiles, on = []) {
-	const boxes = profiles.map((b) => h("input", { type: "checkbox", value: b.name, checked: on.includes(b.name) }));
-	const el = profiles.length
-		? h("div", { class: "field" }, h("span", { class: "small muted" }, "Profiles that can use it"),
-			h("div", { class: "checks" }, profiles.map((b, i) => h("label", {}, boxes[i], b.displayName))),
-			h("div", { class: "hint" }, "In their web requests, as {{secret:NAME}}. A profile that can use a key can send it to any address."))
-		: null;
-	return { el, picked: () => boxes.filter((b) => b.checked).map((b) => b.value) };
+/** Checkboxes for who may use a key in their web requests (this machine's profiles and its bots), and for the sites it may go to. */
+function useChecks(data, k = { profiles: [], bots: [], sites: [] }) {
+	const group = (label, items, on) => {
+		const boxes = items.map((i) => h("input", { type: "checkbox", value: i.id, checked: on.includes(i.id) }));
+		const el = items.length
+			? h("div", { class: "field" }, h("span", { class: "small muted" }, label), h("div", { class: "checks" }, items.map((i, n) => h("label", {}, boxes[n], i.title))))
+			: null;
+		return { el, picked: () => boxes.filter((b) => b.checked).map((b) => b.value) };
+	};
+	const profiles = group("Profiles that can use it", data.profiles.map((b) => ({ id: b.name, title: b.displayName })), k.profiles);
+	const bots = group("Bots that can use it", data.bots.map((b) => ({ id: b.id, title: b.name })), k.bots);
+	const sites = group("Sites it can be sent to", k.sites.map((s) => ({ id: s, title: siteName(s) })), k.sites);
+	const el = h("div", {}, profiles.el, bots.el, sites.el,
+		h("div", { class: "hint" }, "In their web requests, as {{secret:NAME}}. You are asked the first time a key would go to a new site."));
+	return { el, picked: () => ({ profiles: profiles.picked(), bots: bots.picked(), sites: sites.picked() }) };
 }
 
-const PROFILES_FOR_KEYS_ONLY = "Profiles can't be given nHermes's own keys (the gateway token, notification, review and model provider keys).";
+const siteName = (site) => site.replace(/^https:\/\//, "");
+
+const PROFILES_FOR_KEYS_ONLY = "Profiles and bots can't be given nHermes's own keys (the gateway token, notification, review and model provider keys).";
 
 function reportKeySave(r) {
 	const bad = (r.members ?? []).filter((m) => !m.ok);
@@ -56,7 +64,8 @@ async function keysScreen() {
 	});
 
 	const profileName = (n) => data.profiles.find((b) => b.name === n)?.displayName ?? n;
-	const saveProfiles = (name, picked) => api("PUT", `/secrets/${encodeURIComponent(name)}/profiles`, { profiles: picked });
+	const botName = (id) => data.bots.find((b) => b.id === id)?.name ?? id;
+	const saveUse = (name, picked) => api("PUT", `/secrets/${encodeURIComponent(name)}/profiles`, picked);
 
 	const card = (k) => {
 		const wrap = h("div", { class: "card" });
@@ -68,9 +77,10 @@ async function keysScreen() {
 				k.source === "environment" && badge("from the environment (read-only)"),
 				k.restartOnly && badge("restart needed to take effect")),
 			k.description && h("div", { class: "muted small" }, k.description),
-			// The profiles are listed on their own line below.
+			// The profiles and bots are listed on their own line below.
 			uses.length > 0 && h("div", { class: "muted small" }, `used by: ${uses.join(", ")}`),
-			k.forProfiles && h("div", { class: "small" }, k.profiles.length ? `Profiles that can use it: ${k.profiles.map(profileName).join(", ")}` : h("span", { class: "muted" }, "No profile can use it yet.")),
+			k.forProfiles && h("div", { class: "small" }, k.profiles.length + k.bots.length ? `Can use it: ${[...k.profiles.map(profileName), ...k.bots.map(botName)].join(", ")}` : h("span", { class: "muted" }, "No profile or bot can use it yet.")),
+			k.sites.length > 0 && h("div", { class: "small" }, `Can be sent to: ${k.sites.map(siteName).join(", ")}`),
 			k.updatedAt && h("div", { class: "muted small" }, `updated ${ago(k.updatedAt)}`),
 			h("div", { class: "small" }, hint));
 		const editable = k.source !== "environment";
@@ -79,7 +89,7 @@ async function keysScreen() {
 			hint.textContent = `ends with ${r.hint}`;
 		});
 		const remove = () => run(async () => {
-			if (!await ask(`Remove ${k.name} from secrets.env?`)) return;
+			if (!await ask(`Remove ${k.name} from secrets.env? Profiles and bots that use it lose it too.`)) return;
 			const r = await api("DELETE", `/secrets/${encodeURIComponent(k.name)}`);
 			toast(r.restartNeeded ? "Removed. Takes effect after a restart." : "Removed");
 			await keysScreen();
@@ -100,14 +110,14 @@ async function keysScreen() {
 			wrap.replaceChildren(head, h("div", { class: "field" }), field(k.set ? "Replace value" : "Value", value), checks.el,
 				h("div", { class: "row" }, h("button", { class: "primary", on: { click: save } }, "Save"), h("button", { on: { click: cancel } }, "Cancel")));
 		};
-		const profiles = () => {
-			const checks = profileChecks(data.profiles, k.profiles);
+		const use = () => {
+			const checks = useChecks(data, k);
 			const go = () => run(async () => {
-				const r = await saveProfiles(k.name, checks.picked());
-				toast(r.profiles.length ? `${r.profiles.map(profileName).join(", ")} can use ${k.name}` : `No profile can use ${k.name} now`);
+				await saveUse(k.name, checks.picked());
+				toast("Saved");
 				await keysScreen();
 			});
-			wrap.replaceChildren(head, checks.el ?? h("div", { class: "muted small" }, "There are no profiles on this machine."),
+			wrap.replaceChildren(head, checks.el,
 				h("div", { class: "row" }, h("button", { class: "primary", on: { click: go } }, "Save"), h("button", { on: { click: draw } }, "Cancel")));
 		};
 		const send = () => {
@@ -131,7 +141,7 @@ async function keysScreen() {
 		const draw = () => wrap.replaceChildren(h("div", { class: "row between" }, head,
 			h("div", { class: "row" },
 				editable && !isToken && h("button", { on: { click: edit } }, k.set ? "Replace" : "Set"),
-				k.forProfiles && h("button", { on: { click: profiles } }, "Profiles…"),
+				k.forProfiles && h("button", { on: { click: use } }, "Who can use it…"),
 				k.set && !isToken && data.members.length > 0 && h("button", { on: { click: send } }, "Send to…"),
 				isToken && h("button", { on: { click: generate } }, "Generate new token"),
 				k.set && h("button", { class: "link", on: { click: identify } }, "Identify"),
@@ -143,7 +153,7 @@ async function keysScreen() {
 	const name = h("input", { type: "text", placeholder: "EXAMPLE_API_KEY", autocapitalize: "off", autocomplete: "off" });
 	const value = h("input", { type: "password", autocomplete: "off" });
 	const addChecks = memberChecks(data.members);
-	const addProfiles = profileChecks(data.profiles);
+	const addUse = useChecks(data);
 	const err = h("div", { class: "err" });
 	const add = () => run(async () => {
 		err.textContent = "";
@@ -155,17 +165,17 @@ async function keysScreen() {
 		if (also.length) body.alsoOn = also;
 		value.value = "";
 		reportKeySave(await api("PUT", `/secrets/${encodeURIComponent(n)}`, body));
-		const picked = addProfiles.picked();
+		const { profiles, bots } = addUse.picked();
 		// The key is saved either way; a key profiles can't have says why here.
-		if (picked.length) await saveProfiles(n, picked).catch((e) => toast(`Saved, but no profile was given it: ${e.message}`, true));
+		if (profiles.length + bots.length) await saveUse(n, { profiles, bots }).catch((e) => toast(`Saved, but nobody was given it: ${e.message}`, true));
 		await keysScreen();
 	});
 
 	show(h("h1", {}, "Keys"),
-		h("p", { class: "muted" }, "Keys and tokens in this machine's secrets.env. Values can be set but are never shown. A profile uses a key only once you give it to that profile, here or in its settings. ", PROFILES_FOR_KEYS_ONLY),
+		h("p", { class: "muted" }, "Keys and tokens in this machine's secrets.env. Values can be set but are never shown. A profile or bot uses a key only once you give it to them, here or when they ask. ", PROFILES_FOR_KEYS_ONLY),
 		newToken,
 		data.secrets.length ? data.secrets.map(card) : h("div", { class: "notice" }, "No keys yet."),
 		h("details", { class: "card" }, h("summary", {}, "Add a key"), h("div", { class: "field" }),
-			field("Name", name), field("Value", value), addProfiles.el, addChecks.el, err,
+			field("Name", name), field("Value", value), addUse.el, addChecks.el, err,
 			h("button", { class: "primary", on: { click: add } }, "Save")));
 }

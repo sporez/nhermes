@@ -65,15 +65,20 @@ work, not a reboot.
 Profiles cannot read or change nHermes's own configuration, secrets or databases. They can still run the
 programs inside skill folders.
 
-## Keys a profile may use
+## Keys a profile or bot may use
 
-A key you put in Keys stays on the machine until you give it to a profile. A profile then puts it in its web requests
-by name (`{{secret:NAME}}`) and never sees the value, but it can send the key to any address. So:
+A key you put in Keys stays on the machine until you give it to a profile or a bot. They then put it in their web requests
+by name (`{{secret:NAME}}`) and never see the value. A key goes only to the sites you allowed it for:
 
-- You give a key to profiles in Keys ("Profiles that can use it") or in a profile's settings (Keys).
-- When a profile names a key from Keys it hasn't been given, you get a card, in every mode, never Jev: **Let Ops
-  use WEATHER_API_KEY**. Allowing gives the profile that key for good; take it away in Keys or in its settings.
-  Work another machine started asks only when this machine lets other machines manage it.
+- **The first time asks.** When a profile names a key it hasn't been given, or would send one to a new site, you get a card, in
+  every mode, never Jev: **Let Ops use WEATHER_API_KEY with api.weather.com**. Allowing holds from then on, for that key and
+  that site; take either back in Keys. Work another machine started asks only when this machine lets other machines manage it.
+- **Reading with a key is still reading.** Once a key and its site are allowed, looking something up there never asks, in any
+  mode. A request that changes something there asks as any change does, and its card names the key.
+- **A bot has its own keys.** It never uses its profile's, and a key you give it does not go to the profile.
+- You can also give a key in Keys, or in a profile's settings. The first use of each site still asks.
+- **Deleting a key takes it from everyone**, with its sites. Another key set later under the same name starts with nobody.
+  Replacing its value changes neither.
 - nHermes's own keys (the gateway token, the notification, push and review keys, and every model provider's key)
   are never given to a profile, and no card offers them. A name that isn't in Keys isn't offered either.
 
@@ -160,6 +165,7 @@ A bot (`docs/PERSISTENT-BOTS.md`) reads, remembers and talks to you. It changes 
   chats beyond the ones you let it read.
 - **Its tools** are a few of its own, which only read, keep its list and notes, and talk to you in its chat, and those you
   turn on for it: MCP servers, and the gateway's own (shell, files, web, …). All are off for a new bot.
+- **It uses only the keys you gave it**, never its profile's (see Keys above).
 - **Changes need three switches**, all off at first: the bot may make changes, that server or tool may be changed with, and, for
   what it does on its own in the background, changes in the background. While the last is off, a bot that wakes up by itself
   can only read and suggest. The gateway decides this at every call, whatever the bot was told. What a tool does is

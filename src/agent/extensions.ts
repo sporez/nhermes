@@ -5,7 +5,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { defineExtension, type Extension, hook, section, ToolTask } from "@earendil-works/pi-durable";
 import type { ApprovalMode, Config } from "../config.ts";
 import type { Approvals } from "../core/approvals.ts";
-import { type ProfileKeys, listOf } from "../core/profile-keys.ts";
+import { type ProfileKeys, listOf, siteName } from "../core/profile-keys.ts";
 import type { Profile } from "../core/profiles.ts";
 import { isConfigCall, managesGateway } from "../core/classify.ts";
 import { type Choice, decide, describeCall, NOT_APPROVED, strictest } from "../core/policy.ts";
@@ -49,7 +49,7 @@ export type AgentDeps = {
 	machine?: () => string;
 	/** An MCP server's tool by its tool name, for the policy (src/tools/mcp.ts). */
 	mcpTool?: (name: string) => { server: string; tool: string; readOnly: boolean } | undefined;
-	/** Which profiles may use which keys: a web request naming a key its profile lacks asks the owner to give it (src/core/profile-keys.ts). */
+	/** Who may use which keys, and with which sites: a web request with a key or a site that is new asks the owner (src/core/profile-keys.ts). */
 	profileKeys?: () => ProfileKeys;
 	/** Persistent bots' conversations: who they are told to be, why they may not make a call, and which calls are their own (src/bots/bots.ts). */
 	bots?: () => {
@@ -272,23 +272,24 @@ export function guardExtension(deps: AgentDeps): Extension {
 							},
 							signal,
 						);
-					// A key from Keys the profile has not been given: giving it changes this machine's settings, so only the owner
-					// answers, in every mode, and the profile keeps it. The request itself is then decided like any other.
-					const wanted = (await deps.profileKeys?.().wanted(profile, call.name, args)) ?? [];
-					if (wanted.length > 0) {
-						const names = listOf(wanted);
-						const what = `give ${profile.displayName} the key${wanted.length === 1 ? "" : "s"} ${names} for its web requests`;
-						if (fromMember && deps.managed?.() !== true) return { block: `${profile.displayName} has not been given ${names}, and work another machine started cannot give it keys: this machine does not let other machines manage it` };
+					// A key from Keys the profile or bot has not been given, or not for the site this goes to: allowing it changes this
+					// machine's settings, so only the owner answers, in every mode, and it holds from then on. The request itself is
+					// then decided like any other: reading with a key is still reading.
+					const wanted = await deps.profileKeys?.().wanted(profile, call.name, args);
+					if (wanted) {
+						const names = listOf(wanted.keys);
+						const site = siteName(wanted.site);
+						if (fromMember && deps.managed?.() !== true) return { block: `${profile.displayName} may not use ${names} with ${site} yet, and work another machine started cannot change that: this machine does not let other machines manage it` };
 						const choice = await askOwner({
 							command: describeCall(call.name, args),
-							description: delegated(`${what} (it keeps ${wanted.length === 1 ? "it" : "them"}; you can take ${wanted.length === 1 ? "it" : "them"} away in Keys or in its settings)`),
+							description: delegated(`let ${profile.displayName} use the key${wanted.keys.length === 1 ? "" : "s"} ${names} with ${site} in its web requests (from now on; you can take that back in Keys)`),
 							keys: [],
 							choices: ["once", "deny"],
-							allowLabel: `Let ${profile.displayName} use ${names}`,
+							allowLabel: `Let ${profile.displayName} use ${names} with ${site}`,
 						}, cancelled());
-						log.info("key request", { session: row.id, profile: profile.name, keys: wanted, choice });
-						if (choice === "deny") return { block: `${NOT_APPROVED} (${what})` };
-						deps.profileKeys!().grant(profile.name, wanted);
+						log.info("key request", { session: row.id, profile: profile.name, ...(row.bot_id ? { bot: row.bot_id } : {}), keys: wanted.keys, site: wanted.site, choice });
+						if (choice === "deny") return { block: `${NOT_APPROVED} (use ${names} in this web request)` };
+						deps.profileKeys!().allow(row.bot_id ? { bot: row.bot_id } : { profile: profile.name }, wanted.keys, wanted.site);
 					}
 					const reviewer = deps.reviewer?.active() ? deps.reviewer : undefined;
 					const decision = decide(

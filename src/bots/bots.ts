@@ -44,6 +44,7 @@ import {
 	type BuiltinGrant,
 	parseAppearance,
 	parseBuiltin,
+	parseList,
 	parseServers,
 	parseSources,
 	type SourceConfig,
@@ -214,6 +215,7 @@ export class Bots {
 			background_write: input.backgroundWrite ? 1 : 0,
 			builtin: JSON.stringify(input.builtin ?? []),
 			wake_limit: this.settings.wakes(input.wakeLimit) ?? LIMITS.wakes,
+			keys: "[]",
 			created_at: at,
 			updated_at: at,
 		};
@@ -286,6 +288,18 @@ export class Bots {
 		if (settingKeys.length) this.store.activity(id, "settings", "Settings changed.");
 		this.changed(id);
 		return this.view(id);
+	}
+
+	/** Every bot, with the keys it was given (src/core/profile-keys.ts, which decides who may have one). */
+	withKeys(): { id: string; keys: string[] }[] {
+		return this.store.list().map((b) => ({ id: b.id, keys: parseList(b.keys) }));
+	}
+
+	setKeys(id: string, keys: string[]): void {
+		this.require(id);
+		this.store.update(id, { keys: JSON.stringify(keys), updated_at: this.now() });
+		this.store.activity(id, "settings", "Settings changed.");
+		this.changed(id);
 	}
 
 	private abortLook(id: string): void {
@@ -464,14 +478,14 @@ export class Bots {
 
 	/**
 	 * A bot as a profile, for its conversations: the profile it was made from, under its own name and role, with the tool
-	 * groups turned on for it, and in Smart mode unless the owner chose another for its chat. Whatever asks which profile a
-	 * conversation runs as (tools, approvals, Jev) needs to know nothing of bots.
+	 * groups turned on for it and the keys given to it (never its profile's), and in Smart mode unless the owner chose another
+	 * for its chat. Whatever asks which profile a conversation runs as (tools, approvals, Jev) needs to know nothing of bots.
 	 */
 	asProfile(session: SessionRow, profile: Profile): Profile {
 		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
 		if (!bot) return profile;
 		const job = [bot.role, bot.focus].filter(Boolean).join(". ");
-		return { ...profile, displayName: bot.name, description: job.length > 1000 ? `${job.slice(0, 999)}…` : job, toolGroups: this.access.groupNames(bot), approvals: { mode: "smart" } };
+		return { ...profile, displayName: bot.name, description: job.length > 1000 ? `${job.slice(0, 999)}…` : job, toolGroups: this.access.groupNames(bot), approvals: { mode: "smart" }, config: { ...profile.config, secrets: parseList(bot.keys) } };
 	}
 
 	/** The same with only the gateway's own tool groups, for what its prompt says about them; undefined when it has none. */
@@ -566,7 +580,7 @@ export class Bots {
 		if (!bot || !profile) return undefined;
 		const where: Where = session.kind === "bot-work" ? "look" : "chat";
 		const writable = this.access.writable(bot, where);
-		return statePrompt({ kind: where === "look" ? "work" : "chat", bot, profile, open: this.store.opportunities(bot.id, "open", 60), closed: this.store.recentlyClosed(bot.id), told: this.store.told(bot.id), servers: this.servers.prompt(bot, (name) => writable.includes(`mcp:${name}`), where === "chat"), builtin: this.access.groupNames(bot, true).map((name) => ({ name, write: writable.includes(name) })), ahead: parseAhead(bot), timezone: this.d.timezone });
+		return statePrompt({ kind: where === "look" ? "work" : "chat", bot, profile, open: this.store.opportunities(bot.id, "open", 60), closed: this.store.recentlyClosed(bot.id), told: this.store.told(bot.id), servers: this.servers.prompt(bot, (name) => writable.includes(`mcp:${name}`), where === "chat"), builtin: this.access.groupNames(bot, true).map((name) => ({ name, write: writable.includes(name), ...(name === "web" ? { keys: parseList(bot.keys) } : {}) })), ahead: parseAhead(bot), timezone: this.d.timezone });
 	}
 
 	// ── What a bot may do ───────────────────────────────────────────────────────────────────

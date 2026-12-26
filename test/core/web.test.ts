@@ -25,6 +25,7 @@ test("web_fetch reads pages as text; http_request fills secrets in and never ret
 	const config = testConfig(dir, [{ name: "ha", default: true, instructions: "home", secrets: ["TEST_HA_TOKEN"] }]);
 	const core = await testCore(dir, { models, config });
 	try {
+		core.profileKeys.setSites("TEST_HA_TOKEN", [base]);
 		const s = await core.sessions.create("ha");
 		const c = collect(core.hub, s.id);
 		faux.setResponses([
@@ -47,7 +48,7 @@ test("web_fetch reads pages as text; http_request fills secrets in and never ret
 		assert.match(results[1]!.resultText, /Bearer \[redacted\]/, "the echoed credential is scrubbed");
 		assert.ok(!results.some((r) => r.resultText.includes(secret)));
 		assert.equal(results[2]!.isError, true);
-		assert.match(results[2]!.resultText, /not available to this profile/);
+		assert.match(results[2]!.resultText, /not available to you/);
 		// Nor is it anywhere in the transcript.
 		const rows = await core.sessions.rows(s.id);
 		assert.ok(!JSON.stringify(rows).includes(secret));
@@ -189,7 +190,7 @@ test("http_request keeps keys on the host they were meant for when a redirect le
 			{ name: "http_request", args: { method: "GET", url: `${o}/same`, headers: { "x-api-key": "{{secret:TEST_KEY}}" } } },
 			{ name: "http_request", args: { method: "POST", url: `${o}/cross307`, body: "token={{secret:TEST_KEY}}" } },
 			{ name: "http_request", args: { method: "POST", url: `${o}/cross307`, body: "plain" } },
-		]);
+		], (core) => core.profileKeys.setSites("TEST_KEY", [o]));
 		assert.match(r[0]!.text, /^200[\s\S]*target/, "an ordinary redirect is followed");
 		assert.equal(target.hits[0]!.headers["x-api-key"], undefined);
 		assert.equal(target.hits[0]!.headers["x-plain"], "yes");

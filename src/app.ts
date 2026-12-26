@@ -134,7 +134,7 @@ export type Core = {
 	/** The owner's chats with members' profiles on the client API. */
 	memberChats: MemberChats;
 	secrets: Secrets;
-	/** Which profiles may use which keys (their `secrets:` lists). */
+	/** Which profiles and bots may use which keys, and with which sites. */
 	profileKeys: ProfileKeys;
 	/** Providers whose model list is fetched once their key is set. */
 	catalogs: ProviderCatalogs;
@@ -211,7 +211,7 @@ export type CoreOptions = {
 };
 
 /** Services features may reach at call time (they are created after the engine opens). */
-export type LateServices = { sessions: () => Sessions; chatIndex: () => ChatIndex; profiles: () => Profiles; attachments: () => Attachments; agentFor: (profile: Profile, scope?: ChatScope) => AgentChange; bots: () => Bots; /** An MCP tool by its tool name. */ mcpTool: (name: string) => McpToolInfo | undefined; memory: () => MemoryStore; config: Config; db: AppDb; hub: Hub; spaces: () => Spaces; /** Ports this gateway's web server answers on (its panel is on them). */ ownPorts: () => number[] };
+export type LateServices = { sessions: () => Sessions; chatIndex: () => ChatIndex; profiles: () => Profiles; attachments: () => Attachments; agentFor: (profile: Profile, scope?: ChatScope) => AgentChange; bots: () => Bots; /** An MCP tool by its tool name. */ mcpTool: (name: string) => McpToolInfo | undefined; memory: () => MemoryStore; config: Config; db: AppDb; hub: Hub; spaces: () => Spaces; profileKeys: () => ProfileKeys; /** Ports this gateway's web server answers on (its panel is on them). */ ownPorts: () => number[] };
 
 export async function loadModels(config: Config): Promise<Models> {
 	const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
@@ -346,7 +346,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	const mcpEvents: McpEventSource = mcpEventSource({ servers: mcp, configs: () => config.mcp.servers, roster: mcpRoster, members });
 	mcpRoster.onChange(() => mcpTools?.republish());
 	mcp.onToolsChanged(() => mcpTools?.republish());
-	const late: LateServices = { sessions: () => sessions!, chatIndex: () => chatIndex, profiles: () => profiles, attachments: () => attachments, agentFor, bots: () => bots!, mcpTool: (name) => mcpTools?.lookup(name), memory: () => memory, config, db, hub, spaces: () => spaces, ownPorts };
+	const late: LateServices = { sessions: () => sessions!, chatIndex: () => chatIndex, profiles: () => profiles, attachments: () => attachments, agentFor, bots: () => bots!, mcpTool: (name) => mcpTools?.lookup(name), memory: () => memory, config, db, hub, spaces: () => spaces, profileKeys: () => profileKeys, ownPorts };
 
 	const delegation = delegateExtension({
 		engine: () => engine,
@@ -545,7 +545,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			sharedMcp?.changed();
 		},
 	});
-	const profileKeys = new ProfileKeys(config, secrets, () => settings);
+	const profileKeys = new ProfileKeys({ config, db, secrets, settings: () => settings, bots: () => bots! });
 	// Before folding: an edit is refused while config.yaml still names a tool group this version lacks.
 	const retired = settings.withBackup(() => settings.dropRetired());
 	if (retired.length > 0) log.info("removed retired tool groups and settings from config.yaml", { profiles: retired });

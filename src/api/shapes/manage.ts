@@ -27,6 +27,9 @@ export function gatewaySettingsJson(core: Core) {
 	};
 }
 
+/** Who may use a key in web requests, and the sites it may go to. */
+export const keyUse = (core: Core, name: string) => ({ profileIds: core.profileKeys.profilesWith(name), botIds: core.profileKeys.botsWith(name), sites: core.profileKeys.sites(name) });
+
 export function keyJson(core: Core, k: SecretInfo) {
 	let hint: string | null = null;
 	if (k.set) {
@@ -36,7 +39,7 @@ export function keyJson(core: Core, k: SecretInfo) {
 			// Set in the file but not in this process's environment yet.
 		}
 	}
-	return { name: k.name, set: k.set, source: k.source, description: k.description, usedBy: k.usedBy, hint, profileIds: core.profileKeys.profilesWith(k.name), forProfiles: k.forProfiles };
+	return { name: k.name, set: k.set, source: k.source, description: k.description, usedBy: k.usedBy, hint, ...keyUse(core, k.name), forProfiles: k.forProfiles };
 }
 
 export function softwareJson(core: Core, s: SoftwareStatus) {

@@ -311,7 +311,7 @@ test("panel: keys are write-only, review settings and the review log", async () 
 		assert.deepEqual((await panel("POST", "/secrets/OPENROUTER_API_KEY/hint")).json, { hint: "…cdef" });
 		// Profiles that may use a key: given from Keys, listed on the key, never the review key or another of nHermes's own.
 		assert.equal((await panel("PUT", "/secrets/PANEL_SITE_KEY_T", { value: "site-key-0123456789" })).status, 200);
-		assert.deepEqual((await panel("PUT", "/secrets/PANEL_SITE_KEY_T/profiles", { profiles: ["ops"] })).json, { profiles: ["ops"] });
+		assert.deepEqual((await panel("PUT", "/secrets/PANEL_SITE_KEY_T/profiles", { profiles: ["ops"] })).json, { profiles: ["ops"], bots: [], sites: [] });
 		const keys = (await panel("GET", "/secrets")).json as { secrets: { name: string; profiles: string[]; forProfiles: boolean }[]; profiles: { name: string }[] };
 		const site = keys.secrets.find((k) => k.name === "PANEL_SITE_KEY_T")!;
 		assert.deepEqual([site.profiles, site.forProfiles], [["ops"], true]);

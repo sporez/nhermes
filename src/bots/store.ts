@@ -68,6 +68,8 @@ export type BotRow = {
 	builtin: string;
 	/** How often in a row it may be woken in its chat before the owner writes. */
 	wake_limit: number;
+	/** The keys the owner gave it for its web requests: names, a JSON list (src/core/profile-keys.ts). */
+	keys: string;
 	created_at: number;
 	updated_at: number;
 };

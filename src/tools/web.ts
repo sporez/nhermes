@@ -1,11 +1,11 @@
 // Web and HTTP tools. Credentials never pass through the model: a request names `{{secret:NAME}}` and
-// the gateway substitutes the value of environment variable NAME if the profile's config lists it under
-// `secrets:` (src/core/profile-keys.ts; the owner is asked first to give a profile a key from Keys it lacks).
+// the gateway substitutes the value of environment variable NAME if the profile or bot was given it and the request goes to
+// a site the owner allowed it for (src/core/profile-keys.ts; the guard asks the owner first about a key or site that is new).
 // Known secret values are scrubbed from what the tool returns.
 import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
-import { SECRET_REF } from "../core/profile-keys.ts";
+import { requestKeys, SECRET_REF, siteName, siteOf } from "../core/profile-keys.ts";
 import { cardableResult } from "../core/cards.ts";
 import { htmlToText } from "../core/html-text.ts";
 import { pageMeta } from "../core/page-meta.ts";
@@ -98,7 +98,7 @@ export function webFeature(late: LateServices): Feature {
 	const hasSecret = (value: string): boolean => new RegExp(SECRET_REF.source).test(value);
 	const substitute = (value: string, allowed: Set<string>): string =>
 		value.replace(SECRET_REF, (_m, name: string) => {
-			if (!allowed.has(name)) throw new Error(`secret ${name} is not available to this profile: the owner can give it to this profile in Keys or in the profile's settings`);
+			if (!allowed.has(name)) throw new Error(`secret ${name} is not available to you: the owner can give it to you in Keys`);
 			const v = process.env[name];
 			if (!v) throw new Error(`secret ${name} is not set on the gateway: the owner can add it in Keys`);
 			return v;
@@ -163,6 +163,10 @@ export function webFeature(late: LateServices): Feature {
 				if (hasSecret(v)) secretHeaders.add(k.toLowerCase());
 			}
 			const url = substitute(args.url, allowed);
+			// Checked on the address as it is sent, whatever was asked before: a key never goes to a site it is not allowed for.
+			const site = siteOf(url);
+			const astray = site ? requestKeys(args).filter((k) => !late.profileKeys().sites(k).includes(site)) : [];
+			if (site && astray.length > 0) throw new Error(`the owner has not allowed ${astray.join(", ")} to be sent to ${siteName(site)}`);
 			const timeout = Math.min(Math.max(args.timeout_s ?? 30, 1), 300) * 1000;
 			const signal = AbortSignal.any([AbortSignal.timeout(timeout), ...(ctx.abortSignal ? [ctx.abortSignal] : [])]);
 			const { res, note } = await fetchChecked({

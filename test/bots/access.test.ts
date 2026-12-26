@@ -224,6 +224,56 @@ test("with Memory a bot reads the profile's memories, and only the chats the own
 	}
 });
 
+/** What a bot that may only read gets from each of the gateway's tool groups. A new tool goes here on purpose, or not at all. */
+const READS = {
+	files: ["read"],
+	shell: ["bash"],
+	delegate: [],
+	memory: ["recall", "memory_list", "chat_search", "chat_read"],
+	skills: ["skill"],
+	self: ["self_info", "self_models", "nhermes_docs"],
+	gateway: ["gateway_software"],
+	schedule: ["schedule_list", "schedule_history", "wake_me", "wake_cancel"],
+	notify: [],
+	web: ["web_fetch", "http_request"],
+	browser: ["browser_open", "browser_snapshot", "browser_scroll", "browser_back", "browser_wait", "browser_screenshot", "browser_tabs"],
+	desktop: ["desktop_screenshot", "desktop_windows", "desktop_accessibility"],
+	spaces: ["space_list", "desktop_screenshot", "desktop_windows", "desktop_accessibility"],
+};
+
+test("with every tool group on, to read only, a bot can read with each and change nothing with any", async () => {
+	const s = await setup();
+	try {
+		const { access } = s.core.bots;
+		const choices = access.choices();
+		assert.deepEqual(Object.fromEntries(choices.map((c) => [c.name, c.readable])), READS);
+		s.core.bots.update(s.id, { builtin: access.checkBuiltin(choices.map((c) => ({ name: c.name, allowOutside: true }))) });
+		await s.core.sessions.followProfile(s.chat);
+		const bot = s.core.bots.store.get(s.id)!;
+		const offered = (await s.core.engine.agentModel(s.core.sessions.require(s.chat).conversation_id)).tools;
+		const reads = new Set(Object.values(READS).flat());
+		for (const where of ["chat", "look"] as const) {
+			for (const tool of new Set(choices.flatMap((c) => c.writable).filter((t) => !reads.has(t)))) {
+				assert.match(JSON.stringify(access.check(bot, where, tool, {})), /lets you only read/, `${tool} in its ${where}`);
+				assert.ok(!offered.includes(tool), `${tool} is not even offered`);
+			}
+			// Tools that can do both, by what the call does.
+			for (const [tool, args, ok] of [
+				["bash", { command: "ls -la && cat notes.txt" }, true],
+				["bash", { command: "ls -la && touch notes.txt" }, false],
+				["http_request", { method: "GET", url: "https://api.example.com/weather" }, true],
+				["http_request", { method: "GET", url: "https://api.example.com/weather", headers: { "X-API-KEY": "{{secret:WEATHER_API_KEY}}" } }, true],
+				["http_request", { method: "DELETE", url: "https://api.example.com/weather" }, false],
+				["gateway_software", { action: "status" }, true],
+				["gateway_software", { action: "update" }, false],
+			] as [string, JsonObject, boolean][])
+				assert.equal("refused" in access.check(bot, where, tool, args), !ok, `${tool} ${JSON.stringify(args)} in its ${where}`);
+		}
+	} finally {
+		await s.close();
+	}
+});
+
 test("what counts as a change", () => {
 	const mcpReadOnly = (n: string) => n === LIST;
 	assert.deepEqual([LIST, START, "tool_search", "read", "write", "delegate", "remember", "wake_me"].map((n) => changes(n, {}, { mcpReadOnly })), [false, true, false, false, true, true, true, false]);

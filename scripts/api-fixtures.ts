@@ -52,7 +52,7 @@
 // code) and `network-offline.json` (beta switched off). Keys: `keys.json`, `key-set.json` (set here and on
 // beta), `key-send-refused.json` (beta not accepting keys), `key-send.json` (one machine unknown),
 // `key-set-member.json` (set on beta only), `error-key-member-refused.json` (that refused), `key-hint.json`,
-// `key-set-profiles.json` (the profiles that may use a key) and `approvals-key.json` (a profile's card for a key it lacks,
+// `key-set-profiles.json` (the profiles and bots that may use a key, and its sites) and `approvals-key.json` (a profile's card for a key it lacks,
 // with `allowLabel`). Every profile's spaces: `spaces-all.json`, `spaces-all-view.json` and `spaces-close.json`;
 // permission reviews: `reviews.json`. Upkeep, from a gateway running from files on disk with a throwaway
 // checkout: `gateway-connect.json`, `gateway-token.json`, `gateway-new-token.json` (the token replaced by a
@@ -482,6 +482,9 @@ try {
 	save("key-hint.json", await a.api("POST /keys/WEATHER_API_KEY/hint"));
 	// No config.yaml to edit here: main is given the key in memory, and the answer is what `keys.setProfiles` gives back.
 	a.core.config.profiles.find((x) => x.name === "main")!.secrets = ["WEATHER_API_KEY"];
+	const forecaster = a.core.bots.create({ profile: "main", name: "Forecaster", enabled: false }).row.id;
+	await a.api("PUT /keys/WEATHER_API_KEY/profiles", { botIds: [forecaster] });
+	await a.api("PUT /keys/WEATHER_API_KEY/sites", { sites: ["https://api.weather.example.com", "http://10.0.0.5:8123"] });
 	save("key-set-profiles.json", { key: (await a.api<{ items: { name: string }[] }>("GET /keys")).items.find((k) => k.name === "WEATHER_API_KEY") });
 	// A profile naming a key it has not been given: the owner's card, with the allow button's own words (denied here).
 	const keyChat = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "ops" });
@@ -495,6 +498,8 @@ try {
 	await app.call("approvals.answer", { id: (keyAsk.data.approval as { id: string }).id, choice: "deny" });
 	await app.waitEvent((e) => e.event === "turn.finished" && e.sessionId === keyChat.session.id, 15000);
 	save("keys.json", await a.api("GET /keys"));
+	// The bot fixtures come after: this one is not among them.
+	await a.core.bots.remove(forecaster);
 	save("tool-groups.json", await a.api("GET /tool-groups"));
 	save("profile-settings.json", await a.api("GET /profiles/main/settings"));
 	save("software.json", await a.api("GET /software"));

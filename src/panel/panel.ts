@@ -343,9 +343,11 @@ export class Panel {
 			};
 		});
 
+		const keyUse = (name: string) => ({ profiles: c.profileKeys.profilesWith(name), bots: c.profileKeys.botsWith(name), sites: c.profileKeys.sites(name) });
 		// Keys (secrets.env): names, status and where they are used; values go in, never come back out.
 		r.on("GET", "/panel/api/secrets", async () => ({
-			secrets: (await c.secrets.list()).map((k) => ({ ...k, profiles: c.profileKeys.profilesWith(k.name) })),
+			secrets: (await c.secrets.list()).map((k) => ({ ...k, ...keyUse(k.name) })),
+			bots: c.bots.store.list().map((b) => ({ id: b.id, name: b.name })),
 			profiles: c.config.profiles.map((b) => ({ name: b.name, displayName: c.profiles.get(b.name)?.displayName ?? b.name })),
 			acceptsFromMembers: c.members.managed(),
 			members: c.members.list().map((m) => ({ name: m.name, reachable: m.reachable })),
@@ -364,17 +366,24 @@ export class Panel {
 		// Sends a key this machine already has; the value is read here and never reaches the browser.
 		r.on("POST", "/panel/api/secrets/:name/send", async (q) => ({ members: await sendSavedKey(c, q.params.name!, names(obj(q.body).to)) }));
 		r.on("DELETE", "/panel/api/secrets/:name", async (q) => {
-			const result = c.secrets.remove(q.params.name!);
+			const result = await c.profileKeys.remove(q.params.name!);
 			await c.logins.settled();
 			return result;
 		});
 		r.on("POST", "/panel/api/secrets/:name/hint", (q) => ({ hint: c.secrets.hint(q.params.name!) }));
-		// Which of this machine's profiles may use the key in web requests.
+		// Which of this machine's profiles and bots may use the key in web requests, and with which sites.
 		r.on("PUT", "/panel/api/secrets/:name/profiles", async (q) => {
-			const profiles = obj(q.body).profiles;
-			if (!Array.isArray(profiles) || !profiles.every((x) => typeof x === "string")) throw new HttpError(400, "profiles must be a list of profile names");
-			await c.profileKeys.setProfiles(q.params.name!, profiles);
-			return { profiles: c.profileKeys.profilesWith(q.params.name!) };
+			const { profiles, bots, sites } = obj(q.body);
+			const list = (v: unknown, what: string): string[] | undefined => {
+				if (v === undefined) return undefined;
+				if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw new HttpError(400, `${what} must be a list`);
+				return v;
+			};
+			const name = q.params.name!;
+			await c.profileKeys.setUsers(name, { profiles: list(profiles, "profiles"), bots: list(bots, "bots") });
+			const only = list(sites, "sites");
+			if (only) c.profileKeys.setSites(name, only);
+			return keyUse(name);
 		});
 		r.on("POST", "/panel/api/token/new", () => c.secrets.newToken());
 		r.on("PATCH", "/panel/api/network/settings", (q) => {

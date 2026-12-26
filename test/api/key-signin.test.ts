@@ -128,7 +128,7 @@ test("Keys names the provider a built-in key belongs to: once set, or while a pr
 
 		// Removing the key a profile waits for keeps it listed.
 		await g.api("PUT /keys/GROQ_API_KEY", { value: "sk-test-value-0000000000" });
-		assert.deepEqual((await g.api<Obj>("DELETE /keys/GROQ_API_KEY")).key, { name: "GROQ_API_KEY", ...waiting, hint: null, profileIds: [], forProfiles: false });
+		assert.deepEqual((await g.api<Obj>("DELETE /keys/GROQ_API_KEY")).key, { name: "GROQ_API_KEY", ...waiting, hint: null, profileIds: [], botIds: [], sites: [], forProfiles: false });
 	} finally {
 		clearKeys();
 		await g.close();

@@ -252,11 +252,15 @@ also be set on other machines in the network, on those that allow "Let my other 
 default, under Network). From the nHermes app a key can also be set on one member only, without saving it on
 this gateway.
 
-A profile can use a key in its web requests only once you give it to that profile: tick it under "Profiles that can use
-it" on the key (Keys tab, or when adding the key), or in the profile's own Keys section (Profiles tab; in the app, the
-profile's settings). Both edit the profile's `secrets:` list in `config.yaml`. When a profile asks for a key it hasn't been
-given, you get a card ("Let ops use UNIFI_API_KEY"); allowing it adds the key to the profile's list. The gateway
-token, the notification, push and review keys and the model providers' keys are never given to profiles.
+A profile or bot can use a key in its web requests only once you give it to them: under "Who can use it" on the key (Keys tab,
+or when adding the key), or in the profile's own Keys section (Profiles tab; in the app, the profile's settings). A profile's
+keys are its `secrets:` list in `config.yaml`; a bot's are its own. A key also goes only to sites you allowed: when a profile or
+bot asks for a key it hasn't been given, or would send one to a new site, you get a card ("Let Ops use UNIFI_API_KEY with
+unifi.example.com"), and allowing it holds from then on. The key's page lists its sites, to take one back. The gateway token,
+the notification, push and review keys and the model providers' keys are never given to anyone.
+
+After updating to this version, the first use of each key on each site asks once, and a bot has no keys until it asks or you
+give it some (before, it used its profile's). Removing a key now also takes it from every profile and bot.
 
 ## Signing in to model providers
 

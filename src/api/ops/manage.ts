@@ -23,7 +23,7 @@ import { ApiError } from "../errors.ts";
 import { profileOf, localSession, networkNode } from "../lookup.ts";
 import type { Op, OpContext } from "../ops.ts";
 import { modeParam, type Params } from "../params.ts";
-import { actionJson, gatewaySettingsJson, keyJson, piJson, reviewJson, softwareJson } from "../shapes/manage.ts";
+import { actionJson, gatewaySettingsJson, keyJson, keyUse, piJson, reviewJson, softwareJson } from "../shapes/manage.ts";
 
 const REVIEW_OUTCOMES = ["auto_allowed", "asked", "unavailable"] as const;
 
@@ -106,9 +106,15 @@ function keyName(cx: OpContext, p: Params): string {
 	return name;
 }
 
+function secretName(p: Params): string {
+	const name = p.str("name");
+	if (!SECRET_NAME.test(name)) throw new ApiError("invalid_params", "A key's name uses letters, digits and _, starting with a letter or _.");
+	return name;
+}
+
 async function keyOf(cx: OpContext, name: string) {
 	const k = (await cx.core.secrets.list()).find((s) => s.name === name);
-	return k ? keyJson(cx.core, k) : { name, set: false, source: "unset", description: "", usedBy: [], hint: null, profileIds: [], forProfiles: await cx.core.secrets.forProfiles(name) };
+	return k ? keyJson(cx.core, k) : { name, set: false, source: "unset", description: "", usedBy: [], hint: null, ...keyUse(cx.core, name), forProfiles: await cx.core.secrets.forProfiles(name) };
 }
 
 // ---- Scheduled tasks ----
@@ -278,18 +284,30 @@ export const manageOps: Op[] = [
 		}),
 	},
 	{
-		// Which of this machine's profiles may use the key in web requests (their `secrets:` lists).
+		// Which of this machine's profiles and bots may use the key in web requests.
 		name: "keys.setProfiles",
 		http: "PUT /keys/:name/profiles",
 		handle: owner(async (p, cx) => {
-			const name = p.str("name");
-			if (!SECRET_NAME.test(name)) throw new ApiError("invalid_params", "A key's name uses letters, digits and _, starting with a letter or _.");
+			const name = secretName(p);
 			const ids = p.optList("profileIds");
-			if (ids === undefined) throw new ApiError("invalid_params", "profileIds is required (an empty list takes the key from every profile).");
-			const profiles = ids.map((id) => profileOf(cx, id));
-			const remote = profiles.filter((b) => b.remote);
+			const bots = p.optList("botIds");
+			if (ids === undefined && bots === undefined) throw new ApiError("invalid_params", "Give profileIds, botIds or both (an empty list takes the key from all of them).");
+			const profiles = ids?.map((id) => profileOf(cx, id));
+			const remote = (profiles ?? []).filter((b) => b.remote);
 			if (remote.length > 0) throw new ApiError("invalid_params", `${remote.map((b) => b.displayName).join(", ")} ${remote.length === 1 ? "is" : "are"} on another machine; give keys there, in that machine's own settings.`);
-			await cx.core.profileKeys.setProfiles(name, profiles.map((b) => b.name));
+			await cx.core.profileKeys.setUsers(name, { profiles: profiles?.map((b) => b.name), bots });
+			return { key: await keyOf(cx, name) };
+		}),
+	},
+	{
+		// The sites the key may be sent to; a request for another one asks the owner.
+		name: "keys.setSites",
+		http: "PUT /keys/:name/sites",
+		handle: owner(async (p, cx) => {
+			const name = secretName(p);
+			const sites = p.optList("sites");
+			if (sites === undefined) throw new ApiError("invalid_params", "sites is required (an empty list means every site is asked about).");
+			cx.core.profileKeys.setSites(name, sites);
 			return { key: await keyOf(cx, name) };
 		}),
 	},
@@ -308,7 +326,7 @@ export const manageOps: Op[] = [
 		http: "DELETE /keys/:name",
 		handle: owner(async (p, cx) => {
 			const name = keyName(cx, p);
-			const { restartNeeded } = cx.core.secrets.remove(name);
+			const { restartNeeded } = await cx.core.profileKeys.remove(name);
 			await cx.core.logins.settled();
 			return { key: await keyOf(cx, name), restartNeeded };
 		}),
