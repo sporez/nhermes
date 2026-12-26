@@ -367,7 +367,12 @@ export class Scheduler {
 		const row = this.d.db.get<RunRow>("SELECT * FROM job_runs WHERE id = ?", runId)!;
 		if (!p) return row;
 		if (timeoutMs === undefined) return p;
-		return Promise.race([p, new Promise<RunRow>((r) => setTimeout(() => r(this.d.db.get<RunRow>("SELECT * FROM job_runs WHERE id = ?", runId)!), timeoutMs).unref())]);
+		// The timer goes with the wait: left behind, it would read a database closed since.
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const late = new Promise<RunRow>((r) => {
+			timer = setTimeout(() => r(this.d.db.get<RunRow>("SELECT * FROM job_runs WHERE id = ?", runId)!), timeoutMs).unref();
+		});
+		return Promise.race([p, late]).finally(() => clearTimeout(timer));
 	}
 
 	/** What the model reads before the task's prompt; the chat shows the prompt alone, marked as the task's. */

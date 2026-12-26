@@ -170,6 +170,30 @@ test("a run in progress at shutdown finishes after restart, once", async () => {
 	}
 });
 
+test("waiting for a run leaves no timer behind once the run has ended", async (t) => {
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const core = await testCore(dir, { models });
+	const answer = Promise.withResolvers<void>();
+	try {
+		const job = core.scheduler.create({ name: "Brief", profile: "main", prompt: "go", schedule: "every 1d" });
+		faux.setResponses([async () => (await answer.promise, fauxAssistantMessage([fauxText("ok")]))]);
+		const run = await core.scheduler.trigger(job.id);
+		const set = t.mock.method(globalThis, "setTimeout");
+		const done = core.scheduler.waitRun(run.id, 10_000);
+		const timer = set.mock.calls.find((c) => c.arguments[1] === 10_000)?.result;
+		set.mock.restore();
+		assert.ok(timer);
+		const clear = t.mock.method(globalThis, "clearTimeout");
+		answer.resolve();
+		assert.equal((await done).status, "ok");
+		assert.ok(clear.mock.calls.some((c) => c.arguments[0] === timer), "it would read the database after the gateway closed");
+	} finally {
+		await core.close();
+		await cleanup();
+	}
+});
+
 test("a scheduled run's change asks the owner and waits; a denied step is reported and notified", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();
