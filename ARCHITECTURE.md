@@ -303,13 +303,13 @@ before this feature keep `''`. `chat_search` (every message, through the search 
 In the panel: Recent chats in the profile editor, the section in its System prompt view, and each chat's
 saved list under Sessions.
 
-**Search index.** `core/chat-index.ts` keeps every message the owner or a profile wrote in `app.chat_messages` with an
+**Search index.** `core/chat-index.ts` keeps every message the owner, a profile or a bot wrote in `app.chat_messages` with an
 FTS5 index, by chat and position. It is derived: Durable stays the source of truth, a chat is indexed from where it
 stopped whenever it is newer than its index (at start, when a run ends, and before a search), and it can be rebuilt by
 emptying the two tables. Tool output and reasoning are left out, known secrets are redacted before storing, chats that
 are not kept are never indexed, and a trigger removes a deleted chat's messages. Who may see a chat is decided at each
 query with the Recent chats rules; a bot's leave out chats with memory off and take in the shared chats of projects the owner
-opened to bots (`projects.bots_can_read`). It matches words (and their forms), not meaning.
+opened to bots (`projects.bots_can_read`). A bot's own chat is indexed too, and only that bot may read it. It matches words (and their forms), not meaning.
 
 **Quick chats.** Two per-chat options on `app.sessions`, set when the chat is created. An ephemeral chat
 (`ephemeral`) is left out of every list and every other chat's recap and search, its profile gets no
@@ -459,11 +459,11 @@ instructions and memory are read live; editing a bot never writes config.yaml.
   call and no cycle row. A bot with an MCP server looks every time, since the gateway cannot tell what is new there. The bot
   then reads what it wants with its tools, over the search index, however old. A new source is a new `BotSource` with its
   own read-only tools; the prompt stays the same size however much data there is.
-- **Tools.** Its own (`tools.ts`): list, search and read the chats it may read, search its profile's memories, keep its list and
+- **Tools.** Its own (`tools.ts`): list, search and read the chats it may read, its own always among them, search its profile's memories, keep its list and
   notes (`notes.ts`: by the line, since writing them all takes a model most of a minute; all of them only in a look, when there
   are none or they grew too long); in a look `tell_owner`, in the chat `show_opportunity`, `suggest_handoff` and what every chat has
   (`wake_me`, `ask`, `show`). They are in no tool group, so no profile gets them. Everything else is the owner's choice from the
-  same tool groups and MCP servers profiles have. Evidence must name a message the bot may read; a quote not in it is
+  same tool groups and MCP servers profiles have. Evidence must name a message the bot may read (in its own chat, one the owner wrote); a quote not in it is
   replaced by the message.
 - **A bot is a profile to the rest of the gateway**: `Sessions.profileOf` answers a bot's conversation with `Bots.asProfile`, the
   profile it was made from under the bot's name and role, with the bot's tool groups and in Smart mode. Tools, approvals,

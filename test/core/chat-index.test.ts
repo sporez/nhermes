@@ -63,6 +63,30 @@ test("messages are found by their words, by whoever may see the chat, and never 
 	}
 });
 
+test("a bot's chat with the owner is found by that bot alone", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const core = await testCore(dir, { models, botTickMs: 0 });
+	try {
+		const [scout, magpie] = [core.bots.create({ profile: "main", name: "Scout" }).row.id, core.bots.create({ profile: "main", name: "Magpie" }).row.id];
+		const own = await core.bots.ensureChat(scout);
+		await say(core, faux, own.id, "Remember the marmalade recipe", "Noted, the marmalade.");
+		const ids = async (access: Parameters<typeof core.chatIndex.search>[0]) => (await core.chatIndex.search(access, "marmalade")).map((h) => h.session_id);
+		assert.deepEqual(await ids({ profiles: [], own: scout }), [own.id, own.id]);
+		assert.deepEqual(await ids({ profiles: ["main"], bots: true, own: magpie }), [], "another bot of the same profile");
+		assert.deepEqual(await ids({ profiles: ["main"], bots: true }), []);
+		assert.deepEqual(await ids({ profiles: ["main"] }), [], "nor the profile itself");
+		assert.equal(core.chatIndex.chat({ profiles: ["main"], own: magpie }, own.id), undefined);
+		// One from before bots' chats were indexed is picked up by the next search.
+		core.db.run("DELETE FROM chat_messages WHERE session_id = ?", own.id);
+		core.db.run("DELETE FROM chat_index WHERE session_id = ?", own.id);
+		assert.equal((await ids({ profiles: [], own: scout })).length, 2);
+	} finally {
+		await core.close();
+		await cleanup();
+	}
+});
+
 test("chats from before the index are indexed at start, and words are never query syntax", async () => {
 	const { dir, cleanup } = await tempDir();
 	const { models, faux } = fauxModels();

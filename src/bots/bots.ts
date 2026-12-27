@@ -28,7 +28,7 @@ import { BotError, type BotInput, BotSettings, distinctHue, LIMITS } from "./set
 import { identityPrompt, lookPrompt, statePrompt, TELL_HEADER, TELLING, tellMessage } from "./prompts.ts";
 import type { BotAccess, Where } from "./access.ts";
 import type { BotServers, ServerView } from "./servers.ts";
-import { type BotSource, ChatSource, type News } from "./sources.ts";
+import { type BotSource, ChatSource, chatRef, type News, parseChatRef } from "./sources.ts";
 import {
 	type Appearance,
 	type BotRow,
@@ -615,14 +615,21 @@ export class Bots {
 		return BOT_TOOLS.has(tool);
 	}
 
-	/** The chats a bot may read. */
+	/** The chats a bot may read: those the owner chose for it, and always its own. */
 	chatAccess(bot: BotRow): ChatAccess {
 		const cfg = parseSources(bot).find((s) => s.kind === "chats");
-		return cfg ? this.chats.access(cfg) : { profiles: [], bots: true };
+		return { ...(cfg ? this.chats.access(cfg) : { profiles: [], bots: true }), own: bot.id };
 	}
 
-	/** What a ref names, in any of the bot's sources. */
-	resolve(bot: BotRow, ref: string) {
+	/** What a ref names, in the bot's own chat or any of its sources. In its own chat only the owner's words are evidence. */
+	resolve(bot: BotRow, ref: string): ReturnType<BotSource["resolve"]> {
+		const at = parseChatRef(ref);
+		const own = at && this.d.chatIndex.message({ profiles: [], own: bot.id }, at.sessionId, at.row);
+		if (own) {
+			if (own.role !== "owner") throw new OpportunityError(`${ref} is not something the owner said; from your own chat, cite only their messages`);
+			// Without its chat's id: the owner is in that chat already, and it is not one of a profile's.
+			return { text: own.text, evidence: { ref: chatRef(own.session_id, own.row), title: `Your chat with ${bot.name}`, at: own.at } };
+		}
 		for (const cfg of parseSources(bot)) {
 			const found = this.sources.find((s) => s.kind === cfg.kind)?.resolve(cfg, ref);
 			if (found) return found;

@@ -75,7 +75,7 @@ export class ChatSource implements BotSource {
 	async news(bot: BotRow, cfg: SourceConfig, cursors: ReadonlyMap<string, string>): Promise<News> {
 		const index = this.index();
 		const access = this.access(cfg);
-		await index.refresh(access.profiles);
+		await index.refresh(access);
 		const out: News = { items: [], advance: [], more: false };
 		for (const row of index.chats(access, { limit: 1000, activeAfter: bot.created_at - NEWS_LIMITS.backfillS })) {
 			const cursor = parseCursor(cursors.get(row.id));

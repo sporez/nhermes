@@ -7,7 +7,7 @@ import { Type } from "typebox";
 import { defineExtension, defineTool, section, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
 import type { BotCard } from "../core/cards.ts";
-import type { IndexedMessage } from "../core/chat-index.ts";
+import type { ChatAccess, IndexedMessage } from "../core/chat-index.ts";
 import type { SessionRow } from "../core/sessions.ts";
 import { parseLocal } from "../core/schedule.ts";
 import { redact } from "../log.ts";
@@ -62,45 +62,53 @@ export function botsFeature(late: LateServices): Feature {
 		return t / 1000;
 	};
 
-	const access = (bot: BotRow, profile?: string) => {
+	/** "own", or its own name when no profile it may read is called that, is the bot's own chat. */
+	const access = (bot: BotRow, profile?: string): ChatAccess => {
 		const a = late.bots().chatAccess(bot);
 		if (!profile) return a;
-		const name = a.profiles.find((p) => p === profile || late.profiles().get(p)?.displayName.toLowerCase() === profile.toLowerCase());
-		if (!name) throw new Error(`you cannot read chats with "${profile}"; you can read those with: ${a.profiles.join(", ") || "none"}`);
-		return { ...a, profiles: [name] };
+		const asked = profile.trim().toLowerCase();
+		const name = asked === "own" ? undefined : a.profiles.find((p) => p === profile || late.profiles().get(p)?.displayName.toLowerCase() === asked);
+		if (name) return { profiles: [name], bots: true };
+		if (asked === "own" || asked === bot.name.toLowerCase() || asked === bot.id) return { profiles: [], own: bot.id };
+		throw new Error(`you cannot read chats with "${profile}"; you can read your own ("own")${a.profiles.length ? ` and those with: ${a.profiles.join(", ")}` : ""}`);
 	};
 	const profileName = (id: string) => late.profiles().get(id)?.displayName ?? id;
-	const speaker = (m: IndexedMessage, profile: string) => (m.role === "owner" ? "owner" : m.role === "note" ? "gateway note" : profileName(profile));
+	const isOwn = (bot: BotRow, sessionId: string) => sessionId === bot.chat_session;
+	const speaker = (m: IndexedMessage, profile: string, own: boolean) => (m.role === "owner" ? "owner" : m.role === "note" ? "gateway note" : own ? "you" : profileName(profile));
+	const PROFILE = Type.Optional(Type.String({ description: 'Only chats with this profile; "own" for your own chat with the owner' }));
 
 	const listChats = defineTool({
 		name: "list_chats",
 		description: "List the owner's chats you may read, latest first: title, profile, date and id.",
-		parameters: Type.Object({ profile: Type.Optional(Type.String({ description: "Only chats with this profile" })), before: Type.Optional(Type.String({ description: "Only chats last active before this date (YYYY-MM-DD)" })), limit: Type.Optional(Type.Number({ description: "Default 20, at most 50" })) }),
+		parameters: Type.Object({ profile: PROFILE, before: Type.Optional(Type.String({ description: "Only chats last active before this date (YYYY-MM-DD)" })), limit: Type.Optional(Type.Number({ description: "Default 20, at most 50" })) }),
 		replay: "safe",
 		execute: async (args, api) => {
 			const { bot } = caller(api.conversationId as number);
 			const chats = late.chatIndex().chats(access(bot, args.profile), { limit: Math.min(Math.max(1, args.limit ?? 20), 50), before: day(args.before) });
-			return out(chats.map((c) => `- ${c.id} ${JSON.stringify(c.title || "Untitled chat")} with ${profileName(c.profile)}, last active ${when(c.last_active, tz)}, ${c.message_count} messages`).join("\n") || "No chats.");
+			return out(chats.map((c) => `- ${c.id} ${isOwn(bot, c.id) ? "your own chat with the owner" : `${JSON.stringify(c.title || "Untitled chat")} with ${profileName(c.profile)}`}, last active ${when(c.last_active, tz)}, ${c.message_count} messages`).join("\n") || "No chats.");
 		},
 	});
 
 	const findMessages = defineTool({
 		name: "find_messages",
 		description:
-			"Search every message in the chats you may read, however old, by words. It matches words, not meaning: try several wordings (a product's name, not only its kind). " +
+			"Search every message in the chats you may read, your own chat with the owner among them, however old, by words. It matches words, not meaning: try several wordings (a product's name, not only its kind). " +
 			"Returns the best matches with a ref each; read_chat with the ref shows what was around it.",
 		parameters: Type.Object({
 			query: Type.String(),
-			profile: Type.Optional(Type.String({ description: "Only chats with this profile" })),
+			profile: PROFILE,
 			after: Type.Optional(Type.String({ description: "Only messages from this date on (YYYY-MM-DD)" })),
 			before: Type.Optional(Type.String({ description: "Only messages up to this date (YYYY-MM-DD)" })),
 			limit: Type.Optional(Type.Number({ description: "Default 12, at most 40" })),
 		}),
 		replay: "safe",
 		execute: async (args, api) => {
-			const { bot } = caller(api.conversationId as number);
-			const hits = await late.chatIndex().search(access(bot, args.profile), args.query, { limit: Math.min(args.limit ?? 12, 40), after: day(args.after), before: day(args.before, true) });
-			return out(hits.map((h) => `- ${chatRef(h.session_id, h.row)} ${JSON.stringify(h.title || "Untitled chat")} (${speaker(h, h.profile)}, ${when(h.at, tz)}): ${JSON.stringify(h.snippet)}`).join("\n") || "Nothing matches. Try other words for the same thing.");
+			const { bot, row, work } = caller(api.conversationId as number);
+			const scope = access(bot, args.profile);
+			const limit = Math.min(args.limit ?? 12, 40);
+			// Its own is one long chat: asked for alone, every match in it counts.
+			const hits = await late.chatIndex().search(scope, args.query, { limit, ...(scope.profiles.length === 0 ? { perChat: limit } : {}), ...(work ? {} : { asking: row.id }), after: day(args.after), before: day(args.before, true) });
+			return out(hits.map((h) => `- ${chatRef(h.session_id, h.row)} ${isOwn(bot, h.session_id) ? "your own chat" : JSON.stringify(h.title || "Untitled chat")} (${speaker(h, h.profile, isOwn(bot, h.session_id))}, ${when(h.at, tz)}): ${JSON.stringify(h.snippet)}`).join("\n") || "Nothing matches. Try other words for the same thing.");
 		},
 	});
 
@@ -126,18 +134,16 @@ export function botsFeature(late: LateServices): Feature {
 		execute: async (args, api) => {
 			const { bot } = caller(api.conversationId as number);
 			const index = late.chatIndex();
-			if (args.chat === "own") {
-				const own = await late.bots().thread(bot, 60);
-				return out(own.map((m) => `[${m.from}, ${when(m.at, tz)}] ${cut(m.text, TOOL_LIMITS.message)}`).join("\n\n") || "You two have not talked yet.");
-			}
 			const ref = parseChatRef(args.chat);
-			const id = ref?.sessionId ?? args.chat.replace(/^chat:/, "").replace(/#.*$/, "").trim();
+			const named = ref?.sessionId ?? args.chat.replace(/^chat:/, "").replace(/#.*$/, "").trim();
+			const id = named === "own" ? (bot.chat_session ?? "") : named;
+			const own = named === "own" || isOwn(bot, id);
 			const chat = index.chat(access(bot), id);
-			if (!chat) return out(`There is no chat ${id} you can read.`);
+			if (!chat) return out(own ? "You two have not talked yet." : `There is no chat ${id} you can read.`);
 			await index.update(id);
 			if (args.whole !== undefined) {
 				const m = index.message(access(bot), id, args.whole);
-				return out(m ? `[#${m.row} ${speaker(m, chat.profile)}, ${when(m.at, tz)}]\n${m.text}` : `There is no message #${args.whole} in this chat.`);
+				return out(m ? `[#${m.row} ${speaker(m, chat.profile, own)}, ${when(m.at, tz)}]\n${m.text}` : `There is no message #${args.whole} in this chat.`);
 			}
 			const around = ref && args.before === undefined && args.after === undefined;
 			const lead = around ? index.messages(id, { before: ref.row, limit: 3, newest: true }) : [];
@@ -146,10 +152,10 @@ export function botsFeature(late: LateServices): Feature {
 			const shown = page(found, !forward);
 			const first = shown[0];
 			const last = shown.at(-1);
-			if (!first || !last || !index.chat(access(bot), id)) return out("No messages there.");
+			if (!first || !last || !index.chat(access(bot), id)) return out(own && args.before === undefined && args.after === undefined ? "You two have not talked yet." : "No messages there.");
 			const more = [index.messages(id, { before: first.row, limit: 1 }).length ? `earlier: before ${first.row}` : "", index.messages(id, { after: last.row, limit: 1 }).length ? `later: after ${last.row}` : ""].filter(Boolean);
-			const lines = shown.map((m) => `[#${m.row} ${speaker(m, chat.profile)}, ${when(m.at, tz)}] ${m.text.length > TOOL_LIMITS.message ? `${m.text.slice(0, TOOL_LIMITS.message)}… (cut; whole: ${m.row} for all of it)` : m.text}`);
-			return out(`Chat ${JSON.stringify(chat.title || "Untitled chat")} with ${profileName(chat.profile)}, chat:${id}${more.length ? ` (more: ${more.join(", ")})` : ""}\n\n${lines.join("\n\n")}`);
+			const lines = shown.map((m) => `[#${m.row} ${speaker(m, chat.profile, own)}, ${when(m.at, tz)}] ${m.text.length > TOOL_LIMITS.message ? `${m.text.slice(0, TOOL_LIMITS.message)}… (cut; whole: ${m.row} for all of it)` : m.text}`);
+			return out(`${own ? "Your own chat with the owner" : `Chat ${JSON.stringify(chat.title || "Untitled chat")} with ${profileName(chat.profile)}`}, chat:${id}${more.length ? ` (more: ${more.join(", ")})` : ""}\n\n${lines.join("\n\n")}`);
 		},
 	});
 

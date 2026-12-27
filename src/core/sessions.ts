@@ -88,6 +88,9 @@ export const OWNER_CHAT = `${KEPT_CHAT} AND project_id IS NULL`;
 /** What a bot may read of them: none with memory off, and a project's shared chats only when the owner lets bots read that project. */
 export const BOT_CHAT = `${KEPT_CHAT} AND context != 0 AND (project_id IS NULL OR (project_private = 0 AND project_id IN (SELECT id FROM projects WHERE bots_can_read = 1)))`;
 
+/** A bot's one chat with the owner; its parameter is the bot. */
+export const OWN_CHAT = "kind = 'bot' AND bot_id = ? AND deleted = 0";
+
 const SHARED_CHAT = "project_id = ? AND id != ? AND deleted = 0 AND archived = 0 AND ephemeral = 0 AND kind = 'chat' AND project_private = 0";
 
 export type ProjectAssignment = { projectId?: string | null; projectPrivate?: boolean; projectRelay?: boolean };

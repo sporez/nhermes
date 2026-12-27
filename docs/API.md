@@ -883,7 +883,7 @@ An opportunity: `{id, botId, title, description, relevance, nextAction, priority
 [{ref, sessionId, title, quote, at}], reviewAt, expiresAt, feedback: {rating, note, at} | null, mergedInto, toldAt,
 closedReason, createdAt, updatedAt, closedAt}`. `status` is `discovered`, then `active` (confirmed by more evidence or
 by the owner), then `resolved`, `dismissed` or `expired`; one merged into another is `resolved` with `mergedInto`.
-Evidence quotes a message the bot read; `sessionId` opens that chat (null for what an MCP server said: `title` is then the server's name). `toldAt` is
+Evidence quotes a message the bot read; `sessionId` opens that chat (null for what an MCP server said, where `title` is the server's name, and for what the owner said in the bot's own chat). `toldAt` is
 when the bot last wrote to the owner about it. Only the owner dismisses or reopens, by hand or by telling the bot.
 
 A cycle is one background look: `{id, trigger: schedule|manual, status: running|ok|failed|cancelled|interrupted,

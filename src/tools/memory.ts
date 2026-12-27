@@ -56,7 +56,7 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 		return row.project_id || row.project_relay ? row : undefined;
 	};
 	const sessionOf = (conversationId: number) => late.sessions().byConversation(conversationId)?.id ?? "unknown";
-	/** The chats chat_search and chat_read reach: a profile's own with the owner; for a bot, those the owner lets it read. */
+	/** The chats chat_search and chat_read reach: a profile's own with the owner; for a bot, its own and those the owner lets it read. */
 	const reach = (conversationId: number, profile: Profile): ChatAccess & { bot: boolean } => {
 		const bot = late.sessions().byConversation(conversationId)?.bot_id;
 		return bot ? { ...late.bots().chatAccess(late.bots().require(bot)), bot: true } : { profiles: [profile.name], bot: false };
@@ -211,8 +211,8 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 			if (!chat) return text(`No chat ${args.id} of yours to read.`);
 			const rows = (await sessions.rows(chat.id)).filter((r) => (r.role === "user" || r.role === "assistant") && r.text.trim());
 			if (!late.chatIndex().chat(access(), chat.id)) return text("That chat is no longer available.");
-			// A bot reads what a profile said, not itself.
-			const self = access().bot ? (late.profiles().get(chat.profile)?.displayName ?? chat.profile) : "You";
+			// A bot reads what a profile said, unless the chat is its own.
+			const self = access().bot && chat.kind !== "bot" ? (late.profiles().get(chat.profile)?.displayName ?? chat.profile) : "You";
 			const parts = rows.map((r) => `${r.role === "user" ? "Owner" : self}: ${r.text.length > READ_MESSAGE ? `${r.text.slice(0, READ_MESSAGE)}…` : r.text}`);
 			// Pages from the end, whole messages each.
 			const pages: string[][] = [];

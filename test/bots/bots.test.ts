@@ -213,6 +213,81 @@ test("a bot reaches nothing but its own tools and the chats it may read, and evi
 	}
 });
 
+test("a bot always finds and reads its own chat, however far back, and never another bot's", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { core, faux } = await setup(dir);
+	try {
+		const mine = await chat(core, faux, "ops", "The large sync of the wiki is slow", "It is.");
+		const bot = core.bots.create({ profile: "ops", name: "Wiki Helper" }).row.id;
+		const other = core.bots.create({ profile: "ops", name: "Magpie" }).row.id;
+		const own = await core.bots.ensureChat(bot);
+		const theirs = await core.bots.ensureChat(other);
+		script(faux, () => reply("The magpie knows."));
+		await say(core, theirs.id, "A large sync secret for Magpie only");
+		script(faux, ({ step }) => (step === 0 ? reply("A large sync took an hour and moved 90 MB.") : reply("Ok.")));
+		await say(core, own.id, "How did the import go?");
+		script(faux, () => reply("Ok."));
+		for (let i = 0; i < 35; i++) await say(core, own.id, `Small talk ${i}`);
+
+		/** What each call gives when the owner asks in the bot's chat. */
+		const ask = async (...calls: AssistantMessage[]) => {
+			const asked = script(faux, ({ step }) => calls[step] ?? reply("Done."));
+			await say(core, own.id, "What was that about the large sync?");
+			return asked.filter((a) => a.where === "chat").slice(1, calls.length + 1).map((a) => a.last);
+		};
+		const [byName, byOwn, all, latest, byId] = await ask(
+			call("find_messages", { query: "large sync", profile: "Wiki Helper" }),
+			call("find_messages", { query: "large sync", profile: "own" }),
+			call("find_messages", { query: "large sync" }),
+			call("read_chat", { chat: "own" }),
+			call("read_chat", { chat: own.id }),
+		);
+		assert.match(byName!, /your own chat \(you, .*90 MB/);
+		assert.equal(byOwn, byName);
+		assert.doesNotMatch(byName!, /What was that about/, "the question being answered is not a match for itself");
+		assert.match(all!, /90 MB/);
+		assert.match(all!, new RegExp(mine.id), "with the chats it may read");
+		for (const r of [byName, byOwn, all]) assert.doesNotMatch(r!, /Magpie only|magpie knows/);
+		assert.match(latest!, /^[^]*Your own chat with the owner, chat:.*\n\n\[#\d+ owner, /);
+		assert.equal(byId, latest);
+
+		const ref = refIn(byName!);
+		const first = Number(ref.split("#")[1]);
+		const [around, before, foreign, foreignSearch, listed, selfCited] = await ask(
+			call("read_chat", { chat: ref }),
+			call("read_chat", { chat: "own", before: first + 1 }),
+			call("read_chat", { chat: theirs.id }),
+			call("find_messages", { query: "secret", profile: "Magpie" }),
+			call("list_chats", {}),
+			call("add_opportunity", { title: "Self", evidence: [{ ref }] }),
+		);
+		const question = /\[#(\d+) owner, [^\]]*\] How did the import go/.exec(around!)![1];
+		const [cited] = await ask(call("add_opportunity", { title: "Import", evidence: [{ ref: `chat:${own.id}#${question}`, quote: "How did the import go?" }] }));
+		assert.match(around!, /How did the import go\?[^]*90 MB[^]*Small talk 0/, "what was around it");
+		assert.match(before!, /How did the import go\?[^]*90 MB/, "before a message, past the latest 60");
+		assert.doesNotMatch(before!, /Small talk/);
+		assert.match(foreign!, /There is no chat .* you can read/);
+		assert.match(foreignSearch!, /you cannot read chats with "Magpie"; you can read your own \("own"\) and those with: ops/);
+		assert.match(listed!, new RegExp(`${own.id} your own chat with the owner`));
+		assert.doesNotMatch(listed!, new RegExp(theirs.id));
+		assert.match(selfCited!, /not something the owner said/, "it cannot prove a thing by having said it");
+		assert.match(cited!, /Added/);
+		const evidence = JSON.parse(core.bots.store.opportunities(bot, "all")[0]!.evidence)[0];
+		assert.deepEqual([evidence.title, evidence.quote, evidence.sessionId], ["Your chat with Wiki Helper", "How did the import go?", undefined]);
+		// What it said itself is no news to its looks.
+		script(faux, () => reply("Nothing."));
+		await look(core, bot);
+		const asked = script(faux, () => reply("Nothing."));
+		await say(core, own.id, "One more thing");
+		asked.length = 0;
+		await look(core, bot);
+		assert.equal(asked.length, 0);
+	} finally {
+		await core.close();
+		await cleanup();
+	}
+});
+
 test("a look tells the owner through the bot's one chat, in its own words; it is remembered, seen, and not repeated", async () => {
 	const { dir, cleanup } = await tempDir();
 	const pushes: { title: string; body: string }[] = [];

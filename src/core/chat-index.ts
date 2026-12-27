@@ -1,19 +1,20 @@
-// The search index over the owner's chats: every message the owner or a profile wrote, by chat and position, in
+// The search index over the owner's chats: every message the owner, a profile or a bot wrote, by chat and position, in
 // app.sqlite with FTS5 (ARCHITECTURE.md "Search index"). Derived from the Durable transcripts, never the
 // source of truth: a chat is indexed again from where it stopped whenever it is newer than its index, and a deleted
 // chat's messages leave by trigger. Tool output and reasoning are left out, known secrets are redacted before they
 // are stored, and chats that are not kept are never indexed. The index holds every local chat: who may read one is
-// decided at each query by the scope the caller passes: the Recent chats rules (`OWNER_CHAT`), or a bot's (`BOT_CHAT`).
+// decided at each query by the scope the caller passes: the Recent chats rules (`OWNER_CHAT`), or a bot's (`BOT_CHAT`,
+// and `OWN_CHAT` for its one chat with the owner, which only that bot may read).
 import { NOT_THE_OWNER } from "../agent/extensions.ts";
 import { logger } from "../log.ts";
 import type { AppDb } from "../store/db.ts";
 import type { Hub } from "./events.ts";
-import { BOT_CHAT, OWNER_CHAT, type SessionRow, type Sessions } from "./sessions.ts";
+import { BOT_CHAT, OWN_CHAT, OWNER_CHAT, type SessionRow, type Sessions } from "./sessions.ts";
 
 const log = logger("chat-index");
 
-/** Whose chats a search may see: the owner's with these profiles; `bots` for what a bot may read of them (`BOT_CHAT`). */
-export type ChatAccess = { profiles: readonly string[]; bots?: boolean };
+/** Whose chats a search may see: the owner's with these profiles; `bots` for what a bot may read of them (`BOT_CHAT`); `own`: a bot, for its own chat. */
+export type ChatAccess = { profiles: readonly string[]; bots?: boolean; own?: string };
 export type IndexedMessage = { session_id: string; row: number; role: "owner" | "profile" | "note"; at: number; text: string };
 export type MessageHit = IndexedMessage & { title: string; profile: string; snippet: string };
 
@@ -55,17 +56,17 @@ export class ChatIndex {
 		return this.db
 			.all<{ id: string }>(
 				`SELECT s.id FROM sessions s LEFT JOIN chat_index i ON i.session_id = s.id
-				 WHERE s.kind = 'chat' AND s.deleted = 0 AND s.ephemeral = 0 AND s.remote_node IS NULL AND (i.at IS NULL OR s.last_active > i.at) AND ${where}
+				 WHERE s.kind IN ('chat', 'bot') AND s.deleted = 0 AND s.ephemeral = 0 AND s.remote_node IS NULL AND (i.at IS NULL OR s.last_active > i.at) AND ${where}
 				 ORDER BY s.last_active DESC`,
 				...params,
 			)
 			.map((r) => r.id);
 	}
 
-	/** Brings the index up to date: every chat, or those with some profiles (before a search over them). */
-	async refresh(profiles?: readonly string[]): Promise<void> {
-		if (profiles?.length === 0) return;
-		const ids = profiles ? this.stale(`s.profile IN (${profiles.map(() => "?").join(",")})`, [...profiles]) : this.stale("1 = 1", []);
+	/** Brings the index up to date: every chat, or those `access` may see (before a search over them). */
+	async refresh(access?: ChatAccess): Promise<void> {
+		const scope = access ? this.scope(access) : { sql: "1 = 1", params: [] };
+		const ids = this.stale(`s.id IN (SELECT id FROM sessions WHERE ${scope.sql})`, scope.params);
 		for (const id of ids) {
 			if (this.stopped) return;
 			await this.update(id);
@@ -88,7 +89,7 @@ export class ChatIndex {
 
 	private indexable(id: string): SessionRow | undefined {
 		const row = this.sessions().get(id);
-		return row && row.kind === "chat" && !row.deleted && !row.ephemeral && !row.remote_node ? row : undefined;
+		return row && (row.kind === "chat" || row.kind === "bot") && !row.deleted && !row.ephemeral && !row.remote_node ? row : undefined;
 	}
 
 	private async index(id: string): Promise<void> {
@@ -112,14 +113,17 @@ export class ChatIndex {
 
 	/** The SQL condition on `sessions` for what `access` may see, and its parameters. */
 	private scope(access: ChatAccess): { sql: string; params: string[] } {
-		if (access.profiles.length === 0) return { sql: "0 = 1", params: [] };
-		const one = `(${access.bots ? BOT_CHAT : OWNER_CHAT})`;
-		return { sql: `(${access.profiles.map(() => one).join(" OR ")})`, params: [...access.profiles] };
+		const each = [...access.profiles.map(() => `(${access.bots ? BOT_CHAT : OWNER_CHAT})`), ...(access.own ? [`(${OWN_CHAT})`] : [])];
+		return { sql: each.length ? `(${each.join(" OR ")})` : "0 = 1", params: [...access.profiles, ...(access.own ? [access.own] : [])] };
 	}
 
-	/** The best messages for some words: those with every word first, then (when few) those with any. */
-	async search(access: ChatAccess, query: string, o: { limit?: number; perChat?: number; except?: string; after?: number; before?: number } = {}): Promise<MessageHit[]> {
-		await this.refresh(access.profiles);
+	/**
+	 * The best messages for some words: those with every word first, then (when few) those with any. `asking`: a chat that
+	 * asks about itself, whose latest question and what came after it are left out, since they hold the words looked for.
+	 */
+	async search(access: ChatAccess, query: string, o: { limit?: number; perChat?: number; except?: string; asking?: string; after?: number; before?: number } = {}): Promise<MessageHit[]> {
+		await this.refresh(access);
+		const asked = o.asking ? this.db.get<{ row: number | null }>("SELECT MAX(row) AS row FROM chat_messages WHERE session_id = ? AND role != 'profile'", o.asking)?.row : undefined;
 		const limit = Math.min(Math.max(1, o.limit ?? 10), 50);
 		const perChat = o.perChat ?? 3;
 		const scope = this.scope(access);
@@ -132,9 +136,9 @@ export class ChatIndex {
 			const rows = this.db.all<MessageHit>(
 				`SELECT m.session_id, m.row, m.role, m.at, m.text, s.title, s.profile, snippet(chat_messages_fts, 0, '', '', '…', 48) AS snippet
 				 FROM chat_messages_fts f JOIN chat_messages m ON m.id = f.rowid JOIN sessions s ON s.id = m.session_id
-				 WHERE chat_messages_fts MATCH ? AND s.id != ? AND m.at >= ? AND m.at <= ? AND s.id IN (SELECT id FROM sessions WHERE ${scope.sql})
+				 WHERE chat_messages_fts MATCH ? AND s.id != ? AND NOT (s.id = ? AND m.row >= ?) AND m.at >= ? AND m.at <= ? AND s.id IN (SELECT id FROM sessions WHERE ${scope.sql})
 				 ORDER BY bm25(chat_messages_fts), m.at DESC LIMIT 400`,
-				match, o.except ?? "", o.after ?? 0, o.before ?? Number.MAX_SAFE_INTEGER, ...scope.params,
+				match, o.except ?? "", o.asking ?? "", asked ?? 0, o.after ?? 0, o.before ?? Number.MAX_SAFE_INTEGER, ...scope.params,
 			);
 			for (const r of rows) {
 				const key = `${r.session_id}#${r.row}`;
