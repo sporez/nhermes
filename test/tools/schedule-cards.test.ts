@@ -29,6 +29,7 @@ test("each scheduler tool returns its Job or Run beside its text with a named ha
 			step(call("schedule_update", { id: existing.id, enabled: false }, "k_update"), call("schedule_history", { id: existing.id }, "k_hist")),
 			step(call("schedule_list", {}, "k_list")),
 			fauxAssistantMessage([fauxText("Here."), call("show", { from: cardHandle("k_list"), caption: "Tasks" }, "k_show")], { stopReason: "toolUse" }),
+			fauxAssistantMessage([]),
 		]);
 		await core.sessions.submit(session.id, "go");
 		await c.until((e) => e.type === "run.finished", 10000);

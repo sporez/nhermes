@@ -73,10 +73,10 @@ test("show from a picture result makes an image card whose attachment serves the
 		const r = await run(s, [
 			ask(call("shot", {}, "call_shot")),
 			fauxAssistantMessage([fauxText("Here."), call("show", { from: cardHandle("call_shot"), caption: "The screen" }, "call_show")], { stopReason: "toolUse" }),
-			fauxAssistantMessage([fauxText("SHOULD NOT BE ASKED")]),
+			fauxAssistantMessage([]),
 		]);
-		assert.equal(s.faux.state.callCount, 2);
-		assert.equal(finished(r.events, "call_show").resultText, "Shown to the owner as a picture: The screen. They can see it; don't repeat what it shows, add only what the picture doesn't say.");
+		assert.equal(s.faux.state.callCount, 3);
+		assert.equal(finished(r.events, "call_show").resultText, "Shown to the owner as a picture: The screen. They can see everything on it, so don't list or describe it again. Now carry on: finish anything left to do, then answer whatever else they asked. If you have already said everything, end here without a closing remark.");
 		const card = await cardOf(s, r.session.id);
 		assert.ok(card?.type === "card" && card.kind === "image");
 		assert.equal(card.caption, "The screen");
@@ -121,7 +121,7 @@ test("show {card: image, path} reads a picture file on the profile's machine", a
 		const att = (card.data as { attachment: { id: string; name: string } }).attachment;
 		assert.equal(att.name, "chart.png");
 		assert.ok(readFileSync(s.core.attachments.content(att.id)!.path).equals(PNG));
-		assert.equal(r.events.some((e) => e.type === "run.finished" && e.text === "[Card: The chart]"), true, "the caption stands in where cards aren't drawn");
+		assert.equal(r.events.some((e) => e.type === "run.finished" && e.text === "[Card: The chart]\n\nok"), true, "the caption stands in where cards aren't drawn");
 	} finally {
 		await s.cleanup();
 	}
@@ -158,7 +158,7 @@ test("an MCP result with a picture offers it, and show from it keeps the picture
 		});
 		const session = await core.sessions.create("main");
 		const c = collect(core.hub, session.id);
-		faux.setResponses([ask(call("mcp__cam__snap", {}, "call_snap")), fauxAssistantMessage([fauxText("Here."), call("show", { from: cardHandle("call_snap"), caption: "Camera" }, "call_show")], { stopReason: "toolUse" })]);
+		faux.setResponses([ask(call("mcp__cam__snap", {}, "call_snap")), fauxAssistantMessage([fauxText("Here."), call("show", { from: cardHandle("call_snap"), caption: "Camera" }, "call_show")], { stopReason: "toolUse" }), fauxAssistantMessage([])]);
 		await core.sessions.submit(session.id, "go");
 		await c.until((e) => e.type === "run.finished", 10000);
 		assert.equal(finished(c.events, "call_snap").resultText, `taken\n\n${pictureLine("call_snap")}`);

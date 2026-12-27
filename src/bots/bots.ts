@@ -813,7 +813,7 @@ export class Bots {
 			if (!cycle) return;
 			const usage = await this.used(cycle, work.id);
 			if (end.type === "input" && end.status === "done") {
-				const summary = redact(await engine.answerText(work.conversation_id, end.answer as number)).replace(/\s+/g, " ").trim();
+				const summary = redact(await sessions.answerText(work.conversation_id, end.answer as number)).replace(/\s+/g, " ").trim();
 				this.store.endCycle(cycleId, "ok", { summary: summary.length > 500 ? `${summary.slice(0, 499)}…` : summary, usage });
 				const at = this.now();
 				// The looks it had set itself up to now are done, and the servers turned on by then are known to it; one that

@@ -470,7 +470,9 @@ Nothing is removed from the chat; clients show where it happened and can offer t
 A profile can show the owner a tool's result as a card. A tool that returns structured data (an MCP server's
 `structuredContent`) keeps it in the tool item's `result.json`; whether the owner sees it as a card is the
 profile's choice, made with its `show` tool, so a client draws a card only for a `card` item, not for every tool
-item that has `result.json`. The model is told what was shown and does not repeat it. A result is offered to the
+item that has `result.json`. The model is told what was shown and does not repeat it. A card never ends the turn: the
+profile goes on after it, with more work, more cards or its reply, so draw items in the order they come (usually the
+reply's words below the card). A turn can also end on a card, when the profile has nothing to add. A result is offered to the
 profile only when the app has a card for it, and the line that offers it names the card, for example
 `(The owner can be shown this as a Weather card: show {from: "c1a2b3"})`. The card is the tool's own (MacBridge's
 Calendar, Reminders, Contacts, Weather, Places, Travel time and MacBridge status; the map is `MCP_CARDS` in

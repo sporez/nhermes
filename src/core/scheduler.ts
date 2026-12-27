@@ -464,7 +464,7 @@ export class Scheduler {
 		try {
 			const rec = await this.d.engine.waitSubmission(run.submission_id!);
 			if (rec.type === "input" && rec.status === "done" && session) {
-				const text = await this.d.engine.answerText(session.conversation_id, rec.answer as number);
+				const text = await this.d.sessions.answerText(session.conversation_id, rec.answer as number);
 				const denied = this.blocked.get(runId) ?? 0;
 				this.finish(runId, "ok", text, denied ? `${denied} action(s) were not approved and did not run` : "");
 			} else if (rec.status === "unanswered") {

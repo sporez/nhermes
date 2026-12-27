@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import type { AgentChange, ConvId, Engine, EntryRecord, SubmitOptions, UserInput, WaitingChange } from "../engine/engine.ts";
 import type { ApprovalMode } from "../config.ts";
 import { logger, redact } from "../log.ts";
+import { AnswerText } from "./answer.ts";
 import { cardText } from "./card-text.ts";
 import type { ChatTitles } from "./chat-titles.ts";
 import type { AppDb } from "../store/db.ts";
@@ -13,7 +14,7 @@ import type { Profile, Profiles } from "./profiles.ts";
 import type { Hub, UsageSummary } from "./events.ts";
 import { type LiveHooks, LiveSession, type OwnerPrompt } from "./live.ts";
 import { projectTranscript, recentToolCalls, textOf, type ToolCallRecord, type TranscriptRow, userPlain } from "./transcript.ts";
-import { projectTurns, type Turn } from "./turns.ts";
+import { projectTurns, type Turn, type TurnItem } from "./turns.ts";
 
 const log = logger("sessions");
 
@@ -581,16 +582,28 @@ export class Sessions {
 	}
 
 	/**
-	 * What a run answered, for another profile to read: the text of its answer (an entry id) and what the cards it
-	 * showed say. Where the owner is only told about an answer, `engine.answerText` gives the cards' captions.
+	 * What a run answered (`answer`: an entry id), for another profile to read: all it wrote around its last cards, and
+	 * what every card it showed says.
 	 */
 	async answerFor(convId: ConvId, answer: number): Promise<string> {
-		const entries = await this.engine.entries(convId);
-		const text = textOf(entries.find((e) => (e.id as number) === answer)?.model?.[0]?.content);
-		// The turn the answer ended: a later message may have opened another one already.
-		const turn = projectTurns(entries.filter((e) => e.kind !== "nh.notice")).findLast((t) => t.user && Number(t.id.slice(1)) < answer);
-		const cards = (turn?.items ?? []).flatMap((i) => (i.type === "card" && i.kind !== "question" ? [cardText(i)] : []));
-		return [text, ...cards].filter(Boolean).join("\n\n");
+		const items = await this.answeredItems(convId, answer);
+		const said = new AnswerText(() => "");
+		for (const i of items) said.add(i);
+		const cards = items.flatMap((i) => (i.type === "card" && i.kind !== "question" ? [cardText(i)] : []));
+		return [said.answer, ...cards].filter(Boolean).join("\n\n");
+	}
+
+	/** What a run answered, where the owner is only told about it: a card reads as its caption. */
+	async answerText(convId: ConvId, answer: number): Promise<string> {
+		const said = new AnswerText();
+		for (const i of await this.answeredItems(convId, answer)) said.add(i);
+		return said.answer;
+	}
+
+	/** The items of the turn an answer ended. */
+	private async answeredItems(convId: ConvId, answer: number): Promise<TurnItem[]> {
+		const entries = await this.engine.turnEntries(convId, answer);
+		return projectTurns(entries.filter((e) => e.kind !== "nh.notice")).findLast((t) => t.user)?.items ?? [];
 	}
 
 	/** Every transcript entry of a conversation, oldest first (for tools that look back in their own chat). */

@@ -283,9 +283,11 @@ try {
 	const { session: cardChat } = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "main" });
 	await app.call("sessions.subscribe", { id: cardChat.id });
 	const handle = cardHandle("call_reminders");
+	const nothing = fauxAssistantMessage([]); // it has nothing to add after the card
 	a.faux.setResponses([
 		fauxAssistantMessage([fauxToolCall("mcp__bridge__reminders_list", { list: "Groceries" }, { id: "call_reminders" })], { stopReason: "toolUse" }),
 		fauxAssistantMessage([fauxText("Two things to buy."), fauxToolCall("show", { from: handle, caption: "Groceries: 2 reminders" }, { id: "call_show" })], { stopReason: "toolUse" }),
+		nothing,
 	]);
 	const before = app.events.length;
 	await app.call("sessions.submit", { id: cardChat.id, content: [{ type: "text", text: "What's on my grocery list?" }], requestId: "fixture-2" });
@@ -296,7 +298,7 @@ try {
 	// a space and a weather card.
 	const finishedTurns = () => app.events.filter((e) => e.event === "turn.finished" && e.sessionId === cardChat.id).length;
 	const turn = async (text: string, requestId: string, responses: ReturnType<typeof fauxAssistantMessage>[]) => {
-		a.faux.setResponses(responses);
+		a.faux.setResponses([...responses, nothing]);
 		const n = finishedTurns();
 		await app.call("sessions.submit", { id: cardChat.id, content: [{ type: "text", text }], requestId });
 		await app.waitEvent((e) => e.event === "turn.finished" && e.sessionId === cardChat.id && finishedTurns() > n, 15000);

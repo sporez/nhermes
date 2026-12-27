@@ -8,7 +8,8 @@
 import type { AgentEvent, ConvId, Engine, EngineWatch, EntryRecord } from "../engine/engine.ts";
 import { logger, redact } from "../log.ts";
 import type { Hub, RunStatus, UsageSummary } from "./events.ts";
-import { CARD_TOOLS, type CardDetails, cardNote } from "./cards.ts";
+import { AnswerText } from "./answer.ts";
+import { CARD_TOOLS, type CardDetails } from "./cards.ts";
 import { textOf, textPhase, toolPreview, userDisplay } from "./transcript.ts";
 import { cardItem, compactionItem, isAnswer, type LivePartial, noticeTurn, projectTurns, replyItemId, type RunRecord, textItem, toolStatus, type TurnItem, type TurnUsage, turnId, turnUser } from "./turns.ts";
 
@@ -45,10 +46,10 @@ export class LiveSession {
 	private streaming = false;
 	/** When the model call streaming now began (its message's timestamp): its items' `at`, live as in history. */
 	private messageAt: number | undefined;
-	/** Finished assistant texts of this run, in order. */
-	private runParts: string[] = [];
+	/** What this run said and showed so far, and which of it is its answer. */
+	private said = new AnswerText();
 	private runReasoning: string[] = [];
-	private lastAssistant: { start: number; stopReason?: string; errorMessage?: string } | undefined;
+	private lastAssistant: { stopReason?: string; errorMessage?: string } | undefined;
 	private toolStarts = new Map<string, number>();
 	/** The turn open now (named after its user message), its model replies so far, and its tool calls. */
 	private turn: string | undefined;
@@ -136,7 +137,7 @@ export class LiveSession {
 				case "run_start":
 					this.running = true;
 					this.turnStartedAt = Date.now() / 1000;
-					this.runParts = [];
+					this.said = new AnswerText();
 					this.runReasoning = [];
 					this.lastAssistant = undefined;
 					this.emit({ type: "run.started", at: this.turnStartedAt, prompt: this.prompt });
@@ -198,7 +199,7 @@ export class LiveSession {
 				break;
 			}
 		}
-		this.runParts = [];
+		this.said = new AnswerText();
 		this.lastAssistant = undefined;
 		this.turn = lastUser >= 0 ? turnId(entries[lastUser]!.id as number) : undefined;
 		this.ownerEntryId = undefined;
@@ -210,13 +211,16 @@ export class LiveSession {
 		if (running) {
 			for (const entry of entries.slice(lastUser + 1)) {
 				const m = entry.model?.[0] as Msg | undefined;
-				if (m?.role === "assistant") this.recordReply(m);
+				if (m?.role === "assistant") this.lastAssistant = { stopReason: m.stopReason, errorMessage: m.errorMessage };
 			}
 			if (!this.running) this.turnStartedAt = Date.now() / 1000;
 			// The calls the open turn is still waiting on, so their results finish the same items.
 			const open = projectTurns(entries, { running: true }).at(-1);
 			if (open?.user && !open.user.from && open.id === this.turn) this.ownerEntryId = entries[lastUser]!.id as number;
-			if (open && open.id === this.turn) for (const item of open.items) if (item.type === "tool" && item.status === "running") this.tools.set(item.id, item);
+			if (open && open.id === this.turn) for (const item of open.items) {
+				if (item.type === "tool" && item.status === "running") this.tools.set(item.id, item);
+				else this.said.add(item);
+			}
 			// projectTurns holds back a running `show` or `ask`; the hub still needs it to finish as a card.
 			for (const entry of entries.slice(lastUser + 1)) {
 				const m = entry.model?.[0] as Msg | undefined;
@@ -311,7 +315,10 @@ export class LiveSession {
 			else if (b.type === "thinking") this.setThinking(i, b.thinking ?? "");
 		});
 		this.hooks.onAssistant(this.sessionId);
-		const text = this.recordReply(m);
+		this.lastAssistant = { stopReason: m.stopReason, errorMessage: m.errorMessage };
+		const text = textOf(m.content);
+		this.said.add({ type: "text", text });
+		if (m.stopReason === "error") this.said.add({ type: "error" });
 		const thought = this.thinking.filter(Boolean).join("\n");
 		if (thought) this.runReasoning.push(thought);
 		this.finishReply(m, text, thought);
@@ -326,17 +333,10 @@ export class LiveSession {
 		this.streaming = false;
 	}
 
-	/** Keep the reply boundary even if the answer is just cards. Their captions follow in finishTool. */
-	private recordReply(m: Msg): string {
-		this.lastAssistant = { start: this.runParts.length, stopReason: m.stopReason, errorMessage: m.errorMessage };
-		const text = textOf(m.content);
-		if (text) this.runParts.push(text);
-		return text;
-	}
-
 	/** A new owner message opens a turn; one still open (an owner message mid-run) ends here. */
 	private startTurn(entry: EntryRecord, m: Msg) {
 		if (this.turn && this.running) this.endTurn("complete");
+		this.said.nextTurn();
 		this.turn = turnId(entry.id as number);
 		this.ordinal = 0;
 		this.answered = false;
@@ -394,8 +394,7 @@ export class LiveSession {
 		const text = m ? textOf(m.content) : "";
 		if (pending && m && !m.isError && m.details?.card) {
 			const card = cardItem(callId, m.timestamp ?? Date.now(), JSON.parse(redact(JSON.stringify(m.details.card))) as CardDetails);
-			// A question asked along the way is not part of the reply the run ends with.
-			if (card.kind !== "question") this.runParts.push(cardNote(card.caption));
+			this.said.add(card);
 			this.emit({ type: "item.started", turnId: turn, item: card });
 			this.emit({ type: "item.finished", turnId: turn, item: card });
 			return;
@@ -409,6 +408,7 @@ export class LiveSession {
 			result: m ? redact(text) : null,
 			...(m?.details?.structured !== undefined ? { json: JSON.parse(redact(JSON.stringify(m.details.structured))) as unknown } : {}),
 		};
+		this.said.add(done);
 		// A failed `show` was never announced: it starts and finishes here, so its error is visible.
 		if (pending) this.emit({ type: "item.started", turnId: turn, item: { ...pending } });
 		this.emit({ type: "item.finished", turnId: turn, item: done });
@@ -445,8 +445,7 @@ export class LiveSession {
 			status = "error";
 			error = this.lastAssistant.errorMessage ?? error ?? "The model request failed";
 		}
-		const text = this.runParts.join("\n\n");
-		const answer = this.lastAssistant ? this.runParts.slice(this.lastAssistant.start).join("\n\n") : "";
+		const { all: text, answer } = this.said;
 		this.running = false;
 		this.streaming = false;
 		this.blocks = [];

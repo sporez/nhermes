@@ -7,7 +7,7 @@
 import { type Approvals, forwardedRequest, fromMachine } from "../core/approvals.ts";
 import type { Profile, Profiles } from "../core/profiles.ts";
 import type { ProjectAnswer, ProjectRequest } from "../core/project-context.ts";
-import { cardNote } from "../core/cards.ts";
+import { AnswerText } from "../core/answer.ts";
 import type { Hub } from "../core/events.ts";
 import { type ProjectAssignment, quickAllowed, type SessionRow, type Sessions } from "../core/sessions.ts";
 import { logger } from "../log.ts";
@@ -119,7 +119,7 @@ export class MemberChats {
 	/** The wake-ups each chat's profile has set on the member, as it last reported them. */
 	private readonly wakes = new Map<string, WakeUpJson[]>();
 	/** Keep all parts for the catalogue and the start of just the final reply for its notification. */
-	private readonly replies = new Map<string, { parts: string[]; start: number }>();
+	private readonly replies = new Map<string, AnswerText>();
 	/** The member's approval request ids → the ask waiting here. */
 	private readonly asks = new Map<string, AbortController>();
 
@@ -266,29 +266,19 @@ export class MemberChats {
 		const sessions = this.d.sessions();
 		switch (e.event) {
 			case "turn.started":
-				this.replies.set(id, { parts: [], start: 0 });
+				this.replies.set(id, new AnswerText());
 				this.setRunning(id, true);
 				break;
-			case "item.finished": {
-				const reply = this.replies.get(id);
-				if (!reply) break;
-				const item = e.data.item as { type?: string; text?: string; caption?: string; kind?: string };
-				// Each model reply finishes one text item. A tool or a question means the answer is still to come.
-				if (item.type === "text" || item.type === "tool") reply.start = reply.parts.length;
-				if (item.type === "text" && item.text) reply.parts.push(item.text);
-				else if (item.type === "card" && item.caption) {
-					reply.parts.push(cardNote(item.caption));
-					if (item.kind === "question") reply.start = reply.parts.length;
-				}
+			case "item.finished":
+				this.replies.get(id)?.add(e.data.item as { type?: string; text?: string; caption?: string; kind?: string });
 				break;
-			}
 			case "turn.finished": {
 				const reply = this.replies.get(id);
 				this.replies.delete(id);
 				this.setRunning(id, false);
-				sessions.recordRemote(id, { answer: reply?.parts.join("\n\n") ?? "" });
+				sessions.recordRemote(id, { answer: reply?.all ?? "" });
 				this.d.finished?.(id, {
-					text: reply?.parts.slice(reply.start).join("\n\n") ?? "",
+					text: reply?.answer ?? "",
 					status: String(e.data.status ?? "complete"),
 					error: typeof e.data.error === "string" ? e.data.error : undefined,
 				});

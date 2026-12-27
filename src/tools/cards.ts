@@ -2,8 +2,8 @@
 // result it names by handle (`from`; a picture in the result is kept as an attachment of the chat), or a card it builds
 // itself (`card`: weather, list, facts, links, chart, html, or a picture file on its own machine). A handle is
 // resolved against the chat's transcript, so it works after a restart. The checked card is kept in the call's own
-// result details (the card item is projected from there, with no second lookup), and the call ends the run when it
-// was made together with the reply (Pi's `terminate`: no extra model call to say "done").
+// result details (the card item is projected from there, with no second lookup). A card never ends the run: only the
+// model knows whether it has more to do or say, so it always gets another turn, and may leave it empty.
 import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
@@ -19,8 +19,9 @@ export function cardsFeature(late: LateServices): Feature {
 	const show = defineTool({
 		name: SHOW_TOOL,
 		description:
-			"Show the owner a card in the app. Call it together with your final reply, in the same message: the card appears with your reply and nothing more is needed after it. " +
-			"Show what the owner asked for, not the lookups you made along the way. The owner sees the card, so never restate what it shows; write only what it doesn't say. " +
+			"Show the owner a card in the app. It appears at once, and you carry on after it: finish any work that is left, then write your reply below it. " +
+			"Call it when you have what the owner asked for, before writing your reply, not in the middle of it. Showing a card does not answer for you: whatever the owner asked that the card doesn't say goes in your reply. " +
+			"Show what the owner asked for, not the lookups you made along the way. The owner sees the card, so never restate what it shows; when it says everything, one short line is enough. " +
 			"Give exactly one of from or card. Pick the most specific card there is: " +
 			"(1) from: a tool result whose last line offers it as a card and names the card, for example \"as a Weather card: show {from: ...}\". Always prefer this, and never rebuild by hand data that such a line offers. " +
 			"(2) card: build one from what you found, with the first kind that fits, in this order: weather (the conditions or forecast for a place, from any source: always this for weather), chart (numbers that compare or change: bar, line, area, point, pie), " +
@@ -57,7 +58,7 @@ export function cardsFeature(late: LateServices): Feature {
 					if (args.only?.length) throw new Error("only picks items from a result with a list; a picture is shown whole. Leave it out.");
 					const data = keep(Buffer.from(found.picture.data, "base64"), found.source.name);
 					card = redactJson<BuiltCard>({ kind: "image", caption: clip, source: found.source, data });
-					return { output: [{ type: "text" as const, text: shownPictureText(card.caption) }], details: { card } as never, control: { terminate: true as const } };
+					return { output: [{ type: "text" as const, text: shownPictureText(card.caption) }], details: { card } as never };
 				}
 				const data = args.only?.length ? narrowCardData(found.data, args.only) : found.data;
 				card = redactJson<ResultCard>({ kind: "result", caption: clip, source: found.source, data, ...(args.only?.length ? { filtered: true as const } : {}) });
@@ -75,13 +76,13 @@ export function cardsFeature(late: LateServices): Feature {
 					const read = await env.readBinaryFile(path, ctx);
 					if (!read.ok) throw new Error(`Can't read ${path}: ${read.error.message}`);
 					card = redactJson<BuiltCard>({ kind: "image", caption: clip, data: keep(Buffer.from(read.value), basename(path)) });
-					return { output: [{ type: "text" as const, text: shownPictureText(card.caption) }], details: { card } as never, control: { terminate: true as const } };
+					return { output: [{ type: "text" as const, text: shownPictureText(card.caption) }], details: { card } as never };
 				}
 				const repeated = built.kind === "list" || built.kind === "links" ? repeatedResult(entries, built.data) : undefined;
 				if (repeated) throw new Error(`This card repeats the items of a result you can show as it is. Show it with from: "${repeated}" instead.`);
 				card = redactJson<BuiltCard>({ kind: built.kind, caption: clip, data: built.data });
 			}
-			return { output: [{ type: "text" as const, text: shownText(card.caption, card.data) }], details: { card } as never, control: { terminate: true as const } };
+			return { output: [{ type: "text" as const, text: shownText(card.caption, card.data) }], details: { card } as never };
 		},
 	});
 	// Every profile has it: showing a result it already has needs no permission, and without it the app shows no cards.

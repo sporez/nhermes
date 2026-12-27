@@ -80,6 +80,7 @@ test("a card the other gateway's profile showed comes back with what it says", a
 		pf.setResponses([
 			fauxAssistantMessage([fauxToolCall("probe", {}, { id: "call_probe" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage([fauxText("Here is the list."), fauxToolCall("show", { from: cardHandle("call_probe"), caption: "Shopping: 1 item" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([]),
 		]);
 		const r = await runOnPeer({ url: `http://127.0.0.1:${peer.port}`, token: TOKEN, profile: "nasbot" }, "list it", { key: "delegate:test-2", onApproval: async () => ({ choice: "deny" }) });
 		assert.match(r.text, /Here is the list\.\n\n\[Card: Shopping: 1 item\]\n```yaml\nitems:\n  - id: i1\n    title: Milk\n```$/s);

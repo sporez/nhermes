@@ -1,5 +1,5 @@
 // Cards (src/core/cards.ts, src/tools/cards.ts): the handle on a result that can be a card, the `show` tool
-// resolving it from the chat's transcript, the run ending with the reply that shows it, the card as a turn
+// resolving it from the chat's transcript, the run going on after it, the card as a turn
 // item live and in history, and the captions where cards are not drawn.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -7,7 +7,8 @@ import { test } from "node:test";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-durable";
-import { cardableLine, cardableResult, cardFor, cardHandle, cardNotesOf, genericCardFor, findCardSource, narrowCardData, withCardNotes } from "../../src/core/cards.ts";
+import { cardableLine, cardableResult, cardFor, cardHandle, genericCardFor, findCardSource, narrowCardData } from "../../src/core/cards.ts";
+import { AnswerText } from "../../src/core/answer.ts";
 import type { SessionEvent } from "../../src/core/events.ts";
 import type { EntryRecord } from "../../src/engine/engine.ts";
 import { collect, fauxModels, mcpServerConfig, tempDir, testConfig, testCore } from "../helpers.ts";
@@ -52,6 +53,8 @@ async function setup() {
 }
 
 const tool = (name: string, args: Parameters<typeof fauxToolCall>[1], id: string) => fauxToolCall(name, args, { id });
+/** What a model sends when it has nothing to add after a card. */
+const nothing = () => fauxAssistantMessage([]);
 const ask = (...calls: ReturnType<typeof fauxToolCall>[]) => fauxAssistantMessage(calls, { stopReason: "toolUse" });
 
 async function run(s: Awaited<ReturnType<typeof setup>>, steps: ReturnType<typeof fauxAssistantMessage>[]) {
@@ -81,17 +84,18 @@ test("a kept, non-error structured result the app draws ends with its handle; on
 	}
 });
 
-test("show with the reply puts a filtered card on screen and ends the run with no further model call", async () => {
+test("show puts a filtered card on screen; a model with nothing to add after it ends the run, and its reply is still the answer", async () => {
 	const s = await setup();
 	try {
 		const handle = cardHandle("call_list");
 		const r = await run(s, [
 			ask(tool("mcp__cal__mac_calendar_list_events", {}, "call_list")),
 			fauxAssistantMessage([fauxText("Two things today."), tool("show", { from: handle, only: ["e1", "e3"], caption: "Today: 2 events" }, "call_show")], { stopReason: "toolUse" }),
-			fauxAssistantMessage([fauxText("SHOULD NOT BE ASKED")]),
+			nothing(),
 		]);
-		assert.equal(s.faux.state.callCount, 2, "the run ended after the reply that showed the card");
-		assert.equal(resultText(r.events, "call_show"), "Shown to the owner as a card: Today: 2 events (Dentist, Run). They can see it; don't repeat what it shows, add only what the card doesn't say.");
+		assert.equal(s.faux.state.callCount, 3, "the model is asked again after the card");
+		assert.equal(r.done.status, "complete");
+		assert.equal(resultText(r.events, "call_show"), "Shown to the owner as a card: Today: 2 events (Dentist, Run). They can see everything on it, so don't list or describe it again. Now carry on: finish anything left to do, then answer whatever else they asked. If you have already said everything, end here without a closing remark.");
 
 		const data = { events: [{ id: "e1", title: "Dentist" }, { id: "e3", title: "Run" }], total: 3 };
 		const card = { type: "card", id: "call_show", kind: "result", caption: "Today: 2 events", source: { item: "call_list", name: "mcp__cal__mac_calendar_list_events", args: {} }, data, filtered: true };
@@ -112,9 +116,50 @@ test("show with the reply puts a filtered card on screen and ends the run with n
 		// The text of the answer (job summaries, group chats) and the transcript rows do too.
 		const conv = s.core.sessions.require(r.session.id).conversation_id;
 		const entries = await s.core.engine.entries(conv);
-		const answer = entries.find((e) => (e.model?.[0] as { role?: string; content?: { name?: string }[] } | undefined)?.content?.some?.((b) => b.name === "show"));
-		assert.equal(await s.core.engine.answerText(conv, answer!.id as number), "Two things today.\n\n[Card: Today: 2 events]");
+		const answer = entries.findLast((e) => (e.model?.[0] as { role?: string } | undefined)?.role === "assistant");
+		assert.equal(await s.core.sessions.answerText(conv, answer!.id as number), "Two things today.\n\n[Card: Today: 2 events]");
+		assert.equal(r.done.answer, "Two things today.\n\n[Card: Today: 2 events]");
 		assert.ok((await s.core.sessions.rows(r.session.id)).some((row) => row.role === "tool" && row.name === "show" && row.text === "[Card: Today: 2 events]"));
+	} finally {
+		await s.cleanup();
+	}
+});
+
+test("the run goes on after a card shown on its own: more work, another card, and the reply below them", async () => {
+	const s = await setup();
+	try {
+		const r = await run(s, [
+			ask(tool("mcp__cal__mac_calendar_list_events", {}, "call_list")),
+			ask(tool("show", { from: cardHandle("call_list"), caption: "Today" }, "call_first")),
+			ask(tool("mcp__cal__mac_weather_get", {}, "call_weather")),
+			ask(tool("show", { from: cardHandle("call_weather"), caption: "Weather" }, "call_second")),
+			fauxAssistantMessage([fauxText("Take a coat to the dentist.")]),
+		]);
+		assert.equal(s.faux.state.callCount, 5);
+		const { turns } = await s.core.sessions.turns(r.session.id);
+		assert.deepEqual(turns.at(-1)!.items.map((i) => (i.type === "text" ? i.text : i.id)), ["call_list", "call_first", "call_weather", "call_second", "Take a coat to the dentist."]);
+		assert.equal(r.done.text, "[Card: Today]\n\n[Card: Weather]\n\nTake a coat to the dentist.");
+		// A notification says what came after the last step: the card shown then, and the words below it.
+		assert.equal(r.done.answer, "[Card: Weather]\n\nTake a coat to the dentist.");
+		const conv = s.core.sessions.require(r.session.id).conversation_id;
+		const answer = (await s.core.engine.entries(conv)).findLast((e) => (e.model?.[0] as { role?: string } | undefined)?.role === "assistant")!;
+		assert.equal(await s.core.sessions.answerText(conv, answer.id as number), r.done.answer);
+	} finally {
+		await s.cleanup();
+	}
+});
+
+test("a scheduled task that shows a card and adds nothing still has a result", async () => {
+	const s = await setup();
+	try {
+		const job = s.core.scheduler.create({ name: "Today", profile: "main", prompt: "What is on today?", schedule: "every 1h" });
+		s.faux.setResponses([
+			ask(tool("mcp__cal__mac_calendar_list_events", {}, "call_list")),
+			fauxAssistantMessage([fauxText("Three things."), tool("show", { from: cardHandle("call_list"), caption: "Today: 3 events" }, "call_show")], { stopReason: "toolUse" }),
+			nothing(),
+		]);
+		const run = await s.core.scheduler.waitRun((await s.core.scheduler.trigger(job.id)).id);
+		assert.deepEqual([run.status, run.summary], ["ok", "Three things.\n\n[Card: Today: 3 events]"]);
 	} finally {
 		await s.cleanup();
 	}
@@ -188,11 +233,28 @@ test("two results in a chat with the same handle are refused", () => {
 	assert.equal(findCardSource([result(pair[0])], cardHandle(pair[0])).source.item, pair[0]);
 });
 
-test("captions stand in for cards in a reply's text", () => {
-	const content = [{ type: "text", text: "Done." }, { type: "toolCall", id: "x", name: "show", arguments: { from: "c1", caption: " Groceries: 5 reminders " } }, { type: "toolCall", id: "y", name: "bash", arguments: { caption: "no" } }];
-	assert.deepEqual(cardNotesOf(content), ["[Card: Groceries: 5 reminders]"]);
-	assert.equal(withCardNotes("Done.", content), "Done.\n\n[Card: Groceries: 5 reminders]");
-	assert.equal(withCardNotes("Done.", [{ type: "text", text: "Done." }]), "Done.");
+test("a turn's answer is what was said and shown after its last step", () => {
+	const text = (t: string) => ({ type: "text", text: t });
+	const card = (caption: string, kind = "result") => ({ type: "card", caption, kind });
+	const step = { type: "tool" };
+	const of = (...items: Parameters<AnswerText["add"]>[0][]) => {
+		const said = new AnswerText();
+		for (const i of items) said.add(i);
+		return said.answer;
+	};
+	assert.equal(of(text("Looking."), step, card("Today"), text("Both before noon.")), "[Card: Today]\n\nBoth before noon.", "a card shown before the last words belongs to them");
+	assert.equal(of(text("Looking."), step, text("Two things."), card("Today")), "Two things.\n\n[Card: Today]", "and so do words before a card with nothing after it");
+	assert.equal(of(text("Two things."), card("Today"), step), "Two things.\n\n[Card: Today]", "a last step with no word after it doesn't hide the reply");
+	assert.equal(of(text("Two things."), card("Today"), step, text(" ")), "Two things.\n\n[Card: Today]", "a blank part is not a word");
+	assert.equal(of(text("Looking."), step), "", "a working note is not an answer");
+	assert.equal(of(text("One thing first."), card("Which?", "question"), text("Booked.")), "Booked.", "a question is a step");
+	assert.equal(of(card("Signing in", "space"), text("You can watch.")), "You can watch.", "so is a live view");
+	assert.equal(of(text("Half an ans"), { type: "error" }, text("The whole answer.")), "The whole answer.", "a failed try is not part of it");
+	const said = new AnswerText();
+	for (const i of [text("First."), card("One")]) said.add(i);
+	said.nextTurn();
+	assert.equal(said.answer, "", "an earlier turn's reply is not this one's answer");
+	assert.equal(said.all, "First.\n\n[Card: One]");
 });
 
 // A tool that keeps structured data and offers it as a card, for the chats below.
@@ -220,7 +282,8 @@ test("a delegated profile's cards reach the caller with what they say", async ()
 			ask(tool("probe", {}, "call_probe")), // ops
 			// ops shows one card along the way (the call beside it keeps the run going), and one with its answer.
 			fauxAssistantMessage([tool("show", { card: { kind: "list", title: "Turning points", items: [{ title: "Mar 14", detail: "A birthday gift" }] }, caption: "January to June" }, "call_built"), tool("probe", {}, "call_again")], { stopReason: "toolUse" }),
-			fauxAssistantMessage([fauxText("Here is the list."), tool("show", { from: cardHandle("call_probe"), caption: "Shopping: 1 item" }, "call_show")], { stopReason: "toolUse" }), // ops, ends its run
+			fauxAssistantMessage([fauxText("Here is the list."), tool("show", { from: cardHandle("call_probe"), caption: "Shopping: 1 item" }, "call_show")], { stopReason: "toolUse" }),
+			nothing(), // ops, ends its run
 			fauxAssistantMessage([fauxText("Ops showed it.")]),
 		]);
 		await core.sessions.submit(s.id, "ask ops");
@@ -287,19 +350,19 @@ test("cardableResult keeps structured data up to 256 KB and adds the named handl
 });
 
 const shown = async (s: Awaited<ReturnType<typeof setup>>, steps: ReturnType<typeof fauxAssistantMessage>[]) => {
-	const r = await run(s, steps);
+	const r = await run(s, [...steps, nothing()]);
 	const { turns } = await s.core.sessions.turns(r.session.id);
 	return { ...r, items: turns.at(-1)!.items };
 };
 const showMsg = (card: unknown, id = "call_show", extra: Record<string, unknown> = {}) => fauxAssistantMessage([fauxText("Here."), tool("show", { card, caption: "A card", ...extra } as never, id)], { stopReason: "toolUse" });
 
-test("show {card} builds a list, facts, links or weather card with no source, and ends the run like from does", async () => {
+test("show {card} builds a list, facts, links or weather card with no source, and the run goes on after it like after from", async () => {
 	const s = await setup();
 	try {
 		const list = { kind: "list", title: "Packing", items: [{ title: "Passport", done: true }, { title: "Charger", detail: "USB-C", url: "https://example.com/c" }] };
-		const r = await shown(s, [showMsg(list), fauxAssistantMessage([fauxText("SHOULD NOT BE ASKED")])]);
-		assert.equal(s.faux.state.callCount, 1);
-		assert.equal(resultText(r.events, "call_show"), "Shown to the owner as a card: A card (Passport, Charger). They can see it; don't repeat what it shows, add only what the card doesn't say.");
+		const r = await shown(s, [showMsg(list)]);
+		assert.equal(s.faux.state.callCount, 2);
+		assert.equal(resultText(r.events, "call_show"), "Shown to the owner as a card: A card (Passport, Charger). They can see everything on it, so don't list or describe it again. Now carry on: finish anything left to do, then answer whatever else they asked. If you have already said everything, end here without a closing remark.");
 		const card = r.items.find((i) => i.type === "card")!;
 		const { at: _at, ...rest } = card as typeof card & { at: number };
 		assert.deepEqual(rest, { type: "card", id: "call_show", kind: "list", caption: "A card", data: { title: "Packing", items: [{ title: "Passport", done: true }, { title: "Charger", detail: "USB-C", url: "https://example.com/c" }] } });
@@ -375,7 +438,7 @@ test("a built list or links card that repeats a result offered as a card is refu
 		s.faux.setResponses([ask(tool("mcp__cal__mac_calendar_list_events", {}, "call_old")), fauxAssistantMessage([fauxText("Three events.")])]);
 		await s.core.sessions.submit(session.id, "first");
 		await c.until((e) => e.type === "run.finished", 10000);
-		s.faux.setResponses([showMsg(same, "call_late")]);
+		s.faux.setResponses([showMsg(same, "call_late"), nothing()]);
 		await s.core.sessions.submit(session.id, "second");
 		await c.until((e) => e.type === "turn.finished" && c.events.filter((x) => x.type === "turn.finished").length === 2, 10000);
 		const { turns } = await s.core.sessions.turns(session.id);

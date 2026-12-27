@@ -30,7 +30,6 @@ import {
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { withCardNotes } from "../core/cards.ts";
 import { type MessageFrom, REQUESTED_USER, userContent, userEntry } from "../core/turns.ts";
 import { logger } from "../log.ts";
 import { type AgentEvent, EventQueue, snapshotOf, translate } from "./events.ts";
@@ -258,11 +257,22 @@ export class Engine {
 		return page.items[0];
 	}
 
-	/** The text of an answer entry (the `answer` of a settled input). */
-	async answerText(id: ConvId, entryId: number): Promise<string> {
-		const msg = (await this.entry(id, entryId))?.model?.[0] as { content?: { type: string; text?: string }[] } | undefined;
-		// Cards shown with the answer read as their captions: this text goes where cards are not drawn.
-		return withCardNotes((msg?.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join(""), msg?.content);
+	/** The entries of the turn an answer (the `answer` of a settled input) ended, oldest first, from its message to the
+	 * answer: a long chat is not read whole for its last turn. */
+	async turnEntries(id: ConvId, answer: number): Promise<EntryRecord[]> {
+		const conv = await this.conv(id);
+		const out: EntryRecord[] = [];
+		let cursor: Parameters<typeof conv.entries>[2];
+		for (;;) {
+			const page = await conv.entries({ maxEntryId: answer as EntryRecord["id"], order: "descending" }, 100, cursor, ctx);
+			for (const e of page.items) {
+				out.push(e);
+				// A compaction's summary is a user message too, but not one that opens a turn.
+				if (e.kind !== "pi.compaction" && (e.model?.[0] as { role?: string } | undefined)?.role === "user") return out.reverse();
+			}
+			if (page.next === undefined) return out.reverse();
+			cursor = page.next;
+		}
 	}
 
 	/** Stops the run. `background`: also the work it left running in the background (tasks it handed to other profiles,

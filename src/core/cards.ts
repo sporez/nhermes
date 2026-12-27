@@ -183,19 +183,6 @@ export function cardNote(caption: string): string {
 	return `[Card: ${caption}]`;
 }
 
-/** The notes for the successful `show` calls among a reply's content blocks (the model asked for them in its answer). */
-export function cardNotesOf(content: unknown): string[] {
-	if (!Array.isArray(content)) return [];
-	return content.flatMap((b: { type?: string; name?: string; arguments?: { caption?: unknown } }) =>
-		b?.type === "toolCall" && b.name === SHOW_TOOL && typeof b.arguments?.caption === "string" && b.arguments.caption.trim() ? [cardNote(b.arguments.caption.trim())] : [],
-	);
-}
-
-/** A reply's text followed by the notes of the cards it showed. */
-export function withCardNotes(text: string, content: unknown): string {
-	return [text, ...cardNotesOf(content)].filter(Boolean).join("\n\n");
-}
-
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const hasIds = (v: unknown): v is Obj[] => Array.isArray(v) && v.length > 0 && v.every((e) => isObj(e) && typeof e.id === "string");
@@ -235,17 +222,20 @@ export function cardItemNames(data: unknown): string[] {
 	return lists.flatMap((l) => (l as unknown[]).flatMap((e) => (isObj(e) ? [e.title, e.name].filter((n): n is string => typeof n === "string" && n.trim() !== "").slice(0, 1) : [])));
 }
 
+/** The run goes on after a card: the model finishes its work and its reply, or stops when it has said it all. */
+const CARRY_ON = "They can see everything on it, so don't list or describe it again. Now carry on: finish anything left to do, then answer whatever else they asked. If you have already said everything, end here without a closing remark.";
+
 /** What the model is told after a successful `show`. */
 export function shownText(caption: string, data: unknown): string {
 	const names = cardItemNames(data);
 	const MAX = 8;
 	const list = names.length ? ` (${names.slice(0, MAX).join(", ")}${names.length > MAX ? `, and ${names.length - MAX} more` : ""})` : "";
-	return `Shown to the owner as a card: ${caption}${list}. They can see it; don't repeat what it shows, add only what the card doesn't say.`;
+	return `Shown to the owner as a card: ${caption}${list}. ${CARRY_ON}`;
 }
 
 /** What the model is told after a successful `show` of a picture. */
 export function shownPictureText(caption: string): string {
-	return `Shown to the owner as a picture: ${caption}. They can see it; don't repeat what it shows, add only what the picture doesn't say.`;
+	return `Shown to the owner as a picture: ${caption}. ${CARRY_ON}`;
 }
 
 type Msg = { role?: string; content?: unknown; toolCallId?: string; details?: { structured?: unknown } };

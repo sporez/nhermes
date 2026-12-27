@@ -313,13 +313,17 @@ card (now it has no card). Seen: an html diagram took Grok about six minutes to 
 Automated (`test/tools/cards.test.ts`, 2026-10-23), with a fake MCP server and the faux model: the handle line
 only on a kept, non-error structured result of a tool the app draws (2026-10-24) and after the 20 KB cut; `show` resolving a handle from the
 transcript, narrowing with `only`, plain errors for an unknown handle, a result without card data, `only`
-matching nothing and a handle two results share; the run ending with the reply that shows the card (no further
-model call) while a batch with other tools continues; the card as the same turn item live (`item.started` and
+matching nothing and a handle two results share; the card as the same turn item live (`item.started` and
 `item.finished`, no tool step for `show`) and in history; captions in a run's text, an answer's text and the
 transcript rows; `show` offered to profiles whose `tools:` list does not name it. `scripts/api-fixtures.ts`
 writes `events-card.jsonl` and `turns-card.json`. In the nHermes app (Mac and iPhone), 2026-10-23, against two
 throwaway gateways with the faux model and a fake MacBridge: cards under the reply, `only`, a bad handle, captions in
 the chat preview. Not verified: with a real MacBridge server and a real model.
+
+A card no longer ends the run (2026-12-27), automated with the faux model: after `show` the model is always asked again,
+so it can go on working, show another card and write its reply below; one with nothing to add ends the turn. What the owner
+is told in words (notifications, a scheduled task's result, a bot's look, a member's chat) is everything said and shown
+after the turn's last step (`src/core/answer.ts`), so a reply written before a card is not lost when nothing follows it.
 
 Cards between profiles (2026-12-24), automated with the faux model: a profile that handed over a task reads what the
 other profile's cards say, not only their captions, from a local profile (also a card shown before its last message,
