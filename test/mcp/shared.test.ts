@@ -164,7 +164,7 @@ test("a change to a shared server nudges only the members it is shared with, and
 		assert.deepEqual(sent, ["beta"], "one nudge, to the member the server is shared with");
 
 		// A change to a server nobody shares says nothing; taking beta off the list and adding gamma tells both.
-		a.core.sharedMcp.gapMs = 20;
+		a.core.sharedMcp.nudges.gapMs = 20;
 		sent.length = 0;
 		a.core.settings.editMcpServer("mine", { description: "Only here" });
 		a.core.settings.editMcpServer("cal", { share: ["gamma"] });

@@ -3,6 +3,7 @@
 // when that changes. The published view never carries a URL, header, key, token or sign-in setting.
 import type { McpServerConfig } from "../config.ts";
 import type { Members } from "../federation/members.ts";
+import { Nudges } from "../federation/nudge.ts";
 import { HttpError } from "../http.ts";
 import { logger } from "../log.ts";
 import { exposed, isReadOnly } from "../tools/mcp.ts";
@@ -15,9 +16,6 @@ const log = logger("mcp");
 
 /** The longest a tool's description is published, as a server's own tools get it (src/tools/mcp.ts). */
 const MAX_DESCRIPTION = 2000;
-/** Default gap between nudges to one member; changes in between are folded into one. */
-const NUDGE_GAP_MS = 1000;
-const NUDGE_TIMEOUT_MS = 3000;
 /** The most a call's answer may weigh between machines. */
 export const MAX_ANSWER_BYTES = 1024 * 1024;
 
@@ -54,17 +52,15 @@ function covers(share: McpServerConfig["share"], member: string): boolean {
 
 export class SharedMcp {
 	private readonly d: SharedMcpDeps;
-	/** Nudges to one member are at least this far apart (a test makes it short). */
-	gapMs = NUDGE_GAP_MS;
+	readonly nudges: Nudges;
 	/** What each member was last told, to see whether a change matters to it. */
 	private readonly told = new Map<string, string>();
-	private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-	private readonly lastNudge = new Map<string, number>();
 	private readonly warned = new Set<string>();
 	private closed = false;
 
 	constructor(deps: SharedMcpDeps) {
 		this.d = deps;
+		this.nudges = new Nudges(deps.members, "/federation/mcp/changed");
 		for (const m of deps.members.list()) this.told.set(m.node_id, this.fingerprint(m.name));
 		deps.servers.onToolsChanged(() => this.changed());
 		deps.servers.onStateChanged(() => this.changed());
@@ -163,27 +159,12 @@ export class SharedMcp {
 			const before = this.told.get(m.node_id);
 			this.told.set(m.node_id, now);
 			// A member seen for the first time fetches on joining; the rest are told when what they see differs.
-			if (before !== undefined && before !== now) this.nudge(m.node_id);
+			if (before !== undefined && before !== now) this.nudges.send(m.node_id);
 		}
-	}
-
-	private nudge(nodeId: string): void {
-		if (this.timers.has(nodeId)) return;
-		const wait = Math.max(0, (this.lastNudge.get(nodeId) ?? 0) + this.gapMs - Date.now());
-		const timer = setTimeout(() => {
-			this.timers.delete(nodeId);
-			this.lastNudge.set(nodeId, Date.now());
-			const m = this.d.members.get(nodeId);
-			if (!m) return;
-			this.d.members.call(m, "/federation/mcp/changed", undefined, "POST", NUDGE_TIMEOUT_MS).catch(() => {});
-		}, wait);
-		timer.unref();
-		this.timers.set(nodeId, timer);
 	}
 
 	close(): void {
 		this.closed = true;
-		for (const t of this.timers.values()) clearTimeout(t);
-		this.timers.clear();
+		this.nudges.close();
 	}
 }
