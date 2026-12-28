@@ -17,6 +17,8 @@ c.onEvent((e) => {
 	} else if (e.event === "item.finished" && e.sessionId === sid) items.push(e.data.item as (typeof items)[number]);
 });
 const ended = c.waitEvent((e) => e.event === "turn.finished" && e.sessionId === sid);
+// As if on screen: the finished reply is not pushed to the owner's devices (the approval still is).
+await c.call("presence.set", { chats: [sid] });
 await c.call("sessions.subscribe", { id: sid });
 await c.call("sessions.submit", { id: sid, text: prompt }, 240_000);
 const done = await ended;

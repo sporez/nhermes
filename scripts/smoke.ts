@@ -23,6 +23,8 @@ const sid = session.id;
 console.log(`session ${sid} on ${session.model.provider}/${session.model.id}`);
 const t0 = Date.now();
 const ended = c.waitEvent((e) => e.event === "turn.finished" && e.sessionId === sid);
+// As if on screen: the finished reply is not pushed to the owner's devices.
+await c.call("presence.set", { chats: [sid] });
 await c.call("sessions.subscribe", { id: sid });
 await c.call("sessions.submit", { id: sid, text: prompt });
 const done = await ended;

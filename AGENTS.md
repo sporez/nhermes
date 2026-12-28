@@ -159,6 +159,10 @@ changes to these areas as security-relevant:
   to make a test pass, and do not weaken assertions or raise timeouts to get green.
 - Live checks are opt-in and cost real model calls: `scripts/smoke.ts`, `scripts/approval-smoke.ts`. Run
   them only when asked, against a gateway the user names.
+- A live check never notifies the owner. Every reply that finishes in a chat is pushed to all their devices, also in a chat
+  that is not kept or is deleted right after. So a live script, one-off ones included, opens the socket and names its chats
+  in `presence.set` before it sends the first message (`docs/API.md` "Presence"), and keeps that socket open until the last
+  reply has finished. Approvals and questions are pushed all the same: tell the owner before a check that raises one.
 - Panel work: `node scripts/panel-dev.ts` starts two throwaway local gateways with a fake model. Open
   the panel and look at the change, light and dark, before handing off a UI change.
 - Reuse a passing result when its inputs have not changed. Documentation-only edits need no test run.
