@@ -552,8 +552,12 @@ once, a refused fast request is answered at normal speed in the same turn and fa
 a chat's choice beats its profile's (also for a member's profile), and scheduled tasks, bots and the work they hand on stay
 at normal speed until turned on in their own chat. ChatGPT sign-in is tested with a stand-in for its client.
 
-Not verified live: no request was sent to OpenAI or Anthropic, so neither the speed nor how a Claude subscription sign-in
-answers a fast request is known.
+Live (2026-12-28, `openai/gpt-6.2-sol` over a ChatGPT sign-in, a deployed gateway): the same 850-token answer asked for twice at
+each speed at the same time took 18.3 and 18.0 s at normal speed, 13.0 and 12.7 s fast (47 and 66 tokens a second). Found then:
+over a ChatGPT sign-in OpenAI reports `default` for a request it ran fast, so the surcharge is counted from the request. It takes
+`service_tier: "priority"` only (`fast` is refused with a 400).
+
+Not verified live: OpenAI with a key, and Anthropic.
 
 ## Other machines' scheduled tasks
 

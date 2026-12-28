@@ -167,10 +167,12 @@ test("the list is made from the models whose fast mode is asked for the way the 
 });
 
 test("ChatGPT sign-in: the surcharge is counted once whether or not Pi counted it, and other errors are not sent again", async () => {
-	const model = { provider: "openai-codex", id: "gpt-6.2-sol", api: "openai-codex-responses", cost: { input: 2, output: 10, cacheRead: 0, cacheWrite: 0 } } as Model<Api>;
+	const codex = { provider: "openai-codex", id: "gpt-6.2-sol", api: "openai-codex-responses", cost: { input: 2, output: 10, cacheRead: 0, cacheWrite: 0 } } as Model<Api>;
+	const openai = { ...codex, provider: "openai", api: "openai-responses" } as Model<Api>;
 	const sent: Body[] = [];
-	const answer = (counted: number, error?: string) =>
+	const answer = (counted: number, error?: string, model = codex, signedIn = false) =>
 		withFastFallback({
+			isUsingOAuth: () => signedIn,
 			streamSimple: (_m: unknown, _c: unknown, o: { onPayload: (p: unknown, m: unknown) => Promise<unknown> }) => {
 				const out = createAssistantMessageEventStream();
 				void (async () => {
@@ -186,6 +188,9 @@ test("ChatGPT sign-in: the surcharge is counted once whether or not Pi counted i
 			.result();
 	assert.equal((await answer(2)).usage.cost.total, 4);
 	assert.equal((await answer(4)).usage.cost.total, 4);
+	assert.equal((await answer(2, undefined, openai, true)).usage.cost.total, 4, "signed in with ChatGPT under OpenAI");
+	assert.equal((await answer(2, undefined, openai, false)).usage.cost.total, 2, "with a key, what OpenAI said stands");
+	sent.splice(2);
 	assert.deepEqual(sent.map((b) => b.service_tier), ["priority", "priority"]);
 	sent.length = 0;
 	assert.equal((await answer(0, "fetch failed")).stopReason, "error");

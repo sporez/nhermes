@@ -46,11 +46,12 @@ export function fastPayload(model: ModelName, payload: unknown): Record<string, 
 	return how && { ...(payload as Record<string, unknown>), [how.field]: how.value };
 }
 
-/** The surcharge, in the message's cost. OpenAI's API says which speed it ran at, and Pi counts that. */
-function countFast(model: Model<Api>, message: AssistantMessage, price: number): void {
-	if (model.provider === "openai") return;
-	// ChatGPT's answer may say "default" for a fast request, so Pi counts it or not: start again from the normal price.
-	if (model.provider === "openai-codex") calculateCost(model, message.usage);
+/** The surcharge, in the message's cost. `chatgpt`: OpenAI's models over a ChatGPT sign-in, by either of Pi's providers. */
+function countFast(model: Model<Api>, message: AssistantMessage, price: number, chatgpt: boolean): void {
+	// With a key, OpenAI says which speed it ran at, and Pi counts that.
+	if (model.provider === "openai" && !chatgpt) return;
+	// ChatGPT says "default" for a request it ran fast, so Pi may count it or not: start again from the normal price.
+	if (chatgpt) calculateCost(model, message.usage);
 	// Another model took over a refused request, at a speed the answer does not say.
 	else if (message.responseModel && !message.responseModel.startsWith(model.id)) return;
 	const { cost } = message.usage;
@@ -79,10 +80,13 @@ export function withFastFallback(models: Models): Models {
 					return body;
 				},
 			});
+		// Pi's ModelRuntime knows how a provider is signed in; a plain Models does not have it.
+		const signedIn = (models as { isUsingOAuth?(provider: string): boolean }).isUsingOAuth?.(model.provider) === true;
+		const chatgpt = model.provider === "openai-codex" || (model.provider === "openai" && signedIn);
 		const out = createAssistantMessageEventStream();
 		const pass = (e: AssistantMessageEvent) => {
-			if (fast && e.type === "done") countFast(model, e.message, how.price);
-			if (fast && e.type === "error") countFast(model, e.error, how.price);
+			if (fast && e.type === "done") countFast(model, e.message, how.price, chatgpt);
+			if (fast && e.type === "error") countFast(model, e.error, how.price, chatgpt);
 			out.push(e);
 		};
 		const first = send((restsUntil.get(name) ?? 0) <= Date.now());
