@@ -588,6 +588,14 @@ const MIGRATIONS: readonly string[] = [
 	`
 	ALTER TABLE bots ADD COLUMN keys TEXT NOT NULL DEFAULT '[]';
 	`,
+	// 35: each member's scheduled tasks, as it last published them (kept while it is offline)
+	`
+	CREATE TABLE remote_jobs (
+		node_id TEXT PRIMARY KEY,
+		view TEXT NOT NULL,
+		updated_at REAL NOT NULL
+	);
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

@@ -55,6 +55,7 @@ export function federationRoutes(core: Core): Router {
 		return core.sharedMcp.pollEvents(member(q).name, b.server, b.event, obj(b.args), typeof b.cursor === "string" ? b.cursor : null, q.signal);
 	});
 	r.on("POST", "/federation/mcp/changed", (q) => (void core.mcpRoster.refresh(member(q).node_id).catch(() => {}), { ok: true }));
+	r.on("POST", "/federation/jobs/changed", (q) => (void core.jobRoster.refresh(member(q).node_id).catch(() => {}), { ok: true }));
 	r.on("POST", "/federation/introduce", (q) => federationCall(() => (m.introduce(member(q), obj(q.body)), { ok: true })));
 	r.on("POST", "/federation/forget", (q) => federationCall(() => (m.forget(member(q), obj(q.body)), { ok: true })));
 	r.on("POST", "/federation/removed", (q) => (m.removed(member(q)), { ok: true }));

@@ -9,7 +9,8 @@ import type { Members } from "./members.ts";
 
 const log = logger("roster");
 
-const PROFILE_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/;
+/** A profile's name as a member publishes it. */
+export const PROFILE_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
 export type RemoteProfile = { nodeId: string; node: string; profile: string; displayName: string; description: string; model: string; thinking?: ThinkingLevel; reachable: boolean };
 

@@ -2,7 +2,7 @@
 // (Network: "Let other machines manage this machine"). The member sends the same edits this gateway's own
 // panel would, and they run through the same services here: this machine's config.yaml is written by this
 // machine. Settings that point at this machine's files, hosts or credentials stay local. A member's client
-// may read a shared profile's skills and prompt, and this machine's MCP servers, without that switch
+// may read a shared profile's skills, prompt and scheduled tasks, and this machine's MCP servers, without that switch
 // (`/federation/read/*`).
 import type { Core } from "../app.ts";
 import { ApiError } from "../api/errors.ts";
@@ -16,6 +16,7 @@ import { HttpError, obj, type Req, Router } from "../http.ts";
 import { logger } from "../log.ts";
 import { mcpAction, mcpCall, mcpDetail, mcpEdit, mcpList, mcpPatch } from "../mcp/manage.ts";
 import { editorView, ownProfiles, promptView, skillsView } from "../panel/views.ts";
+import { jobRoutes } from "./manage-jobs.ts";
 import type { MemberRow } from "./members.ts";
 import { mcpSignInRoutes } from "./mcp-sign-in.ts";
 import { shareable } from "./roster.ts";
@@ -149,6 +150,8 @@ export function manageRoutes(core: Core): Router {
 	});
 	mcpSignInRoutes(core, r, "/federation/manage/mcp", (q) => `member:${allowed(q).name}`);
 	r.on("POST", "/federation/manage/mcp/:name/:action", (q) => (allowed(q), mcpCall(() => mcpAction(core, q.params.name!, q.params.action!))));
+
+	jobRoutes(core, r, allowed);
 
 	// Reads for a member's client: a profile it can chat with (a shared one; any, when edits are allowed) and this
 	// machine's MCP servers. A test of a server changes nothing.

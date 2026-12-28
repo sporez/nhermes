@@ -447,7 +447,8 @@ Every machine runs the same gateway; together they form one network of equals (`
 - A gateway that moves (another port or IP) tells the other members by itself on its next tick.
 - "Let my other machines manage this one" (in Network settings, off by default; `federation.managed`) lets
   the other members' panels, and the apps connected to them: create, edit and remove this machine's profiles,
-  whoever can use them (`docs/REMOTE-PROFILE-EDITS.md`); turn their skills on and off; read every profile's system
+  whoever can use them (`docs/REMOTE-PROFILE-EDITS.md`); see, run, change, make and delete its scheduled tasks and open
+  their chats; turn their skills on and off; read every profile's system
   prompt; add, edit, remove and test its MCP servers (key values stay here, see `docs/MCP.md`); change its
   gateway settings (defaults, time zone, hidden model providers, permission review, added rules); start,
   answer and cancel provider sign-ins here, and sign this machine out, also with `nhermes auth --machine`

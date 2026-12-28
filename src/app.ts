@@ -29,7 +29,9 @@ import { WakeUps } from "./core/wakeups.ts";
 import { Settings } from "./core/settings.ts";
 import { Members, type MembersOptions } from "./federation/members.ts";
 import { MemberChats } from "./federation/chats.ts";
+import { JobRoster } from "./federation/job-roster.ts";
 import { McpRoster } from "./federation/mcp-roster.ts";
+import { Nudges } from "./federation/nudge.ts";
 import { Roster } from "./federation/roster.ts";
 import { type AgentChange, Engine } from "./engine/engine.ts";
 import { logger } from "./log.ts";
@@ -131,6 +133,9 @@ export type Core = {
 	roster: Roster;
 	/** The MCP servers members share with this machine, last known (docs/MCP-SHARED.md). */
 	mcpRoster: McpRoster;
+	jobRoster: JobRoster;
+	/** Tells the members that this machine's scheduled tasks changed. */
+	jobNudges: Nudges;
 	/** The owner's chats with members' profiles on the client API. */
 	memberChats: MemberChats;
 	secrets: Secrets;
@@ -239,6 +244,13 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	const roster = new Roster(db, members);
 	const mcpRoster = new McpRoster(db, members, () => config.mcp.servers.map((s) => s.name));
 	roster.also(() => mcpRoster.sync());
+	const jobRoster = new JobRoster({ db, members, profiles, sessions: () => sessions!, changed: (node) => hub.publishGlobal({ type: "cron.changed", node }) });
+	roster.also(() => jobRoster.sync());
+	const jobNudges = new Nudges(members, "/federation/jobs/changed");
+	// Only for this machine's own tasks: a member's reach the others from that member.
+	hub.onGlobal((e) => {
+		if (e.type === "cron.changed" && !e.node) jobNudges.all();
+	});
 	const reviewer = new JevReviewer(config, { fetch: options.reviewFetch });
 	const reviewLog = new ReviewLog(db);
 	const updates = new Updates(db, options.updates);
@@ -255,6 +267,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	members.onChange(() => {
 		void roster.sync().then(() => hub.publishGlobal({ type: "profiles.changed" }));
 		sharedMcp?.changed();
+		jobNudges.all();
 	});
 	const approvals = new Approvals(hub, db, config.defaults.approvalTimeoutS * 1000, () => config.defaults.questionTimeoutS * 1000);
 	const models = options.models ?? (await loadModels(config));
@@ -611,6 +624,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		members,
 		roster,
 		mcpRoster,
+		jobRoster,
+		jobNudges,
 		memberChats,
 		secrets,
 		profileKeys,
@@ -628,6 +643,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			sessions!.stopSweep();
 			members.stop();
 			sharedMcp!.close();
+			jobNudges.close();
 			logins.close();
 			mcpSignIns.close();
 			updates.stop();

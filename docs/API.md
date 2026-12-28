@@ -244,10 +244,10 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `logins.answer` | `POST /logins/:id/answer` | | `value` (text, may be empty), `node?`. `{login}`. `conflict` when it is not waiting for an answer; `invalid_params` for a choice that was not offered |
 | `logins.cancel` | `DELETE /logins/:id` | | `node?`. `{login}`; one that has already ended is answered unchanged |
 | `logins.logout` | `DELETE /logins/providers/:provider` | | `node?`. Removes the stored sign-in and cancels an open one. `{loggedOut: true}` |
-| `jobs.list` | `GET /jobs` | | `profileId?`. `{items: [Job]}` |
+| `jobs.list` | `GET /jobs` | | `profileId?`. `{items: [Job]}`: this gateway's tasks, then the network members' (see Scheduled tasks) |
 | `jobs.get` | `GET /jobs/:id` | | `{job}` |
-| `jobs.create` | `POST /jobs` | | `name`, `prompt`, `schedule` (`every 1h`, cron, `at …`), `profileId?`, `timezone?`, `notify?`, `deliver?`, `context?`, `mode?` (`ask`, `smart`, `yolo`, `null` for the profile's), `model?`, `skills?`, `enabled?`. `{job}` |
-| `jobs.update` | `PATCH /jobs/:id` | | The same fields. `{job}` |
+| `jobs.create` | `POST /jobs` | | `name`, `prompt`, `schedule` (`every 1h`, cron, `at …`), `profileId?`, `timezone?`, `notify?`, `deliver?`, `context?`, `mode?` (`ask`, `smart`, `yolo`, `null` for the profile's), `model?`, `skills?`, `enabled?`. `{job}`. With a member's `profileId` the task is made on that machine |
+| `jobs.update` | `PATCH /jobs/:id` | | The same fields. `{job}`. A `profileId` on another machine than the task's is `invalid_params` |
 | `jobs.delete` | `DELETE /jobs/:id` | | `{deleted: true, id}` |
 | `jobs.runs` | `GET /jobs/:id/runs` | | `limit?` (20, at most 200). `{items: [Run]}`, newest first |
 | `jobs.run` | `POST /jobs/:id/run` | | Starts a run now. `{run}` at once; `jobs.changed` follows. `conflict` while one is going |
@@ -1357,9 +1357,20 @@ optional and `server` added.
 
 A job: `{id, name, profileId, prompt, schedule, scheduleDetail: {kind, timezone}, timezone, deliver, notify,
 context, mode, model, skills, enabled, state: "active" | "running" | "paused" | "completed", nextRunAt,
-lastRunAt, lastStatus, lastError, sessionId, createdAt, updatedAt}`. `mode` is the task's own approval mode, set
+lastRunAt, lastStatus, lastError, sessionId, createdAt, updatedAt, node, canChange}`. `mode` is the task's own approval mode, set
 only by the owner (the profile's schedule tools cannot), or `null` for its profile's. A run's card waits, and notifies, until the task comes due again. A run: `{id, jobId, trigger, status,
 startedAt, finishedAt, summary, error, notified, sessionId}`. `sessionId` is the job's chat, where its runs are.
+
+**Other machines' tasks.** `node` is `null` for this gateway's tasks and `{id, name, online}` for a network member's, which that
+machine keeps and runs. Its `id` ends with the machine's name (`disks-4f2a-beta`; read the machine from `node`, not from the id) and its `profileId` is the member profile's id here. They
+are listed as last known: a change there sends `jobs.changed` within about a second, and while the machine is offline
+(`online: false`) they stay listed, with `nextRunAt` `null` once that time has passed and never as `running`.
+
+Without "Let my other machines manage this one" on there, only its shared profiles' tasks are listed, with `canChange: false`
+and no `sessionId`; changing one is `not_allowed`, with a message saying what to turn on. With it, all of them are, and every `jobs.*`
+operation works on them as on this gateway's. A task of a profile that is not shared has a `profileId` that `profiles.list` does not have, and no
+`sessionId`. While the machine cannot be reached, `jobs.get` answers what is known and the rest is `member_offline`. A member's task's chat
+opens like any chat with a member's profile, and is in `sessions.list` once it was opened here.
 
 ## Usage analytics
 

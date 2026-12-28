@@ -5,7 +5,7 @@
 import type { Core } from "../app.ts";
 import type { ApprovalRequest, SessionEvent } from "../core/events.ts";
 import { logger, redact } from "../log.ts";
-import { memberOwns } from "./lookup.ts";
+import { mayUse } from "./lookup.ts";
 import { identifyAttachments } from "./ops/attachments.ts";
 import type { Caller } from "./ops.ts";
 import { approvalJson, itemJson, sessionJson, turnJson, usageJson } from "./shapes/chat.ts";
@@ -123,18 +123,18 @@ export function globalFeed(core: Core) {
 			const row = core.sessions.get(id);
 			if (!row) return emit("session.deleted", { id, profileId: profile });
 			// A member gets its chats' changes either way: the gateway that relays an ephemeral chat lists it nowhere.
-			if (!memberOwns(row, caller) || (row.ephemeral && caller.kind === "owner" && !follows(id))) return;
+			if (!mayUse(core, row, caller) || (row.ephemeral && caller.kind === "owner" && !follows(id))) return;
 			sessionJson(core, row).then(
 				(session) => emit("session.updated", { session }),
 				(error: unknown) => log.debug("session for an event not read", { session: id, error: String(error) }),
 			);
 		};
-		const approval = (r: ApprovalRequest) => (caller.kind === "owner" || memberOwns(core.sessions.get(r.sessionId), caller) ? r : undefined);
+		const approval = (r: ApprovalRequest) => (mayUse(core, core.sessions.get(r.sessionId), caller) ? r : undefined);
 		const offAll = core.hub.subscribeAll((sid, e) => {
 			if (e.type === "approval.requested") {
 				if (approval(e.request)) emit("approval.requested", { approval: approvalJson(e.request) });
 			} else if (e.type === "approval.resolved") {
-				if (caller.kind === "owner" || memberOwns(core.sessions.get(sid), caller)) emit("approval.resolved", { id: e.requestId, sessionId: sid, choice: e.choice, reason: e.reason });
+				if (mayUse(core, core.sessions.get(sid), caller)) emit("approval.resolved", { id: e.requestId, sessionId: sid, choice: e.choice, reason: e.reason });
 			} else if (e.type === "run.started" || e.type === "run.finished" || e.type === "title") {
 				const row = core.sessions.get(sid);
 				if (row) sessionChanged(sid, row.profile);

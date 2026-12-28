@@ -204,7 +204,8 @@ work crosses to another machine, its mode travels with it, and that machine appl
 two. Cards come back to the chat you started.
 
 One switch per machine, "Let my other machines manage this one", decides whether your other machines can
-edit its profiles, sign it in to providers, and send it keys. Hand-configured `peer:` connections, which
+edit its profiles, change its scheduled tasks and use those tasks' chats, sign it in to providers, and send it keys.
+Without it they can only read the scheduled tasks of the profiles it shares, and what their runs said. Hand-configured `peer:` connections, which
 used another gateway's master token, are removed.
 
 ## What stays the same

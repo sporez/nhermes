@@ -480,6 +480,9 @@ try {
 	// A key set on beta only, refused the same way.
 	await a.api("PUT /keys/NAS_API_KEY", { node: "beta", value: "sk-fixture-nas-000000005678" }).catch((error: { code: string; message: string }) => save("error-key-member-refused.json", { error: { code: error.code, message: error.message } }));
 	b.core.members.setManaged(true);
+	// The network's tasks together: alpha's, and one made from here on beta.
+	await a.api("POST /jobs", { name: "Pool check", prompt: "Check the pools", schedule: "0 7 * * *", profileId: "nasbot-beta" });
+	save("jobs-network.json", await a.api("GET /jobs"));
 	save("key-set-member.json", await a.api("PUT /keys/NAS_API_KEY", { node: "beta", value: "sk-fixture-nas-000000005678" }));
 	save("key-set.json", await a.api("PUT /keys/WEATHER_API_KEY", { value: "sk-fixture-weather-000000001234", alsoOn: ["beta"] }));
 	save("key-send.json", await a.api("POST /keys/WEATHER_API_KEY/send", { to: ["beta", "delta"] }));

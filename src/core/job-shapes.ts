@@ -33,8 +33,14 @@ export function jobJson(scheduler: Scheduler, job: JobRow) {
 		sessionId: job.session_id,
 		createdAt: ms(job.created_at),
 		updatedAt: ms(job.updated_at),
+		// This machine's own. A member's task says where it is and whether it can be changed from here (src/federation/job-roster.ts).
+		node: null as { id: string; name: string; online: boolean } | null,
+		canChange: true,
 	};
 }
+
+export type JobJson = ReturnType<typeof jobJson>;
+export type RunJson = ReturnType<typeof runJson>;
 
 export function runJson(run: RunRow, job: JobRow | undefined) {
 	return {

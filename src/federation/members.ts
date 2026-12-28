@@ -395,7 +395,7 @@ export class Members {
 
 	/**
 	 * "Let my other machines manage this one" (off until the owner turns it on): other members may edit its profiles,
-	 * MCP servers and gateway settings, sign it in to model providers, set keys in its secrets.env, and their work
+	 * scheduled tasks, MCP servers and gateway settings, sign it in to model providers, set keys in its secrets.env, and their work
 	 * may ask the owner to change its settings. One switch in place of three (docs/SECURITY.md).
 	 */
 	managed(): boolean {
@@ -403,8 +403,11 @@ export class Members {
 	}
 
 	setManaged(on: boolean): void {
+		const before = this.managed();
 		this.setFlag("federation.managed", on);
 		log.info("management by other machines", { allowed: on });
+		// What the others see of this machine follows the switch.
+		if (before !== on) this.changed();
 	}
 
 	private flag(key: string): boolean {

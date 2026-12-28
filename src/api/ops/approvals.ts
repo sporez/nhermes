@@ -3,7 +3,7 @@
 // The rules themselves are the server's (core/approvals.ts, core/policy.ts); a client only answers what the
 // gateway asked. Every owner socket hears each request and each answer, whoever gave it.
 import { ApiError } from "../errors.ts";
-import { memberOwns, sessionOf } from "../lookup.ts";
+import { mayUse, sessionOf } from "../lookup.ts";
 import type { Op } from "../ops.ts";
 import { approvalJson } from "../shapes/chat.ts";
 
@@ -17,7 +17,7 @@ export const approvalOps: Op[] = [
 		handle: (p, cx) => {
 			const id = p.optStr("sessionId");
 			const all = id ? cx.core.approvals.pendingFor(sessionOf(cx, id).id) : cx.core.approvals.allPending();
-			return { items: all.filter((r) => memberOwns(cx.core.sessions.get(r.sessionId), cx.caller)).map(approvalJson) };
+			return { items: all.filter((r) => mayUse(cx.core, cx.core.sessions.get(r.sessionId), cx.caller)).map(approvalJson) };
 		},
 	},
 	{
@@ -27,7 +27,7 @@ export const approvalOps: Op[] = [
 		handle: (p, cx) => {
 			const id = p.str("id");
 			const request = cx.core.approvals.allPending().find((r) => r.requestId === id);
-			if (!request || !memberOwns(cx.core.sessions.get(request.sessionId), cx.caller)) throw new ApiError("approval_not_found", GONE);
+			if (!request || !mayUse(cx.core, cx.core.sessions.get(request.sessionId), cx.caller)) throw new ApiError("approval_not_found", GONE);
 			const values = p.raw.values;
 			// A question is answered with its values (choice "answer", which may be left out) or dismissed.
 			const choice = request.kind === "question" ? (p.optEnum("choice", ["answer", "dismiss"] as const) ?? (values === undefined ? undefined : "answer")) : p.optEnum("choice", CHOICES);

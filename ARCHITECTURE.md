@@ -340,6 +340,9 @@ delegates and to a member that runs it, and are described in `docs/API.md` "Quic
   also posts a notice into the profile's most recent chat; `notify: never|always|on_error|on_change|agent`
   decides the notification (`agent`: the run calls `notify` itself).
 
+- **Other machines' tasks:** each machine keeps and runs its own. The members publish theirs to each other, and the client
+  API lists them together (`src/federation/job-roster.ts`, `docs/FEDERATION.md` "Scheduled tasks"); a change goes to the task's machine.
+
 Exactly-once is **not** claimed for side effects: Durable request deduplication only guarantees the
 run is not submitted twice.
 

@@ -180,7 +180,11 @@ export class MemberChats {
 			const text = typeof params.text === "string" ? params.text : "";
 			if (text) this.d.sessions().recordRemote(row.id, { prompt: text });
 		}
-		if (op === "sessions.subscribe") this.link(row.remote_node!).subscribed.add(row.id);
+		if (op === "sessions.subscribe") {
+			this.link(row.remote_node!).subscribed.add(row.id);
+			// Asked there before anything here followed the chat (a scheduled task's run, or this gateway restarted since).
+			if (Array.isArray(r.approvals)) for (const a of r.approvals as RemoteApproval[]) void this.ask(row.remote_node!, a);
+		}
 		// The member's own model and reasoning for the chat (it may have chosen its own), for this gateway's answers.
 		const s = r.session as { title?: unknown; model?: { provider?: unknown; id?: unknown }; thinking?: unknown; running?: unknown } | undefined;
 		if (s && typeof s === "object") {

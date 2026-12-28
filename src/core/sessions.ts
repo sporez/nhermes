@@ -205,7 +205,7 @@ export class Sessions {
 	}
 
 	/** Catalogues a chat whose conversation lives on a member, under the id it has there. */
-	registerRemote(id: string, profileName: string, nodeId: string, opts: CreateOptions = {}): SessionRow {
+	registerRemote(id: string, profileName: string, nodeId: string, opts: CreateOptions & { lastActive?: number } = {}): SessionRow {
 		const existing = this.get(id);
 		if (existing) return existing;
 		quickAllowed(opts);
@@ -222,7 +222,7 @@ export class Sessions {
 			opts.title ? "given" : "auto",
 			opts.source ?? "ios",
 			now,
-			now,
+			opts.lastActive ?? now,
 			nodeId,
 			opts.projectId ?? null,
 			opts.projectPrivate ? 1 : 0,

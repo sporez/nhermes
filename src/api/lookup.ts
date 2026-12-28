@@ -1,6 +1,7 @@
 // Which profile, chat or network machine a call names. Profiles and chats are as the caller may see them: the owner
 // sees every profile this gateway lists (its own and the members'), a network member only this machine's
-// shareable profiles and the chats it started.
+// shareable profiles, the chats it started and, where it may manage this machine, the scheduled tasks' chats.
+import type { Core } from "../app.ts";
 import type { Profile } from "../core/profiles.ts";
 import type { SessionRow } from "../core/sessions.ts";
 import { shareable } from "../federation/roster.ts";
@@ -9,9 +10,14 @@ import { memberSource } from "../federation/members.ts";
 import type { Caller, OpContext } from "./ops.ts";
 import type { Params } from "./params.ts";
 
-/** Whether a member may see this chat: one it started (or the owner's, relayed from it). */
-export function memberOwns(row: SessionRow | undefined, caller: Caller): boolean {
+/**
+ * Whether the caller may use this chat. A member: one it started (or the owner's, relayed from it), and a scheduled
+ * task's when this machine lets the others manage it, as they may change what the task does. Only this machine's own
+ * tasks: another member's, opened here, is that member's to allow.
+ */
+export function mayUse(core: Core, row: SessionRow | undefined, caller: Caller): boolean {
 	if (caller.kind === "owner") return true;
+	if (row?.kind === "job" && !row.remote_node && core.members.managed()) return true;
 	return row !== undefined && (row.source === memberSource(caller.member.node_id) || row.source === memberSource(caller.member.node_id, true));
 }
 
@@ -41,10 +47,15 @@ export function profileOf(cx: OpContext, id: string | undefined): Profile {
 	return profile;
 }
 
+/** The chat an id names; the owner opens a member's scheduled task's the same way (src/federation/job-roster.ts). */
+export function chatRow(core: Core, id: string, caller: Caller): SessionRow | undefined {
+	return core.sessions.get(id) ?? (caller.kind === "owner" ? core.jobRoster.chat(id) : undefined);
+}
+
 /** The chat an id names, if the caller may see it. */
 export function sessionOf(cx: OpContext, id: string): SessionRow {
-	const row = cx.core.sessions.get(id);
-	if (!row || !memberOwns(row, cx.caller)) throw new ApiError("session_not_found", `No chat with id ${id}.`);
+	const row = chatRow(cx.core, id, cx.caller);
+	if (!row || !mayUse(cx.core, row, cx.caller)) throw new ApiError("session_not_found", `No chat with id ${id}.`);
 	return row;
 }
 

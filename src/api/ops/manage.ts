@@ -1,4 +1,4 @@
-// The gateway's own settings and upkeep (docs/API.md "Gateway"): settings, keys, scheduled tasks, logs,
+// The gateway's own settings and upkeep (docs/API.md "Gateway"): settings, keys, logs,
 // usage, permission reviews, the profiles' files, and software updates, restart and doctor. The owner only, except that a chat's
 // profile's files (sessions.file) open for the member that started the chat. Keys never come back: a value goes
 // in, and only whether it is set and its last characters come out.
@@ -11,8 +11,7 @@ import { loadAction, pruneActions, runCheck, runRestart, runRollback, runUpdate,
 import { clientAddresses, gatewayToken } from "../../core/connect.ts";
 import { SECRET_NAME } from "../../core/secrets.ts";
 import type { GatewayPatch } from "../../core/settings.ts";
-import { jobJson, ms, runJson } from "../../core/job-shapes.ts";
-import { type JobInput, type NotifyPolicy } from "../../core/scheduler.ts";
+import { ms } from "../../core/job-shapes.ts";
 import { usageReport } from "../../core/usage.ts";
 import { FILE_MAX, insideWorkspace, mimeOf, workspaceRoots } from "../../core/workspaces.ts";
 import { manageCall } from "../../federation/manage-client.ts";
@@ -21,21 +20,11 @@ import { RawBody } from "../../http.ts";
 import { recentLogs } from "../../log.ts";
 import { ApiError } from "../errors.ts";
 import { profileOf, localSession, networkNode } from "../lookup.ts";
-import type { Op, OpContext } from "../ops.ts";
-import { modeParam, type Params } from "../params.ts";
+import { type Op, type OpContext, owner } from "../ops.ts";
+import type { Params } from "../params.ts";
 import { actionJson, gatewaySettingsJson, keyJson, keyUse, piJson, reviewJson, softwareJson } from "../shapes/manage.ts";
 
 const REVIEW_OUTCOMES = ["auto_allowed", "asked", "unavailable"] as const;
-
-function ownerOnly(cx: OpContext): void {
-	if (cx.caller.kind === "member") throw new ApiError("not_allowed", "Only the gateway's owner can do that.");
-}
-
-/** Wraps a handler so a network member is refused before it runs. */
-const owner = (fn: (p: Params, cx: OpContext) => unknown | Promise<unknown>) => (p: Params, cx: OpContext) => {
-	ownerOnly(cx);
-	return fn(p, cx);
-};
 
 // ---- Settings ----
 
@@ -116,39 +105,6 @@ async function keyOf(cx: OpContext, name: string) {
 	const k = (await cx.core.secrets.list()).find((s) => s.name === name);
 	return k ? keyJson(cx.core, k) : { name, set: false, source: "unset", description: "", usedBy: [], hint: null, ...keyUse(cx.core, name), forProfiles: await cx.core.secrets.forProfiles(name) };
 }
-
-// ---- Scheduled tasks ----
-
-function jobPatch(p: Params): Partial<JobInput> {
-	const j: Partial<JobInput> = {};
-	const name = p.optStr("name");
-	if (name !== undefined) j.name = name;
-	const prompt = p.optStr("prompt");
-	if (prompt !== undefined) j.prompt = prompt;
-	const schedule = p.optStr("schedule");
-	if (schedule !== undefined) j.schedule = schedule;
-	const tz = p.optStr("timezone");
-	if (tz !== undefined) j.timezone = tz;
-	const profileId = p.optStr("profileId");
-	if (profileId !== undefined) j.profile = profileId;
-	const notify = p.optStr("notify");
-	if (notify !== undefined) j.notify = notify as NotifyPolicy;
-	const deliver = p.optStr("deliver");
-	if (deliver !== undefined) j.deliver = deliver as JobInput["deliver"];
-	const context = p.optStr("context");
-	if (context !== undefined) j.context = context as JobInput["context"];
-	const mode = modeParam(p);
-	if (mode !== undefined) j.mode = mode;
-	if (p.raw.model === null) j.model = null;
-	else if (p.has("model")) j.model = p.optStr("model") || null;
-	const skills = p.optList("skills");
-	if (skills) j.skills = skills;
-	const enabled = p.optBool("enabled");
-	if (enabled !== undefined) j.enabled = enabled;
-	return j;
-}
-
-const job = (cx: OpContext, id: string) => jobJson(cx.core.scheduler, cx.core.scheduler.require(id));
 
 // ---- Files ----
 
@@ -343,71 +299,6 @@ export const manageOps: Op[] = [
 				active: cx.core.reviewer.active(),
 			};
 		}),
-	},
-	{
-		name: "jobs.list",
-		http: "GET /jobs",
-		handle: owner((p, cx) => {
-			const profileId = p.optStr("profileId");
-			const jobs = cx.core.scheduler.list(profileId ? profileOf(cx, profileId).name : undefined);
-			return { items: jobs.map((j) => jobJson(cx.core.scheduler, j)), nextCursor: null };
-		}),
-	},
-	{ name: "jobs.get", http: "GET /jobs/:id", handle: owner((p, cx) => ({ job: job(cx, p.str("id")) })) },
-	{
-		name: "jobs.create",
-		http: "POST /jobs",
-		handle: owner((p, cx) => {
-			const patch = jobPatch(p);
-			const profile = patch.profile ?? profileOf(cx, undefined).name;
-			const created = cx.core.scheduler.create({ ...patch, profile, name: p.str("name"), prompt: p.str("prompt"), schedule: p.str("schedule") });
-			return { job: job(cx, created.id) };
-		}),
-	},
-	{
-		name: "jobs.update",
-		http: "PATCH /jobs/:id",
-		handle: owner((p, cx) => {
-			const updated = cx.core.scheduler.update(p.str("id"), jobPatch(p));
-			return { job: job(cx, updated.id) };
-		}),
-	},
-	{
-		name: "jobs.delete",
-		http: "DELETE /jobs/:id",
-		handle: owner((p, cx) => {
-			const id = cx.core.scheduler.require(p.str("id")).id;
-			cx.core.scheduler.delete(id);
-			return { deleted: true, id };
-		}),
-	},
-	{
-		name: "jobs.runs",
-		http: "GET /jobs/:id/runs",
-		handle: owner((p, cx) => {
-			const j = cx.core.scheduler.require(p.str("id"));
-			return { items: cx.core.scheduler.runs(j.id, p.optInt("limit", { min: 1, max: 200 }) ?? 20).map((r) => runJson(r, j)), nextCursor: null };
-		}),
-	},
-	{
-		// Answers once the run has started; the app follows `jobs.changed` events for the rest.
-		name: "jobs.run",
-		http: "POST /jobs/:id/run",
-		handle: owner(async (p, cx) => {
-			const j = cx.core.scheduler.require(p.str("id"));
-			const run = await cx.core.scheduler.trigger(j.id);
-			return { run: runJson(run, cx.core.scheduler.require(j.id)) };
-		}),
-	},
-	{
-		name: "jobs.pause",
-		http: "POST /jobs/:id/pause",
-		handle: owner((p, cx) => ({ job: job(cx, cx.core.scheduler.setEnabled(p.str("id"), false).id) })),
-	},
-	{
-		name: "jobs.resume",
-		http: "POST /jobs/:id/resume",
-		handle: owner((p, cx) => ({ job: job(cx, cx.core.scheduler.setEnabled(p.str("id"), true).id) })),
 	},
 	{ name: "files.list", http: "GET /files", handle: owner(listFiles) },
 	{ name: "files.content", http: "GET /files/content", handle: owner((p, cx) => fileAnswer(cx, absolute(p.str("path")))) },

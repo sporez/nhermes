@@ -12,6 +12,10 @@ export async function manageCall<T = Record<string, unknown>>(core: Core, node: 
 		return await core.members.call<T>(m, path, body, method, timeoutMs);
 	} catch (error) {
 		if (error instanceof FederationError && error.status === 401) throw new HttpError(502, `${node} no longer accepts this machine; join it to the network again`);
+		// No answer came (the address and the cause are in the network's own view of the member).
+		if (error instanceof FederationError && error.requestSent !== undefined) {
+			throw new HttpError(502, error.requestSent && method !== "GET" ? `${node} stopped answering, so the change may or may not have been made there.` : `${node} is offline or can't be reached.`);
+		}
 		throw error;
 	}
 }

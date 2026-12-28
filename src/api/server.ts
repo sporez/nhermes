@@ -14,6 +14,7 @@ import { profileOps } from "./ops/profiles.ts";
 import { chatOps } from "./ops/chat.ts";
 import { deviceOps } from "./ops/devices.ts";
 import { gatewayOps } from "./ops/gateway.ts";
+import { jobOps } from "./ops/jobs.ts";
 import { loginOps } from "./ops/logins.ts";
 import { mcpSignInOps } from "./ops/mcp-sign-in.ts";
 import { manageOps } from "./ops/manage.ts";
@@ -58,6 +59,7 @@ export class ClientApi {
 			...mcpSignInOps,
 			...profileOps,
 			...manageOps,
+			...jobOps,
 			...roomOps,
 			...botOps,
 			...deviceOps,

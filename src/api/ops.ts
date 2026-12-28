@@ -8,6 +8,7 @@ import type { SessionRow } from "../core/sessions.ts";
 import type { MemberRow } from "../federation/members.ts";
 import { Router } from "../http.ts";
 import { ApiError } from "./errors.ts";
+import { chatRow } from "./lookup.ts";
 import { Params } from "./params.ts";
 
 /** Who is calling: the owner (the gateway token), or a network member (its pair secret on the encrypted port). */
@@ -51,6 +52,12 @@ export type Op = {
 	handle(p: Params, cx: OpContext): unknown;
 };
 
+/** Wraps a handler so a network member is refused before it runs. */
+export const owner = (fn: (p: Params, cx: OpContext) => unknown) => (p: Params, cx: OpContext) => {
+	if (cx.caller.kind === "member") throw new ApiError("not_allowed", "Only the gateway's owner can do that.");
+	return fn(p, cx);
+};
+
 export class OpTable {
 	private readonly byName = new Map<string, Op>();
 	private readonly router = new Router();
@@ -87,7 +94,7 @@ export class OpTable {
 		if (cx.caller.kind === "member" && !op.members) throw new ApiError("unknown_op", `Unknown operation ${op.name}.`);
 		const p = new Params(raw);
 		if (op.forward && cx.caller.kind === "owner" && typeof p.raw.id === "string") {
-			const row = cx.core.sessions.get(p.raw.id);
+			const row = chatRow(cx.core, p.raw.id, cx.caller);
 			if (row?.remote_node) return op.remote ? op.remote(p, cx, row) : cx.core.memberChats.forward(row, op.name, p.raw);
 		}
 		return op.handle(p, cx);

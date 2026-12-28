@@ -544,6 +544,17 @@ schedules (`model call will be retried`) and a run that ends without completing 
 Automated with faux models in `test/core/model-failures.test.ts`: a stream that ends before its terminal event is
 retried about 2 s later on Pi 1.10.0 and every call carries the timeout. Live: not yet deployed.
 
+## Other machines' scheduled tasks
+
+Automated (2026-12-27, `test/federation/jobs.test.ts`), two linked gateways: each lists the other's tasks with its own and
+follows its changes, and answers only its own; an offline machine's tasks stay, not as running and with no time that has passed, and
+clients are told it went away; making, editing, pausing, running and deleting from the other machine; the run's chat
+opened there, with the card it was already waiting on, its answer and a message sent back; without the switch only the shared
+profiles' tasks, read only, and the chat refused by the owning machine; a chat opened on one machine not reachable through it from a third.
+In the nHermes app the same day, by hand on its test gateways (iPhone Duo and iPad simulators): the
+joined list, a task made on the other machine appearing by itself, one made there from the form, a failed run's chat, and the
+offline and not-allowed states. Not yet on the owner's gateways.
+
 ## Panel
 
 - A tab that finishes loading after you moved to another one (a member slow to answer) no longer draws over

@@ -48,7 +48,8 @@ machine. A web control panel served by every gateway at `/panel` manages the net
 2. **Joining any member joins the whole network.** The member that accepts a join introduces the newcomer
    to everyone else over its existing authenticated links.
 3. **Only the roster and reachability are shared.** Conversations, memory, skills, schedules, secrets
-   and tool execution stay on the machine that owns the profile. No memory sync.
+   and tool execution stay on the machine that owns the profile. No memory sync. (Since 2026-12-27 the others list its
+   scheduled tasks too, see "Scheduled tasks"; the tasks are still kept and run where they are.)
 4. **Credentials are managed by the software.** Pairwise secrets are generated at join, stored in
    `app.sqlite` (`members` table), registered with the log scrubber, and included in backups only with
    `--secrets`. No `tokenEnv` for federation.
@@ -303,6 +304,27 @@ prove they hold the secret in the handshake, the secret never travels, and ECDHE
   the call because it still knows where the others are; any one machine can move. A message can change a
   member's address and port but never remove the port.
 - Hand-listed `peer:` gateways (token in config) are not members and are not covered.
+
+## Scheduled tasks
+
+Each machine keeps and runs its own tasks; an app connected to any member lists all of them (`jobs.list`,
+`src/federation/job-roster.ts`).
+
+- **Listing.** `GET /federation/read/jobs` answers `{managed, jobs}`: the tasks of the profiles this machine shares, or
+  all of its tasks with "Let my other machines manage this one" on. The others fetch it in the roster's rounds and keep
+  the last answer (`remote_jobs`), so an offline machine's tasks stay listed. Only a machine's own tasks are answered,
+  never another member's.
+- **Following.** A task or a run that changes makes its machine nudge the others (`POST /federation/jobs/changed`,
+  `src/federation/nudge.ts`, at most one a second to each); they fetch the list again and tell their clients
+  (`jobs.changed`). A nudge that is lost costs at most the wait for the next round, a minute. Turning the switch on or off nudges too.
+- **Names.** A member's task is `<id>-<node>` here, for the profile `<profile>-<node>`.
+- **Changing.** Making, editing, running, pausing and deleting one goes to `/federation/manage/jobs…` on its machine, under
+  the switch, and through that machine's own scheduler. A task never moves to another machine.
+- **Its chat** (the runs) opens as any chat with that member's profiles does (`src/federation/chats.ts`). It is
+  catalogued here when it is first opened, and needs the switch: without it `sessionId` is `null`, and the owning machine
+  refuses the call (`mayUse` in `src/api/lookup.ts`). A card a run is waiting on is asked here once its chat is open here.
+
+Verified by `test/federation/jobs.test.ts`.
 
 ## Notifications raised by a member
 

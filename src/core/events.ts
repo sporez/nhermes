@@ -85,7 +85,8 @@ export type SessionEvent =
 export type GlobalEvent =
 	| { type: "sessions.changed"; profile: string; sessionId?: string }
 	| { type: "projects.changed" }
-	| { type: "cron.changed" }
+	/** A scheduled task or a run of one changed: here, or on the member `node` (src/federation/job-roster.ts). */
+	| { type: "cron.changed"; node?: string }
 	/** Profiles' settings changed, or a member's list of profiles did. */
 	| { type: "profiles.changed" }
 	/** A provider's sign-in on this machine changed (src/core/logins.ts). */
