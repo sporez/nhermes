@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=1 'test/**/*.test.ts'",
     "test:upstream": "node --test 'test/upstream/*.test.ts'",
+    "fast-models": "node scripts/fast-models.ts",
     "update-pi": "node scripts/update-pi.ts"
   },
   "license": "MIT",

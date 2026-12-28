@@ -12,9 +12,9 @@ const log = logger("roster");
 /** A profile's name as a member publishes it. */
 export const PROFILE_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
-export type RemoteProfile = { nodeId: string; node: string; profile: string; displayName: string; description: string; model: string; thinking?: ThinkingLevel; reachable: boolean };
+export type RemoteProfile = { nodeId: string; node: string; profile: string; displayName: string; description: string; model: string; thinking?: ThinkingLevel; fast: boolean; reachable: boolean };
 
-type Published = { name: string; display_name: string; description: string; model: string; thinking: string };
+type Published = { name: string; display_name: string; description: string; model: string; thinking: string; fast?: boolean };
 
 /** Text from another machine that ends up in prompts: one line, printable, bounded. */
 export function clean(text: unknown, max: number): string {
@@ -36,7 +36,7 @@ export function shareable(profiles: readonly Profile[]): Profile[] {
 }
 
 export function publish(profiles: readonly Profile[]): { profiles: Published[] } {
-	return { profiles: shareable(profiles).map((b) => ({ name: b.name, display_name: b.displayName, description: b.description, model: `${b.model.provider}/${b.model.modelId}`, thinking: b.thinking })) };
+	return { profiles: shareable(profiles).map((b) => ({ name: b.name, display_name: b.displayName, description: b.description, model: `${b.model.provider}/${b.model.modelId}`, thinking: b.thinking, fast: b.fast })) };
 }
 
 export class Roster {
@@ -58,11 +58,11 @@ export class Roster {
 	list(): RemoteProfile[] {
 		const members = new Map(this.members.list().map((m) => [m.node_id, m]));
 		return this.db
-			.all<{ node_id: string; profile: string; display_name: string; description: string; model: string; thinking: string }>("SELECT * FROM remote_profiles ORDER BY node_id, profile")
+			.all<{ node_id: string; profile: string; display_name: string; description: string; model: string; thinking: string; fast: number }>("SELECT * FROM remote_profiles ORDER BY node_id, profile")
 			.flatMap((r) => {
 				const m = members.get(r.node_id);
 				if (!m) return [];
-				return [{ nodeId: r.node_id, node: m.name, profile: r.profile, displayName: r.display_name, description: r.description, model: r.model, thinking: thinkingLevel(r.thinking), reachable: m.reachable }];
+				return [{ nodeId: r.node_id, node: m.name, profile: r.profile, displayName: r.display_name, description: r.description, model: r.model, thinking: thinkingLevel(r.thinking), fast: r.fast === 1, reachable: m.reachable }];
 			});
 	}
 
@@ -88,13 +88,14 @@ export class Roster {
 				this.db.run("DELETE FROM remote_profiles WHERE node_id = ?", m.node_id);
 				for (const b of rows) {
 					this.db.run(
-						"INSERT INTO remote_profiles (node_id, profile, display_name, description, model, thinking, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+						"INSERT INTO remote_profiles (node_id, profile, display_name, description, model, thinking, fast, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 						m.node_id,
 						b.name,
 						clean(b.display_name, 60) || b.name,
 						clean(b.description, 300),
 						clean(b.model, 120),
 						thinkingLevel(b.thinking) ?? "",
+						b.fast === true ? 1 : 0,
 						Date.now() / 1000,
 					);
 				}

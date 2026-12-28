@@ -139,6 +139,8 @@ async function gateway(name: string, port: number, profiles: string, extra = "")
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1", reasoning: true }, { id: "faux-2" }], tokensPerSecond: 200 });
 	const models = withFakeLogins(createModels());
 	models.setProvider(faux.provider);
+	// A model that has fast mode.
+	models.setProvider(fauxProvider({ provider: "openai", models: [{ id: "gpt-6.2-sol", reasoning: true }] }).provider);
 	const core = await createCore(loadConfig(path), { models, reviewFetch: fakeJev, piUpdates: { fetchJson: piFetch, run: piRun } });
 	const server = await startServer(core, { host: "127.0.0.1", port, extraRouters: [adminRoutes(core), federationAdminRoutes(core)] });
 	await core.scheduler.start();

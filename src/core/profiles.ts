@@ -26,6 +26,8 @@ export type Profile = {
 	instructions: string;
 	model: { provider: string; modelId: string };
 	thinking: ThinkingLevel;
+	/** Its chats are answered fast where the model can (Sessions.fast). */
+	fast: boolean;
 	toolGroups: string[];
 	globalSkills: string[];
 	disabledSkills: string[];
@@ -70,6 +72,7 @@ function remoteProfile(r: RemoteProfile, config: Config): Profile {
 		instructions: "",
 		model,
 		thinking: r.thinking ?? config.defaults.thinking,
+		fast: r.fast,
 		toolGroups: [],
 		globalSkills: [],
 		disabledSkills: [],
@@ -179,6 +182,7 @@ export class Profiles {
 			instructions,
 			model,
 			thinking: o.thinking ?? b.thinking ?? this.config.defaults.thinking,
+			fast: b.fast === true,
 			toolGroups: b.tools ?? DEFAULT_TOOL_GROUPS,
 			globalSkills,
 			disabledSkills: o.disabledSkills ?? [],

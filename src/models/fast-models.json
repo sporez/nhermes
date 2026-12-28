@@ -1,0 +1,37 @@
+{
+	"openai": {
+		"gpt-4.1": 1.75,
+		"gpt-4.1-mini": 1.75,
+		"gpt-4o": 1.7,
+		"gpt-4o-mini": 1.67,
+		"gpt-5.1": 2,
+		"gpt-5.2": 2,
+		"gpt-5.3-codex": 2,
+		"gpt-5.4": 2,
+		"gpt-5.4-mini": 2,
+		"gpt-5.5": 2.5,
+		"gpt-5.6": 2,
+		"gpt-5.6-luna": 2,
+		"gpt-5.6-sol": 2,
+		"gpt-5.6-terra": 2,
+		"gpt-6-astra": 2,
+		"gpt-6-astra-healthcare": 2,
+		"gpt-6-luna": 2,
+		"gpt-6-luna-healthcare": 2,
+		"gpt-6-sol": 2,
+		"gpt-6.1-sol": 2,
+		"gpt-6.1-sol-healthcare": 2,
+		"gpt-6.1-terra": 2,
+		"gpt-6.1-terra-healthcare": 2,
+		"gpt-6.2-astra": 2,
+		"gpt-6.2-astra-healthcare": 2,
+		"gpt-6.2-sol": 2,
+		"gpt-6.2-sol-healthcare": 2,
+		"gpt-6.3-astra": 2,
+		"gpt-6.3-astra-healthcare": 2
+	},
+	"anthropic": {
+		"claude-fable-5-2": 2,
+		"claude-opus-5-5": 2
+	}
+}

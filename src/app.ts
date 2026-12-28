@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Models } from "@earendil-works/pi-ai";
 import { defineExtension, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import { type AgentDeps, fullGroundRules, guardExtension, personaExtension, type PromptPart, workMode } from "./agent/extensions.ts";
+import { type AgentDeps, fastExtension, fullGroundRules, guardExtension, personaExtension, type PromptPart, workMode } from "./agent/extensions.ts";
 import { type Config, scrubbedShellEnv } from "./config.ts";
 import { Approvals } from "./core/approvals.ts";
 import { Attachments, type PdfRenderer } from "./core/attachments.ts";
@@ -499,6 +499,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		...features.flatMap((f) => f.extensions ?? []),
 		mcpTools.extension(),
 		guardExtension(deps),
+		fastExtension(() => sessions!),
 	];
 	const engine = await Engine.open(
 		{

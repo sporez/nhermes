@@ -186,12 +186,12 @@ export class MemberChats {
 			if (Array.isArray(r.approvals)) for (const a of r.approvals as RemoteApproval[]) void this.ask(row.remote_node!, a);
 		}
 		// The member's own model and reasoning for the chat (it may have chosen its own), for this gateway's answers.
-		const s = r.session as { title?: unknown; model?: { provider?: unknown; id?: unknown }; thinking?: unknown; running?: unknown } | undefined;
+		const s = r.session as { title?: unknown; model?: { provider?: unknown; id?: unknown }; thinking?: unknown; fast?: unknown; running?: unknown } | undefined;
 		if (s && typeof s === "object") {
 			if (typeof s.running === "boolean") this.setRunning(row.id, s.running);
 			const { provider, id } = s.model ?? {};
 			const model = typeof provider === "string" && provider && typeof id === "string" && id ? `${provider}/${id}`.slice(0, 200) : undefined;
-			this.d.sessions().recordRemote(row.id, { model, thinking: thinkingLevel(s.thinking), title: typeof s.title === "string" ? s.title : undefined });
+			this.d.sessions().recordRemote(row.id, { model, thinking: thinkingLevel(s.thinking), fast: typeof s.fast === "boolean" ? s.fast : undefined, title: typeof s.title === "string" ? s.title : undefined });
 		}
 		return localize(r, profile);
 	}

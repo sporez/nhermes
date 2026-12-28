@@ -1,6 +1,7 @@
 // Chat commands: the built-ins a chat runs itself (/compact, /usage, /status) and a profile's skills, which
 // become a prompt that has the profile load and follow the skill. Shared by the API layers.
 import type { Engine } from "../engine/engine.ts";
+import { hasFast } from "../models/fast.ts";
 import type { Skills } from "../skills/skills.ts";
 import type { Profile } from "./profiles.ts";
 import type { Sessions } from "./sessions.ts";
@@ -50,7 +51,7 @@ export async function runCommand(d: CommandDeps, profile: Profile, sessionId: st
 		case "status": {
 			const agent = await d.engine.agentModel(row.conversation_id);
 			const model = agent.model ? `${agent.model.provider}/${agent.model.modelId}` : "none";
-			return { kind: "output", text: `Profile ${row.profile} · model ${model} · reasoning ${agent.thinking} · ${d.sessions.isRunning(sessionId) ? "running" : "idle"}` };
+			return { kind: "output", text: `Profile ${row.profile} · model ${model} · reasoning ${agent.thinking}${agent.model && d.sessions.fast(row) && hasFast({ provider: agent.model.provider, id: agent.model.modelId }) ? " · fast" : ""} · ${d.sessions.isRunning(sessionId) ? "running" : "idle"}` };
 		}
 		default:
 			throw new CommandError(`Unknown command /${name}.`);

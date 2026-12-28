@@ -1,6 +1,7 @@
 // The models a profile can use (docs/API.md "Models"): what the gateway's providers offer, minus the providers the
 // owner hid, grouped by provider, with what each model can do.
 import { THINKING_LEVELS } from "../../config.ts";
+import { hasFast } from "../../models/fast.ts";
 import { pickableModels } from "../../models/pickable.ts";
 import { profileOf } from "../lookup.ts";
 import type { Op } from "../ops.ts";
@@ -26,6 +27,7 @@ export const modelOps: Op[] = [
 						name: m.name ?? m.id,
 						reasoning: m.reasoning === true,
 						thinkingLevels: m.reasoning === true ? THINKING_LEVELS : ["off"],
+						fast: hasFast(m),
 						input: m.input,
 						contextWindow: m.contextWindow ?? 0,
 					})),

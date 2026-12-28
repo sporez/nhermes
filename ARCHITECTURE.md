@@ -58,7 +58,7 @@ for Mac, iPhone and iPad speaks.
 
 | Concept | What it is | Where it lives |
 |---|---|---|
-| **Profile** | A persistent agent identity: name, display name, instructions (SOUL), default model + thinking level, tool groups, skills, execution target (local dir or SSH host), approval policy, memory scope, optional peer URL | `config.yaml` (`profiles:`); per-profile skill toggles in `app.sqlite` |
+| **Profile** | A persistent agent identity: name, display name, instructions (SOUL), default model + thinking level (and fast mode), tool groups, skills, execution target (local dir or SSH host), approval policy, memory scope, optional peer URL | `config.yaml` (`profiles:`); per-profile skill toggles in `app.sqlite` |
 | **Session** | One conversation belonging to one profile. Kinds: `chat` (the owner's), `job` (scheduled runs), `delegate` (work another profile asked for), `room` (a profile's own session for a group chat thread), `bot` and `bot-work` (a persistent bot's chat and background looks); the app's chat list leaves out `delegate` and `room` sessions unless one waits for an approval (the panel lists them) | A Pi Durable conversation, plus an `app.sessions` row (profile, title, kind, timestamps, preview, archived/pinned) |
 | **Run** | One answered input: a Durable submission and the turns it took | Durable (`pi.inbox`, tasks, entries). We only keep ids |
 | **Job** | A schedule with a prompt, target profile, optional model/skills, notification policy | `app.jobs`, `app.job_runs` |

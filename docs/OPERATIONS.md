@@ -94,6 +94,15 @@ Naming sends the start of your opening message to that model, with known secrets
 is unclear, it may also use the next message. These extra requests can incur charges. The title model
 gets no attachments, tool output or profile replies. Chats you name yourself keep their titles.
 
+### Fast mode
+
+Some OpenAI and Anthropic models can answer faster for about twice the price. Turn it on for one chat in the app's model
+picker, or for all of a profile's chats in its settings (app or panel) or with `fast: true` in its config entry; it is off
+by default. Scheduled tasks and bots stay at normal speed unless you turn it on in the task's or the bot's own chat. With a
+ChatGPT sign-in it uses up the plan's allowance faster. If the provider refuses a fast request, the answer comes at normal
+speed. Which models have it comes with the software: `npm run update-pi` refreshes the list from
+models.dev (`npm run fast-models` does only that).
+
 ### Suggested replies
 
 In the panel, open **Gateway → Suggested replies** and turn on **Suggest a reply in the app's message box**. When
@@ -216,7 +225,7 @@ analytics; and browse the profiles' workspaces read-only. The nHermes app has sc
 the panel covers most of the rest.
 
 Profiles with the `self` tool group can make these edits too, each one shown to you as an approval card with
-the change as a diff. Any such profile can change its own description, instructions, model, thinking, global
+the change as a diff. Any such profile can change its own description, instructions, model, thinking, fast mode, global
 skill opt-ins and its own skills (`__KEEP_DIR_PROFILES__/<name>/skills`). A profile with the **Manage nHermes** tool group
 (`gateway`; older configs' `trusted: true` becomes it at startup) can also edit, add and remove
 other profiles, change gateway defaults, time zone, ground rules, hidden model providers and Jev settings,

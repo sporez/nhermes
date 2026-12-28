@@ -38,6 +38,8 @@ export type ProfileConfig = {
 	/** "provider/modelId"; the model id may itself contain "/". */
 	model?: string;
 	thinking?: ThinkingLevel;
+	/** Its chats ask for faster answers at a higher price, on the models that have it (src/models/fast.ts). */
+	fast?: boolean;
 	/** Tool groups (see src/tools/index.ts). */
 	tools?: string[];
 	/** Global skill names this profile may use; "*" for all. Per-profile skills in __KEEP_DIR_PROFILES__/<name>/skills are always on. */
@@ -296,6 +298,7 @@ function parseProfile(raw: unknown, i: number): ProfileConfig {
 	const where = `profile "${name}"`;
 	const thinking = str(r.thinking, `${where}.thinking`);
 	if (thinking && !THINKING_LEVELS.includes(thinking as ThinkingLevel)) throw new ConfigError(`${where}.thinking is invalid`);
+	if (r.fast !== undefined && typeof r.fast !== "boolean") throw new ConfigError(`${where}.fast must be true or false`);
 	const model = str(r.model, `${where}.model`);
 	if (model) splitModel(model);
 	const ap = asRecord(r.approvals, `${where}.approvals`);
@@ -331,6 +334,7 @@ function parseProfile(raw: unknown, i: number): ProfileConfig {
 		soulFile: str(r.soulFile, `${where}.soulFile`),
 		model,
 		thinking: thinking as ThinkingLevel | undefined,
+		fast: r.fast,
 		tools: strList(r.tools, `${where}.tools`),
 		skills: strList(r.skills, `${where}.skills`),
 		sharedMemory: strList(r.sharedMemory, `${where}.sharedMemory`),

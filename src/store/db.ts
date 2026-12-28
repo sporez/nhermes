@@ -596,6 +596,12 @@ const MIGRATIONS: readonly string[] = [
 		updated_at REAL NOT NULL
 	);
 	`,
+	// 36: fast mode: a chat's own choice (null: its profile's), and what a member last reported for its chats and profiles
+	`
+	ALTER TABLE sessions ADD COLUMN fast INTEGER;
+	ALTER TABLE sessions ADD COLUMN remote_fast INTEGER;
+	ALTER TABLE remote_profiles ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

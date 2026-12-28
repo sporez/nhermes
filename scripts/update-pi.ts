@@ -1,12 +1,13 @@
 // Moves this checkout to the newest Pi and tries it, so that gateways get it as an ordinary software update:
 //   npm run update-pi             pins the release, installs it, runs the checks, and leaves the change to look at
 //   npm run update-pi -- --push   the same, then commits and pushes (main is the release channel)
-// It writes package.json, the lockfile, UPSTREAM.md and fetch-upstream.sh, and moves reference/pi to the release.
+// It writes package.json, the lockfile, UPSTREAM.md, fetch-upstream.sh and the list of models with fast mode, and moves reference/pi to the release.
 // A failing check stops it before anything is committed: the code may need a change for the new Pi first.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { compareVersions, installedPi, npmCommand, PI_PACKAGES, pinnedPi } from "../src/core/pi-boot.ts";
+import { FAST_MODELS_FILE, writeFastModels } from "./fast-models.ts";
 import { newestPi, NOTES } from "../src/core/pi-updates.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -69,6 +70,9 @@ async function main(push: boolean): Promise<void> {
 	show("npm", "install", "--no-audit", "--no-fund", "--loglevel=error");
 	if (installedPi(ROOT) !== version) throw new Error(`npm did not install Pi ${version} for all six packages.`);
 
+	// Not a reason to stop: the list it has still holds.
+	await writeFastModels().catch((error: unknown) => say(`The list of models with fast mode was not refreshed: ${error instanceof Error ? error.message : String(error)}\nTry again with npm run fast-models.`));
+
 	const changes = `git -C reference/pi diff v${from} v${version} -- 'packages/*/CHANGELOG.md'`;
 	for (const script of ["typecheck", "test:upstream", "test"]) {
 		say(`npm run ${script}`);
@@ -79,7 +83,7 @@ async function main(push: boolean): Promise<void> {
 		}
 	}
 	if (!push) return say(`Pi ${version} is in place and every check passed. Look at the changes (${changes}), then commit and push; gateways take it with their next software update.`);
-	show("git", "commit", "--quiet", "-m", `build(engine): Pi ${version}`, "--", ...PIN_FILES, "package-lock.json");
+	show("git", "commit", "--quiet", "-m", `build(engine): Pi ${version}`, "--", ...PIN_FILES, "package-lock.json", FAST_MODELS_FILE);
 	say(`Pushing:\n${read("git", "log", "--oneline", "@{u}..HEAD")}`);
 	show("git", "push", "--quiet");
 	say(`Pushed. Gateways take Pi ${version} with their next software update.`);

@@ -4,6 +4,7 @@
 import { configView } from "../admin.ts";
 import { builtInGroundRules, personaParts, personaText } from "../agent/extensions.ts";
 import type { Core } from "../app.ts";
+import { hasFast } from "../models/fast.ts";
 import { type Profile, DEFAULT_TOOL_GROUPS } from "../core/profiles.ts";
 
 /** Profiles this gateway owns and edits: not members' profiles, not `peer:` entries. */
@@ -12,23 +13,27 @@ export function ownProfiles(c: Core): Profile[] {
 }
 
 /** Hidden providers stay out except for models in use by a profile, chat titles, suggested replies or the gateway default. */
-export async function modelChoices(c: Core): Promise<{ models: string[]; providers: { name: string; models: number; shown: boolean }[] }> {
+export async function modelChoices(c: Core): Promise<{ models: string[]; fastModels: string[]; providers: { name: string; models: number; shown: boolean }[] }> {
 	const all = await c.models.getAvailable();
 	const hidden = new Set(c.config.modelLists.hide);
 	const inUse = new Set([c.config.defaults.model, ...c.profiles.list().filter((b) => !b.remote).map((b) => `${b.model.provider}/${b.model.modelId}`)]);
 	for (const job of [c.config.chatTitles, c.config.replySuggestions]) if (job.model) inUse.add(job.model);
 	const models = all.map((m) => `${m.provider}/${m.id}`).filter((m) => !hidden.has(m.slice(0, m.indexOf("/"))) || inUse.has(m));
+	const fastModels = all.filter(hasFast).map((m) => `${m.provider}/${m.id}`).filter((m) => models.includes(m));
 	const providers = [...new Set(all.map((m) => m.provider))].sort().map((name) => ({ name, models: all.filter((m) => m.provider === name).length, shown: !hidden.has(name) }));
-	return { models, providers };
+	return { models, fastModels, providers };
 }
 
 /** Everything the profile editor needs for this gateway's profiles. */
 export async function editorView(c: Core) {
 	const view = configView(c);
 	const own = new Set(ownProfiles(c).map((b) => b.name));
+	const { models, fastModels } = await modelChoices(c);
 	return {
 		toolGroups: view.toolGroups,
-		models: (await modelChoices(c)).models,
+		models,
+		/** Those of `models` that have fast mode. */
+		fastModels,
 		profiles: view.profiles.filter((b) => own.has(b.name)),
 		spaces: [...new Set(c.config.profiles.flatMap((b) => b.sharedMemory ?? []))].sort(),
 		/** The keys in Keys a profile can be given for its web requests (its `secrets:` list); never a value. */

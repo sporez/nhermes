@@ -133,7 +133,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `sessions.list` | `GET /sessions` | | `profileId?`, `projectId?` (intersects the other filters), `source?` (only chats started with that `source`, across all profiles unless `profileId` is given; feature `sessions.quick`), `archived?` (`exclude` default, `only`, `include`; `include` when `q` is given), `order?` (`recent` default: pinned first, then last active; `created`), `kinds?`, `q?` (title and preview), `limit?` (50, at most 200), `cursor?`. `{items: [Session], total, nextCursor}`. Without `kinds`, group-chat and delegated sessions are left out, except one with an approval waiting. An ephemeral chat is never listed (see Quick chats) |
 | `sessions.get` | `GET /sessions/:id` | yes | `{session}` |
 | `sessions.create` | `POST /sessions` | yes | `profileId?` (the default profile), `title?`, `source?`, `projectId?`, `projectPrivate?`, `mode?` (`ask`, `smart` or `yolo`: the chat's own mode, as in `sessions.update`), `ephemeral?` (default `false`), `context?` (default `true`; both under Quick chats). `{session}`. A member may pass `kind: "room"` and `relay`, and passes `mode` as the mode the work ran in on its side; the work runs in the stricter of that and this machine's profile's mode |
-| `sessions.update` | `PATCH /sessions/:id` | yes | Any of `title`, `pinned`, `archived`, `projectId` (null to detach), `projectPrivate`, `model` (`"provider/id"` or `{provider, id}`), `thinking`, `mode` (`ask`, `smart`, `yolo`, or `null` for the profile's), `ephemeral: false` (Keep, see Quick chats). `{session}`. A member may change title, model and thinking, keep the chat, or enable project relay on its own relayed owner chat (see Projects) |
+| `sessions.update` | `PATCH /sessions/:id` | yes | Any of `title`, `pinned`, `archived`, `projectId` (null to detach), `projectPrivate`, `model` (`"provider/id"` or `{provider, id}`), `thinking`, `fast` (true or false, see Fast mode), `mode` (`ask`, `smart`, `yolo`, or `null` for the profile's), `ephemeral: false` (Keep, see Quick chats). `{session}`. A member may change title, model, thinking and fast, keep the chat, or enable project relay on its own relayed owner chat (see Projects) |
 | `sessions.delete` | `DELETE /sessions/:id` | yes | `{deleted: true}`. The profile, its memory and its jobs are untouched |
 | `sessions.turns` | `GET /sessions/:id/turns` | yes | `limit?` (50, at most 500), `cursor?`. `{items: [Turn], nextCursor}`: the newest turns, oldest first; `nextCursor` names the page before |
 | `sessions.subscribe` | socket only | yes | `id`, `limit?`, `afterSeq?`. See Following a chat |
@@ -268,7 +268,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `presence.set` | socket only | | `chats`: the ids of the chats in front of the owner on this device now, empty for none. `{chats}`. See Presence |
 | `approvals.list` | `GET /approvals` | yes | `sessionId?`. `{items: [Approval]}`, oldest first |
 | `approvals.answer` | `POST /approvals/:id` | yes | `choice`: one of the request's `choices`; for a question, `values` (with `choice` `answer`, which may be left out) or `choice: "dismiss"`. `{answered: true}`; `approval_not_found` when it is no longer waiting; `invalid_params` for values that don't fit the questions |
-| `models.list` | `GET /models` | yes | `profileId?`. `{providers: [{id, name, models: [{id, name, reasoning, thinkingLevels, input, contextWindow}]}], current: {provider, id}}` |
+| `models.list` | `GET /models` | yes | `profileId?`. `{providers: [{id, name, models: [{id, name, reasoning, thinkingLevels, fast, input, contextWindow}]}], current: {provider, id}}` |
 
 ## Chats with a member's profile
 
@@ -279,7 +279,7 @@ member's approval requests are asked here, as `approval.requested` events like a
 description that starts with `from <machine>:`. Uploads into such a chat are kept on the member.
 
 - `mode` cannot be set for such a chat (`not_allowed`): its approvals are the member's.
-- The profile's `thinking` and the chat's `model` and `thinking` are the member's: a model or reasoning change is
+- The profile's `thinking` and `fast` and the chat's `model`, `thinking` and `fast` are the member's: a change to one is
   checked and kept there, and the chat then reports what the member last said for it.
 - When the link to the member drops, a followed chat gets `session.stale`: subscribe again.
 - While the member is offline, calls about its chats answer `member_offline`; the chat list still shows
@@ -291,7 +291,7 @@ description that starts with `from <machine>:`. Uploads into such a chat are kep
 {
   "id": "nasbot-beta", "name": "nasbot", "displayName": "NAS profile", "description": "…",
   "isDefault": false, "kind": "member", "node": {"id": "…", "name": "beta", "online": true},
-  "model": {"provider": "openai", "id": "gpt-5.5"}, "thinking": "medium", "approvals": {"mode": "smart"},
+  "model": {"provider": "openai", "id": "gpt-5.5"}, "thinking": "medium", "fast": false, "approvals": {"mode": "smart"},
   "toolGroups": [], "skillCount": 0, "audience": "network", "avatar": null
 }
 ```
@@ -299,7 +299,7 @@ description that starts with `from <machine>:`. Uploads into such a chat are kep
 `kind` is `local` (this gateway's) or `member` (a network member's, `node` set). `audience` is who can use it
 besides the owner: `me`, `profiles` (this machine's profiles) or `network` (also other machines' profiles, the default);
 an edit takes `audience`. `toolGroups` and `skillCount` are a local profile's. `thinking` is one of
-`off`, `minimal`, `low`, `medium`, `high`, `xhigh`. `avatar` is reserved.
+`off`, `minimal`, `low`, `medium`, `high`, `xhigh`. `fast` is whether its chats ask for fast answers (see Fast mode). `avatar` is reserved.
 
 With feature `logins`, a local profile whose model's provider cannot be used also has
 `signIn: {provider, name, reason, kind}` (absent otherwise): `provider` and `name` are the provider's id and
@@ -329,7 +329,7 @@ Provider sign-ins). `kind` is `key` for all of these:
   "id": "20261022_101500_ab12cd", "profileId": "main", "kind": "chat", "title": "Plans", "preview": "…",
   "source": "app", "createdAt": 1761139200000, "lastActiveAt": 1761139260000, "messageCount": 4,
   "running": false, "archived": false, "pinned": true, "model": {"provider": "faux", "id": "faux-2"},
-  "thinking": "low", "mode": null, "effectiveMode": "smart", "approvalsWaiting": 0,
+  "thinking": "low", "fast": false, "mode": null, "effectiveMode": "smart", "approvalsWaiting": 0,
   "parentId": null, "jobId": null,
   "projectId": null, "projectPrivate": false, "ephemeral": false, "context": true,
   "wakeUps": [{"id": "162", "at": 1761146400000, "note": "Read the logs again.", "setAt": 1761139260000}]
@@ -342,6 +342,18 @@ profile's. `mode` is the chat's own approval mode (`ask`, `smart`, `yolo`), set 
 restarts, or `null` to follow its profile; `effectiveMode` is the one that applies (`mode`, else the profile's;
 delegated work also runs no looser than the profiles it passed through, see Approvals). In YOLO the always-ask list and changes to the gateway
 still ask, and the gateway's own files stay refused.
+
+### Fast mode
+
+Some models of OpenAI (with a key or a ChatGPT sign-in) and Anthropic answer faster for about twice the price;
+`models.list` marks them `fast: true`. A profile's `fast` setting is what its chats follow, and `sessions.update` with
+`fast` gives one chat its own choice, from its next model call. The session's `fast` is the choice that applies. It says
+nothing about the model: on one without fast mode it has no effect, and it holds again when the chat moves back, so show the
+switch only for a model marked `fast`.
+
+A scheduled task's chat, a bot's chat and the work either hands on do not follow the profile: they are fast only when that
+chat was set to be. (Work handed to a profile on another machine follows that profile.) When the provider will not run a request fast (a limit, or an account without it), the gateway sends it
+at normal speed in the same turn, and does not ask that model for fast again for ten minutes. Costs include the surcharge.
 
 `wakeUps` (feature `wakeups`) are the chat's pending wake-ups, soonest first; empty when there are none. A profile
 sets one with its `wake_me` tool to be woken later in the same chat instead of waiting in a shell: at `at` its
@@ -896,14 +908,14 @@ opportunityId, cycleId}`, `kind` one of `created`, `cycle`, `nothing`, `opportun
 
 `profiles.settings` answers `{profileId, config, effective, editableKeys, choices}`: `config` is the profile's entry as the
 gateway keeps it, `effective` what is in force (`displayName`, `description`, `model` as `provider/id`,
-`thinking`, `tools`, `approvals`, `recentChats`, `audience`, `default`, `instructions`,
-`instructionsFrom`), `editableKeys` what may be changed from here, and `choices` the models, tool groups and
+`thinking`, `fast`, `tools`, `approvals`, `recentChats`, `audience`, `default`, `instructions`,
+`instructionsFrom`), `editableKeys` what may be changed from here, and `choices` the models (`fastModels`: those with fast mode), tool groups and
 shared memory spaces to pick from, and for this gateway's profiles the keys it can be given (`keys`, see Keys for profiles and bots). For a member's profile it comes from that machine, which shows only what members
 may change (never its host, workspace or keys), and changes need its "Let my other machines manage this
 one" switch (`not_allowed` until it is on). Without the switch a client can still read a shared profile's skills
 (`profiles.skills`) and prompt (`profiles.prompt`), list that machine's MCP servers and test one.
 
-`profiles.choices` answers `{node, machines, models, toolGroups, spaces, defaults, editableKeys}`: `node` is the
+`profiles.choices` answers `{node, machines, models, fastModels, toolGroups, spaces, defaults, editableKeys}`: `node` is the
 machine the choices are for, `machines` this gateway and its network members (`[{name, self, online}]`) to
 pick from, and `defaults` what a new profile there gets for the settings it leaves out (`{model, thinking,
 approvals, tools, recentChats}`).

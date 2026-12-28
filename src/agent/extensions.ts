@@ -2,7 +2,7 @@
 // `guard` approval hook. Both resolve the profile from the conversation at each use, so editing a profile
 // applies to all its sessions on their next request.
 import type { Context } from "@earendil-works/chord/context";
-import { defineExtension, type Extension, hook, section, ToolTask } from "@earendil-works/pi-durable";
+import { defineExtension, type Extension, GenerationTask, hook, section, ToolTask } from "@earendil-works/pi-durable";
 import type { ApprovalMode, Config } from "../config.ts";
 import type { Approvals } from "../core/approvals.ts";
 import { type ProfileKeys, listOf, siteName } from "../core/profile-keys.ts";
@@ -13,6 +13,7 @@ import type { JevReviewer, ReviewLog, ReviewRequest } from "../core/review.ts";
 import type { SessionRow, Sessions } from "../core/sessions.ts";
 import type { TranscriptRow } from "../core/transcript.ts";
 import { logger, redact } from "../log.ts";
+import { fastPayload } from "../models/fast.ts";
 
 const log = logger("guard");
 
@@ -181,6 +182,22 @@ export function personaExtension(deps: AgentDeps): Extension {
 				},
 				{ tag: false },
 			),
+		],
+	});
+}
+
+/** Asks for fast answers in the chats that want them (src/models/fast.ts). */
+export function fastExtension(sessions: () => Sessions): Extension {
+	return defineExtension({
+		name: "fast",
+		hooks: [
+			hook(GenerationTask, {
+				beforeProviderRequest: ({ model, payload }, api) => {
+					const row = sessions().byConversation(api.conversationId as number);
+					const fast = row && sessions().fast(row) ? fastPayload(model, payload) : undefined;
+					return fast && { payload: fast };
+				},
+			}),
 		],
 	});
 }

@@ -13,7 +13,7 @@ export type EditorEntry = Editor["profiles"][number];
 const ms = (seconds: number | null | undefined): number | null => (seconds ? Math.round(seconds * 1000) : null);
 
 /** What an editor needs for one profile: its settings, what they come to, and the choices it picks from. */
-export function settingsJson(profileId: string, entry: EditorEntry, choices: Pick<Editor, "models" | "toolGroups" | "spaces"> & Partial<Pick<Editor, "keys">>, editableKeys: string[]) {
+export function settingsJson(profileId: string, entry: EditorEntry, choices: Pick<Editor, "models" | "fastModels" | "toolGroups" | "spaces"> & Partial<Pick<Editor, "keys">>, editableKeys: string[]) {
 	const { instructionsFrom, ...effective } = entry.effective;
 	const { peer: _peer, ...rest } = effective;
 	return {
@@ -22,13 +22,13 @@ export function settingsJson(profileId: string, entry: EditorEntry, choices: Pic
 		effective: { ...rest, instructionsFrom },
 		editableKeys,
 		// A member's choices have no keys: its profiles get keys in its own settings.
-		choices: { models: choices.models, toolGroups: choices.toolGroups, spaces: choices.spaces, ...(choices.keys ? { keys: choices.keys } : {}) },
+		choices: { models: choices.models, fastModels: choices.fastModels, toolGroups: choices.toolGroups, spaces: choices.spaces, ...(choices.keys ? { keys: choices.keys } : {}) },
 	};
 }
 
 /** What a new profile's editor picks from on one machine, and what the profile gets for what it leaves out. */
-export function choicesJson(node: string, machines: { name: string; self: boolean; online: boolean }[], view: Pick<Editor, "models" | "toolGroups" | "spaces" | "defaults">, editableKeys: string[]) {
-	return { node, machines, models: view.models, toolGroups: view.toolGroups, spaces: view.spaces, defaults: view.defaults, editableKeys };
+export function choicesJson(node: string, machines: { name: string; self: boolean; online: boolean }[], view: Pick<Editor, "models" | "fastModels" | "toolGroups" | "spaces" | "defaults">, editableKeys: string[]) {
+	return { node, machines, models: view.models, fastModels: view.fastModels, toolGroups: view.toolGroups, spaces: view.spaces, defaults: view.defaults, editableKeys };
 }
 
 export function toolGroupsJson(core: Core) {

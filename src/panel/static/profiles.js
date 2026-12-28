@@ -12,10 +12,10 @@ async function loadRemote() {
 
 /** Where a profile lives and what its editor may offer: this machine, or a member that allows edits. */
 function localCtx() {
-	return { node: null, base: "", models: state.models, toolGroups: state.toolGroups, profiles: state.profiles, reload: loadState };
+	return { node: null, base: "", models: state.models, fastModels: state.fastModels, defaultModel: state.gateway.defaults.model, toolGroups: state.toolGroups, profiles: state.profiles, reload: loadState };
 }
 function remoteCtx(m) {
-	return { node: m.node, base: `/remote/${encodeURIComponent(m.node)}`, models: m.models, toolGroups: m.toolGroups, profiles: m.profiles,
+	return { node: m.node, base: `/remote/${encodeURIComponent(m.node)}`, models: m.models, fastModels: m.fastModels, defaultModel: m.defaults.model, toolGroups: m.toolGroups, profiles: m.profiles,
 		reload: async () => { await Promise.all([loadState(), loadRemote()]); } };
 }
 const profileKey = (ctx, name) => (ctx.node ? `${ctx.node}/${name}` : name);
@@ -115,6 +115,12 @@ function profileEditor(profile, ctx) {
 	if (initModel && !models.includes(initModel)) models.push(initModel);
 	const model = select(models, initModel, { "": ctx.node ? `(${ctx.node}'s default)` : "(gateway default)" });
 	const thinking = select(THINKING, effective.thinking);
+	// Shown only for a model that has it.
+	const fast = h("input", { type: "checkbox", checked: effective.fast });
+	const fastField = h("div", { class: "fast" }, h("div", { class: "checks" }, h("label", {}, fast, "Fast mode")), h("div", { class: "hint" }, "Faster answers for about twice the price. Scheduled tasks and bots stay at normal speed."));
+	const showFast = () => { fastField.hidden = !(ctx.fastModels ?? []).includes(model.value || ctx.defaultModel); };
+	model.addEventListener("change", showFast);
+	showFast();
 	const tools = ctx.toolGroups.map((g) => h("input", { type: "checkbox", value: g, checked: effective.tools.includes(g) }));
 	const mode = select(["ask", "smart", "yolo"], effective.approvals, MODE_LABELS);
 	// Who can use this profile: just the owner, this machine's profiles too, or the network's too.
@@ -134,6 +140,8 @@ function profileEditor(profile, ctx) {
 		text(desc.value, effective.description, "description");
 		if (model.value !== initModel) patch.model = model.value || null;
 		if (thinking.value !== effective.thinking) patch.thinking = thinking.value;
+		// Off is the default, which is left out of config.yaml.
+		if (fast.checked !== effective.fast) patch.fast = fast.checked || null;
 		const picked = tools.filter((t) => t.checked).map((t) => t.value);
 		if (!same([...picked].sort(), [...effective.tools].sort())) patch.tools = picked;
 		if (mode.value !== effective.approvals) patch.approvals = { mode: mode.value };
@@ -166,6 +174,7 @@ function profileEditor(profile, ctx) {
 		h("div", { class: "row" }, h("h3", {}, profile.name), ctx.node && badge(`on ${ctx.node}`)),
 		h("div", { class: "grid2" }, field("Display name", name), field("Description", desc)),
 		h("div", { class: "grid2" }, field("Model", model), field("Thinking", thinking)),
+		fastField,
 		field("Tool groups", h("div", { class: "checks" }, tools.map((t) => check(t, t.value)))),
 		h("div", { class: "grid2" }, field("Approval mode", mode), field("Shared memory spaces", shared, "Comma separated")),
 		recent && h("div", { class: "grid2" }, field("Recent chats", recent,

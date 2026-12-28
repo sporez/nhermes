@@ -200,13 +200,14 @@ export class Panel {
 		// Overview, profiles and gateway settings
 		r.on("GET", "/panel/api/state", async () => {
 			const view = configView(c);
-			const { models, providers } = await modelChoices(c);
+			const { models, fastModels, providers } = await modelChoices(c);
 			return {
 				node: c.members.self(),
 				gateway: view.gateway,
 				configPath: view.configPath,
 				toolGroups: view.toolGroups,
 				models,
+				fastModels,
 				modelProviders: providers,
 				profiles: view.profiles.filter((b) => !c.profiles.get(b.name)?.remote).map((b) => {
 					const signIn = c.logins.signInNeeded(b.effective.model.slice(0, b.effective.model.indexOf("/")));

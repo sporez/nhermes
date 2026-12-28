@@ -48,7 +48,7 @@ after(async () => {
 
 const api = () => http(server.port);
 const socket = () => ApiSocketClient.connect(server.port);
-type Session = { id: string; profileId: string; title: string; running: boolean; model: { provider: string; id: string }; thinking: string; mode: string | null; messageCount: number };
+type Session = { id: string; profileId: string; title: string; running: boolean; model: { provider: string; id: string }; thinking: string; fast: boolean; mode: string | null; messageCount: number };
 type Item = { type: string; id: string; at?: number; text?: string; phase?: string; name?: string; status?: string; args?: Record<string, unknown>; durationMs?: number | null; isError?: boolean; result?: { text: string; truncated: boolean; length: number; json?: unknown } | null };
 type Turn = { id: string; status: string; startedAt: number; endedAt: number | null; user: { content: { type: string; text?: string }[]; requestId?: string } | null; items: Item[] };
 const chatEvents = (c: ApiSocketClient, sid: string) => c.events.filter((e) => e.sessionId === sid);
@@ -396,10 +396,12 @@ test("a denied call is a blocked tool item, and an interrupt ends the turn as in
 test("chat settings: title, pin, archive, model, reasoning and Bypass, announced as session.updated", async () => {
 	const c = await socket();
 	const sid = await newChat(c);
-	const { session } = await api()<{ session: Session }>(`PATCH /sessions/${sid}`, { title: "Plans", pinned: true, model: "faux/faux-2", thinking: "low", mode: "yolo" });
+	const { session } = await api()<{ session: Session }>(`PATCH /sessions/${sid}`, { title: "Plans", pinned: true, model: "faux/faux-2", thinking: "low", fast: true, mode: "yolo" });
 	assert.equal(session.title, "Plans");
 	assert.deepEqual(session.model, { provider: "faux", id: "faux-2" });
 	assert.equal(session.thinking, "low");
+	assert.equal(session.fast, true);
+	await assert.rejects(api()(`PATCH /sessions/${sid}`, { fast: "yes" }), (e: { code: string }) => e.code === "invalid_params");
 	assert.equal(session.mode, "yolo");
 	const updated = await c.waitEvent((e) => e.event === "session.updated" && (e.data.session as Session).id === sid && (e.data.session as Session).mode === "yolo");
 	assert.equal((updated.data.session as Session).title, "Plans");

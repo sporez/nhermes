@@ -24,7 +24,7 @@ import { shareable } from "./roster.ts";
 const log = logger("manage");
 
 /** The profile settings a member may change: what the panel's profile editor sends. */
-export const MEMBER_PROFILE_KEYS = new Set<string>(["displayName", "description", "model", "thinking", "tools", "skills", "sharedMemory", "recentChats", "approvals", "audience", "default", "instructions"]);
+export const MEMBER_PROFILE_KEYS = new Set<string>(["displayName", "description", "model", "thinking", "fast", "tools", "skills", "sharedMemory", "recentChats", "approvals", "audience", "default", "instructions"]);
 
 function fields(body: Record<string, unknown>, creating: boolean): ProfilePatch {
 	const out: Record<string, unknown> = {};

@@ -544,6 +544,17 @@ schedules (`model call will be retried`) and a run that ends without completing 
 Automated with faux models in `test/core/model-failures.test.ts`: a stream that ends before its terminal event is
 retried about 2 s later on Pi 1.10.0 and every call carries the timeout. Live: not yet deployed.
 
+## Fast mode
+
+Automated (`test/models/fast.test.ts`, `test/api/chat.test.ts`, `test/api/members.test.ts`, `test/api/profiles.test.ts`), with Pi's
+own Anthropic and OpenAI clients against a local server; the list of models is generated from models.dev (`scripts/fast-models.ts`): the request asks for fast, an answer's cost has the surcharge
+once, a refused fast request is answered at normal speed in the same turn and fast then rests, a model without it is never asked,
+a chat's choice beats its profile's (also for a member's profile), and scheduled tasks, bots and the work they hand on stay
+at normal speed until turned on in their own chat. ChatGPT sign-in is tested with a stand-in for its client.
+
+Not verified live: no request was sent to OpenAI or Anthropic, so neither the speed nor how a Claude subscription sign-in
+answers a fast request is known.
+
 ## Other machines' scheduled tasks
 
 Automated (2026-12-27, `test/federation/jobs.test.ts`), two linked gateways: each lists the other's tasks with its own and

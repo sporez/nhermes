@@ -112,24 +112,26 @@ test("the app on alpha chats with beta's profile: calls, events, approvals and h
 });
 
 test("a chat with beta's profile shows beta's reasoning and model, and a change made from alpha sticks", async () => {
-	const n = await network({ thinking: "high" }, ["faux-1", "faux-nas"]);
+	const n = await network({ thinking: "high", fast: true }, ["faux-1", "faux-nas"]);
 	const app = await ApiSocketClient.connect(n.a.port);
-	type Chat = Session & { model: { provider: string; id: string }; thinking: string };
+	type Chat = Session & { model: { provider: string; id: string }; thinking: string; fast: boolean };
 	try {
-		const { items: profiles } = await http(n.a.port)<{ items: { id: string; thinking: string }[] }>("GET /profiles");
+		const { items: profiles } = await http(n.a.port)<{ items: { id: string; thinking: string; fast: boolean }[] }>("GET /profiles");
 		assert.equal(profiles.find((x) => x.id === "nasbot-beta")?.thinking, "high", "beta's profile keeps its own level, not alpha's default");
+		assert.equal(profiles.find((x) => x.id === "nasbot-beta")?.fast, true);
 		const { session } = await app.call<{ session: Chat }>("sessions.create", { profileId: "nasbot-beta" });
-		assert.equal(session.thinking, "high");
+		assert.deepEqual([session.thinking, session.fast], ["high", true]);
 		const sid = session.id;
 
-		const { session: changed } = await http(n.a.port)<{ session: Chat }>(`PATCH /sessions/${sid}`, { thinking: "low", model: { provider: "faux", id: "faux-nas" } });
-		assert.deepEqual([changed.thinking, changed.model.id], ["low", "faux-nas"], "a model only beta has is beta's to accept");
+		const { session: changed } = await http(n.a.port)<{ session: Chat }>(`PATCH /sessions/${sid}`, { thinking: "low", fast: false, model: { provider: "faux", id: "faux-nas" } });
+		assert.deepEqual([changed.thinking, changed.fast, changed.model.id], ["low", false, "faux-nas"], "a model only beta has is beta's to accept");
 		const onBeta = await n.b.core.engine.agentModel(n.b.core.sessions.require(sid).conversation_id);
+		assert.equal(n.b.core.sessions.fast(n.b.core.sessions.require(sid)), false, "beta runs it at normal speed");
 		assert.deepEqual([onBeta.thinking, onBeta.model?.modelId], ["low", "faux-nas"]);
 		const { session: got } = await http(n.a.port)<{ session: Chat }>(`GET /sessions/${sid}`);
 		assert.deepEqual([got.thinking, got.model.id], ["low", "faux-nas"]);
 		const listed = await http(n.a.port)<{ items: Chat[] }>("GET /sessions", { profileId: "nasbot-beta" });
-		assert.equal(listed.items.find((s) => s.id === sid)?.thinking, "low");
+		assert.deepEqual([listed.items.find((s) => s.id === sid)?.thinking, listed.items.find((s) => s.id === sid)?.fast], ["low", false]);
 		const snap = await app.call<{ session: Chat }>("sessions.subscribe", { id: sid });
 		assert.deepEqual([snap.session.thinking, snap.session.model.id], ["low", "faux-nas"]);
 	} finally {

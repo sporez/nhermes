@@ -1,5 +1,5 @@
 // Profiles and chats as a catalogue (docs/API.md "Profiles", "Sessions"): listing, opening, creating, renaming,
-// pinning, archiving, deleting, and a chat's own model, reasoning and Bypass switch.
+// pinning, archiving, deleting, and a chat's own model, reasoning, speed and Bypass switch.
 import { THINKING_LEVELS, type ThinkingLevel } from "../../config.ts";
 import type { ProjectAssignment, SessionKind, SessionRow } from "../../core/sessions.ts";
 import { memberSource } from "../../federation/members.ts";
@@ -110,15 +110,16 @@ async function update(p: Params, cx: OpContext) {
 	const mode = modeParam(p);
 	const model = modelParam(cx, p, !row.remote_node);
 	const thinking = p.optEnum("thinking", THINKING_LEVELS as readonly ThinkingLevel[]);
+	const fast = p.optBool("fast");
 	const keep = quickChange(p, row);
-	if (cx.caller.kind === "member" && (mode !== undefined || pinned !== undefined || archived !== undefined)) throw new ApiError("not_allowed", "A network member can change only a chat's title, model and reasoning, and keep it.");
+	if (cx.caller.kind === "member" && (mode !== undefined || pinned !== undefined || archived !== undefined)) throw new ApiError("not_allowed", "A network member can change only a chat's title, model, reasoning and speed, and keep it.");
 	if (row.remote_node) {
 		// Pins and archiving are this gateway's; the title is kept on both sides; the rest is the member's.
 		if (mode !== undefined) throw new ApiError("not_allowed", "Approvals for a chat with another machine's profile are that machine's; its mode cannot be changed from here.");
 		const link = Boolean(project?.projectId && !row.project_id);
 		if (keep) await cx.core.memberChats.forward(row, "sessions.update", { ephemeral: false });
 		if (keep) await cx.core.sessions.keep(id);
-		if (title !== undefined || model || thinking || link) await cx.core.memberChats.forward(row, "sessions.update", { ...(link ? { projectRelay: true } : {}), ...(title !== undefined ? { title } : {}), ...(model ? { model: { provider: model.provider, id: model.modelId } } : {}), ...(thinking ? { thinking } : {}) });
+		if (title !== undefined || model || thinking || fast !== undefined || link) await cx.core.memberChats.forward(row, "sessions.update", { ...(link ? { projectRelay: true } : {}), ...(title !== undefined ? { title } : {}), ...(model ? { model: { provider: model.provider, id: model.modelId } } : {}), ...(thinking ? { thinking } : {}), ...(fast !== undefined ? { fast } : {}) });
 		if (project) cx.core.sessions.assign(id, project);
 		if (title !== undefined || pinned !== undefined || archived !== undefined) cx.core.sessions.update(id, { title, pinned, archived });
 		return { session: await sessionJson(cx.core, cx.core.sessions.require(id)) };
@@ -135,7 +136,8 @@ async function update(p: Params, cx: OpContext) {
 		await cx.core.engine.configure(row.conversation_id, { thinkingLevel: thinking as never });
 		cx.core.sessions.markOverride(id, "thinking");
 	}
-	if (model || thinking) cx.core.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
+	if (fast !== undefined) cx.core.sessions.setFast(id, fast);
+	if (model || thinking || fast !== undefined) cx.core.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
 	return { session: await sessionJson(cx.core, cx.core.sessions.require(id)) };
 }
 

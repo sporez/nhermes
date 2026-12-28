@@ -12,6 +12,7 @@ import type { Core, Feature, LateServices } from "../app.ts";
 import type { Profile } from "../core/profiles.ts";
 import type { ProfilePatch, GatewayPatch, Settings } from "../core/settings.ts";
 import { UpdateError, type Updates } from "../core/updates.ts";
+import { hasFast } from "../models/fast.ts";
 import type { Skills } from "../skills/skills.ts";
 
 /** The install directory, resolved from the running code (README.md, ARCHITECTURE.md, docs/). */
@@ -42,6 +43,7 @@ export function modelListText(models: PickableModel[], current: { provider: stri
 			m.name && m.name !== m.id ? m.name : undefined,
 			m.contextWindow ? `${size(m.contextWindow)} context` : undefined,
 			m.reasoning ? "reasoning" : undefined,
+			hasFast(m) ? "fast mode" : undefined,
 			m.input?.includes("image") ? "images" : undefined,
 			m.cost && (m.cost.input || m.cost.output) ? `$${m.cost.input}/$${m.cost.output} per M in/out` : undefined,
 		].filter(Boolean);
@@ -52,7 +54,7 @@ export function modelListText(models: PickableModel[], current: { provider: stri
 }
 
 /** What `self_update` may change in the calling profile's own entry; the rest grants privileges or reaches other profiles' data. */
-export const SELF_FIELDS = ["displayName", "description", "instructions", "model", "thinking", "skills"] as const;
+export const SELF_FIELDS = ["displayName", "description", "instructions", "model", "thinking", "fast", "skills"] as const;
 
 /** A line diff (`-` removed, `+` added, context trimmed) for approval cards. */
 export function lineDiff(before: string, after: string): string {
@@ -77,7 +79,7 @@ export function lineDiff(before: string, after: string): string {
  * What gateway_profile_update / gateway_profile_add may set. Left out even for profiles that manage nHermes: sharedMemory (reaches other
  * profiles' data), secrets and peer (name environment variables that hold secrets, which a profile could then send out).
  */
-export const PROFILE_FIELDS = ["displayName", "description", "default", "instructions", "soulFile", "model", "thinking", "tools", "skills", "recentChats", "approvals", "audience", "workspace", "host", "browser", "desktop"] as const;
+export const PROFILE_FIELDS = ["displayName", "description", "default", "instructions", "soulFile", "model", "thinking", "fast", "tools", "skills", "recentChats", "approvals", "audience", "workspace", "host", "browser", "desktop"] as const;
 
 /** Gateway settings a profile that manages nHermes may change (no server address or port, no key variable names). */
 function gatewayPatchOf(raw: Record<string, unknown>): GatewayPatch {
@@ -130,14 +132,14 @@ export function aboutText(late: LateServices, services: SelfServices, profile: P
 		"About you and nHermes:",
 		`You are a profile in nHermes, a self-hosted agent gateway named "${c.server.publicName}" on the machine "${machine}". The owner reaches you through the nHermes app (Mac, iPhone, iPad) or the web panel (${where}/panel/). One process runs the profiles, sessions, memory, skills, scheduler and the approval guard.`,
 		"Your settings right now:",
-		`- model ${profile.model.provider}/${profile.model.modelId}, thinking ${profile.thinking}; approvals ${profile.approvals.mode}${profile.toolGroups.includes("gateway") ? "; can manage nHermes" : ""}`,
+		`- model ${profile.model.provider}/${profile.model.modelId}, thinking ${profile.thinking}${profile.fast ? ", fast mode on" : ""}; approvals ${profile.approvals.mode}${profile.toolGroups.includes("gateway") ? "; can manage nHermes" : ""}`,
 		`- tool groups: ${profile.toolGroups.join(", ") || "none"}; commands run ${whereCommandsRun(profile)}; workspace ${profile.workspace}`,
 		`- active skills: ${skills.join(", ") || "none"}; shared memory: ${profile.sharedMemory.join(", ") || "none"}; scheduled jobs: ${jobs}`,
 		`Documentation (read it only when asked about nHermes or yourself; read the whole file): ${INSTALL_DIR}. You can list and read it with nhermes_docs.`,
 		`- operations, CLI, config.yaml: ${d("docs/OPERATIONS.md")}; concepts and tools: ${d("ARCHITECTURE.md")}; the network of machines: ${d("docs/FEDERATION.md")}`,
 		`- approvals, secrets and the Jev reviewer: ${d("docs/SECRETS-AND-REVIEW.md")}; the client API: ${d("docs/API.md")}; browser and desktop: ${d("docs/COMPUTER_USE.md")}`,
 		"How things change:",
-		"- You can change your own description, instructions, model, thinking and skills, and your own memory and scheduled jobs. self_models lists the models you can switch to. Every settings change asks the owner first, and you never edit config.yaml or the gateway's files yourself.",
+		"- You can change your own description, instructions, model, thinking, fast mode and skills, and your own memory and scheduled jobs. self_models lists the models you can switch to. Every settings change asks the owner first, and you never edit config.yaml or the gateway's files yourself.",
 		`- Only the owner, or a profile with the Manage nHermes tools${profile.toolGroups.includes("gateway") ? " (you are one)" : ""} asking the owner, can change tools, approvals, hosts, other profiles and gateway settings.`,
 		"- Only the owner can handle secrets, tokens, the panel password, network invitations and backups. Software updates need the Manage nHermes tools and the owner's approval.",
 		"- The owner can do all of it in the panel, in the nHermes app, or by editing config.yaml and running `nhermes reload`.",
@@ -268,7 +270,7 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 	const update = defineTool({
 		name: "self_update",
 		description:
-			"Change your own setup: displayName, description, instructions (replaces them), model (provider/model), thinking, skills (global skills you opt into, by name). " +
+			"Change your own setup: displayName, description, instructions (replaces them), model (provider/model), thinking, fast (true: faster answers at about twice the price, on models that have it), skills (global skills you opt into, by name). " +
 			"Tools, trust, approvals and the other settings are not yours to change. The owner is asked to approve every change.",
 		parameters: Type.Object({
 			displayName: Type.Optional(Type.String()),
@@ -276,6 +278,7 @@ export function selfFeature(late: LateServices, services: SelfServices): Feature
 			instructions: Type.Optional(Type.String()),
 			model: Type.Optional(Type.String()),
 			thinking: Type.Optional(Type.String()),
+			fast: Type.Optional(Type.Boolean()),
 			skills: Type.Optional(Type.Array(Type.String())),
 		}),
 		replay: "safe",

@@ -32,6 +32,7 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { type MessageFrom, REQUESTED_USER, userContent, userEntry } from "../core/turns.ts";
 import { logger } from "../log.ts";
+import { withFastFallback } from "../models/fast.ts";
 import { type AgentEvent, EventQueue, snapshotOf, translate } from "./events.ts";
 import { imageTokens } from "./image-tokens.ts";
 
@@ -103,7 +104,7 @@ export class Engine {
 		const harness = await Harness.open(
 			storage,
 			{
-				models: options.models,
+				models: withFastFallback(options.models),
 				registry,
 				settings: { ...options.settings, stream: { timeoutMs: MODEL_START_TIMEOUT_MS, ...options.settings?.stream } },
 				env: envFn ? (target: EnvTarget) => envFn(target.conversationId as number, target.cwd) : undefined,

@@ -50,7 +50,7 @@ function checkModel(cx: OpContext, fields: Record<string, unknown>): void {
 
 /** A member's editor entry for one of its profiles, with its choices. */
 async function memberEditor(cx: OpContext, profile: Profile) {
-	const r = await manageCall<{ toolGroups: string[]; models: string[]; spaces: string[]; profiles: EditorEntry[] }>(cx.core, member(profile).node, "GET", "/federation/manage", undefined, 10_000);
+	const r = await manageCall<{ toolGroups: string[]; models: string[]; fastModels: string[]; spaces: string[]; profiles: EditorEntry[] }>(cx.core, member(profile).node, "GET", "/federation/manage", undefined, 10_000);
 	const entry = r.profiles.find((b) => b.name === member(profile).profile);
 	if (!entry) throw new ApiError("profile_not_found", `${member(profile).node} has no profile named ${member(profile).profile}.`);
 	return { entry, choices: r };

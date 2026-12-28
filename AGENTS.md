@@ -172,7 +172,7 @@ by hand: each leaves gateways and code on different releases, or the pins out of
 
 1. **Update here.** On `main`, with nothing uncommitted and level with its remote: `npm run update-pi`. It takes about four
    minutes, so give the command enough time. It pins the newest release (`package.json`, the lockfile, `UPSTREAM.md`,
-   `scripts/fetch-upstream.sh`), installs it, moves `reference/pi` to it, and runs the type check, the contract tests and
+   `scripts/fetch-upstream.sh`), refreshes the list of models with fast mode (`src/models/fast-models.json`), installs it, moves `reference/pi` to it, and runs the type check, the contract tests and
    the full suite. "Pi is up to date" means there is nothing to do.
 2. **If a check fails,** the new release stays in the working tree and nothing is committed. Find the cause: a change in Pi
    (the script prints the command that shows its changelogs) or a bug of ours. Fix it here, then run `npm run typecheck`,

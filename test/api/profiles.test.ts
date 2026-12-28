@@ -30,7 +30,7 @@ const fails = async (p: Promise<unknown>, code: string, message?: RegExp) => {
 	await assert.rejects(p, (e: unknown) => e instanceof ApiCallError && e.code === code && (message === undefined || message.test(e.message)));
 };
 
-type Profile = { id: string; name: string; displayName: string; description: string; model: { provider: string; id: string }; thinking: string; toolGroups: string[]; audience: string; isDefault: boolean; kind: string };
+type Profile = { id: string; name: string; displayName: string; description: string; model: { provider: string; id: string }; thinking: string; fast: boolean; toolGroups: string[]; audience: string; isDefault: boolean; kind: string };
 type Server = { name: string; url: string; headers: { name: string; value: string | null }[]; profileIds: string[]; enabledForProfile?: boolean; status: { state: string; since: number | null }; toolList?: { name: string }[] };
 
 test("profiles: create, clone, update and delete a local profile; the default profile stays", async () => {
@@ -51,7 +51,12 @@ test("profiles: create, clone, update and delete a local profile; the default pr
 
 		const updated = await g.api<{ profile: Profile }>("PATCH /profiles/helper", { displayName: "Helper 2", thinking: "low", audience: "me", tools: ["memory"] });
 		assert.deepEqual([updated.profile.displayName, updated.profile.thinking, updated.profile.audience, updated.profile.toolGroups], ["Helper 2", "low", "me", ["memory"]]);
-		const cleared = await g.api<{ profile: Profile }>("PATCH /profiles/helper", { description: null });
+		assert.equal(updated.profile.fast, false);
+		assert.equal((await g.api<{ profile: Profile }>("PATCH /profiles/helper", { fast: true })).profile.fast, true);
+		assert.equal((await g.api<{ effective: { fast: boolean } }>("GET /profiles/helper/settings")).effective.fast, true);
+		await fails(g.api("PATCH /profiles/helper", { fast: "yes" }), "invalid_params", /fast must be true or false/);
+		const cleared = await g.api<{ profile: Profile }>("PATCH /profiles/helper", { description: null, fast: null });
+		assert.equal(cleared.profile.fast, false);
 		assert.equal(cleared.profile.description, "");
 		await fails(g.api("PATCH /profiles/helper", {}), "invalid_params", /Nothing to change/);
 		await fails(g.api("PATCH /profiles/helper", { tools: ["nonsense"] }), "invalid_params", /unknown tool group/);

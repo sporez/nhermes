@@ -272,7 +272,7 @@ try {
 	a.core.config.replySuggestions.enabled = false;
 	save("commands.json", await a.api(`GET /sessions/${session.id}/commands`));
 	save("command-usage.json", await a.api(`POST /sessions/${session.id}/commands`, { name: "usage" }));
-	save("session-update.json", await a.api(`PATCH /sessions/${session.id}`, { title: "Temp cleanup", pinned: true, model: "faux/faux-2", thinking: "low" }));
+	save("session-update.json", await a.api(`PATCH /sessions/${session.id}`, { title: "Temp cleanup", pinned: true, model: "faux/faux-2", thinking: "low", fast: true }));
 	try {
 		await a.api("GET /sessions/nope");
 	} catch (error) {

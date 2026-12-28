@@ -45,13 +45,16 @@ export type SessionRow = {
 	skills: string;
 	model_override: number;
 	thinking_override: number;
+	/** The chat's own fast mode choice; null follows its profile (`Sessions.fast`). */
+	fast: number | null;
 	/** Node id of the member that holds this chat's conversation (a chat with a member's profile). */
 	remote_node: string | null;
 	/** The chat's own approval mode, set only by the owner; null runs in its profile's mode (docs/SECURITY.md). */
 	mode: ApprovalMode | null;
-	/** That member's model (`provider/modelId`) and reasoning level for the chat, as it last reported them. */
+	/** That member's model (`provider/modelId`), reasoning level and fast mode for the chat, as it last reported them. */
 	remote_model: string | null;
 	remote_thinking: string | null;
+	remote_fast: number | null;
 	/** The "recent chats" prompt section as this chat first saw it; null until then. */
 	recap: string | null;
 	project_id: string | null;
@@ -234,7 +237,7 @@ export class Sessions {
 	}
 
 	/** Keeps a member chat's catalogue row current from what passes through (prompts, answers, titles). */
-	recordRemote(id: string, e: { prompt?: string; answer?: string; title?: string; model?: string; thinking?: string }): void {
+	recordRemote(id: string, e: { prompt?: string; answer?: string; title?: string; model?: string; thinking?: string; fast?: boolean }): void {
 		if (e.prompt !== undefined) this.onUserPlaced(id, e.prompt);
 		if (e.answer !== undefined) this.onRunFinished(id, e.answer);
 		const title = e.title?.trim();
@@ -242,8 +245,10 @@ export class Sessions {
 			this.hub.publish(id, { type: "title", title });
 		}
 		const row = this.get(id);
-		if (!row || ((e.model ?? row.remote_model) === row.remote_model && (e.thinking ?? row.remote_thinking) === row.remote_thinking)) return;
-		this.db.run("UPDATE sessions SET remote_model = ?, remote_thinking = ? WHERE id = ?", e.model ?? row.remote_model, e.thinking ?? row.remote_thinking, id);
+		if (!row) return;
+		const [model, thinking, fast] = [e.model ?? row.remote_model, e.thinking ?? row.remote_thinking, e.fast === undefined ? row.remote_fast : Number(e.fast)];
+		if (model === row.remote_model && thinking === row.remote_thinking && fast === row.remote_fast) return;
+		this.db.run("UPDATE sessions SET remote_model = ?, remote_thinking = ?, remote_fast = ? WHERE id = ?", model, thinking, fast, id);
 		this.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
 	}
 
@@ -369,6 +374,25 @@ export class Sessions {
 		this.db.run("UPDATE sessions SET mode = ? WHERE id = ?", mode, id);
 		this.hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId: id });
 		return this.require(id);
+	}
+
+	/**
+	 * Whether a chat asks for fast answers: its own choice, else its profile's. Nobody waits for a scheduled task or a bot,
+	 * so theirs, and the work they hand on, are fast only when the owner turned it on in the task's or the bot's own chat.
+	 */
+	fast(row: SessionRow): boolean {
+		if (row.remote_node && row.remote_fast !== null) return row.remote_fast === 1;
+		if (row.fast !== null) return row.fast === 1;
+		let root = row;
+		for (let i = 0; root.parent_id && i < 20; i++) root = this.get(root.parent_id) ?? { ...root, parent_id: null };
+		if (root.kind === "bot-work") root = this.db.get<SessionRow>(`SELECT * FROM sessions WHERE ${OWN_CHAT}`, root.bot_id) ?? root;
+		if (root.kind === "job" || root.bot_id) return root.fast === 1;
+		return this.profiles.get(row.profile)?.fast === true;
+	}
+
+	/** The chat's own choice, from its next model call. */
+	setFast(id: string, fast: boolean): void {
+		this.db.run("UPDATE sessions SET fast = ? WHERE id = ?", fast ? 1 : 0, id);
 	}
 
 	update(id: string, patch: { title?: string; archived?: boolean; pinned?: boolean }): SessionRow {
