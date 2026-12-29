@@ -60,23 +60,24 @@ function said(turn: Turn): Message[] {
 }
 
 /**
- * The conversation as the suggestion model reads it, in at most `room` characters: its latest messages, always with
- * the one that opened it. When some are left out in between, the chat's own summary of them (from the last
- * compaction) takes their place.
+ * The conversation as the suggestion model reads it, in at most `room` characters: its latest messages. When some are
+ * left out, the chat's own summary of them (from the last compaction) takes their place. `keepOpening`: the message
+ * that opened it is always there, as it usually says what the chat is for. Not so in a bot's one ongoing chat, where
+ * it is only the first thing the owner ever said to the bot.
  */
-export function conversationText(turns: readonly Turn[], room: number): string {
+export function conversationText(turns: readonly Turn[], room: number, keepOpening = true): string {
 	const line = (m: Message) => `<message from="${m.who}">\n${m.text}\n</message>`;
 	const lines = turns.flatMap(said).map(line);
-	const [opening, ...rest] = lines;
-	if (opening === undefined) return "";
+	const opening = keepOpening ? lines.slice(0, 1) : [];
+	const rest = lines.slice(opening.length);
 	const latest: string[] = [];
-	let left = room - opening.length;
+	let left = room - (opening[0]?.length ?? 0);
 	while (rest.length > 0 && (left >= rest.at(-1)!.length || latest.length === 0)) {
 		const next = rest.pop()!;
 		latest.unshift(next);
 		left -= next.length;
 	}
-	const out = [opening];
+	const out = [...opening];
 	if (rest.length > 0) {
 		const summary = turns.flatMap((t) => t.items).findLast((i) => i.type === "notice" && i.kind === "compaction" && i.summary);
 		const words = summary?.type === "notice" ? summary.summary : undefined;
@@ -156,7 +157,7 @@ export class ReplySuggestions {
 			model: this.d.config.replySuggestions.model,
 			system: instructions,
 			// Half the window of a small model at most (about 4 characters a token).
-			text: (window) => `<conversation>\n${conversationText(turns, window > 0 ? Math.min(ROOM, window * 2) : ROOM)}\n</conversation>\n\nWrite the owner's next message.`,
+			text: (window) => `<conversation>\n${conversationText(turns, window > 0 ? Math.min(ROOM, window * 2) : ROOM, row.kind !== "bot")}\n</conversation>\n\nWrite the owner's next message.`,
 			signal,
 		}).catch(() => ({ reason: "model request failed" }));
 		if (cancelled.aborted) throw new Error("cancelled");

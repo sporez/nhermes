@@ -612,6 +612,8 @@ offline and not-allowed states. Not yet on the owner's gateways.
   conversation's words, redacted, without tool output), long conversations, one request for a reply however many
   devices ask, no request while suggestions are off, a reply runs or one failed, a failed request asked again,
   settings changes, answers that are not something to send, and a member's profile using the member's setting.
+- In a bot's ongoing chat the opening message is left out once it no longer fits with the latest ones (same test file). A
+  live bot's chat had offered its owner's first hello again, days later. Not checked yet with a live model.
 - Like titles, suggestions set no cap on the answer's length.
 - Local panel check in light and dark with a throwaway gateway: the section shows, and a separate model saved without
   touching the chat titles.

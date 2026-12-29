@@ -116,7 +116,8 @@ The usual title event updates clients and the member relaying the chat, even aft
 pushed: an app asks when the owner has the chat in front of them, so scheduled work and chats nobody looks at cost
 nothing. The answer is kept in memory for the chat's last turn, so every device shows the same one from one
 request, and a restart only costs asking again. The model reads the conversation's words (the latest messages, always the first, and
-the last compaction's summary when some between them do not fit), never reasoning, tool output or files. What it writes is untrusted text:
+the last compaction's summary when some between them do not fit; in a bot's one ongoing chat the first is not kept, because it
+is no longer what the chat is about), never reasoning, tool output or files. What it writes is untrusted text:
 it can only become a draft the owner sends, never a command, an approval or a message by itself.
 
 Titles and suggestions are both asked through `core/side-request.ts`: a tool-free completion beside the chat,

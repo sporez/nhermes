@@ -250,6 +250,40 @@ test("a long conversation keeps its opening message, its summary and as many of 
 	assert.match(conversationText(huge, 10), /last words/);
 });
 
+test("without its opening message a long conversation is its summary and the latest messages, and a short one is whole", () => {
+	const turns = Array.from({ length: 40 }, (_, i) => turn(i, `ask-${i}. ${"x".repeat(400)}`, `say-${i}. ${"y".repeat(400)}`));
+	const short = conversationText(turns, 10_000, false);
+	assert.match(short, /^\[Some earlier messages are left out here\.\][\s\S]*say-39\./);
+	assert.doesNotMatch(short, /ask-0\./);
+	turns.splice(30, 0, { id: "n1", status: "complete", startedAt: 1, endedAt: 1, user: null, items: [{ type: "notice", id: "n1", kind: "compaction", text: "Earlier messages were summarized.", at: 1, summary: "They are planning a trip." }] });
+	assert.match(conversationText(turns, 10_000, false), /^<earlier-messages-summary>\nThey are planning a trip\./);
+	assert.equal(conversationText(turns, 100_000, false), conversationText(turns, 100_000));
+});
+
+test("in a bot's ongoing chat the first thing the owner ever said is not read once it is long past; in any other chat it is", async () => {
+	const t = await setup();
+	try {
+		const bot = t.core.bots.create({ profile: "main", name: "Pip" }).row.id;
+		const own = await t.core.bots.ensureChat(bot);
+		const chat = await t.core.sessions.create("main");
+		const read = async (id: string) => {
+			let context: Context | undefined;
+			t.hints.setResponses([(c) => ((context = c), reply("NONE"))]);
+			await t.core.suggestions.forChat(id);
+			return JSON.stringify(context?.messages);
+		};
+		for (const id of [own.id, chat.id]) await t.say(id, "hello check your tools", reply("They work."));
+		assert.match(await read(own.id), /hello check your tools/, "still recent");
+		for (const id of [own.id, chat.id]) for (let i = 0; i < 6; i++) await t.say(id, `Question ${i} ${"x".repeat(12_000)}`, reply(`Answer ${i}`));
+		const seen = await read(own.id);
+		assert.doesNotMatch(seen, /hello check your tools/);
+		assert.match(seen, /Question 5[\s\S]*Answer 5/);
+		assert.match(await read(chat.id), /hello check your tools[\s\S]*Answer 5/);
+	} finally {
+		await t.close();
+	}
+});
+
 test("only something the owner could send is suggested", () => {
 	for (const [given, want] of [
 		["“Boss, write me a feature request for the developer”", "Boss, write me a feature request for the developer"],
