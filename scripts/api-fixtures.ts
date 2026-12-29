@@ -46,7 +46,8 @@
 // One handed-over task stopped: `task-stop.json`, and `turns-task-stopped.json` (the call failed, its notice, the run going on).
 // Suggested replies: `session-suggestion.json` (one for the finished turn of `turns.json`).
 // Memory: `memory-spaces.json`, `memory.json` (a profile's items, pinned first), `memory-search.json`,
-// `memory-item.json` (one added), `memory-shared.json` (a shared space's) and `memory-delete.json`.
+// `memory-item.json` (one added), `memory-shared.json` (a shared space's) and `memory-delete.json`; `memory-bot.json` (a bot's
+// own), `memory-from-bot.json` (its profile's, with one the bot saved there) and `memory-moved.json` (that one moved to the bot).
 // Network, from alpha with beta: `network.json`, `network-update.json` (a switch turned on),
 // `network-invite.json` (its code replaced by a stand-in), `network-preview.json` (gamma looking at alpha's
 // code) and `network-offline.json` (beta switched off). Keys: `keys.json`, `key-set.json` (set here and on
@@ -614,6 +615,12 @@ try {
 	await zeta.api(`PATCH /bots/${wren.bot.id}`, { canWrite: true, mcpServers: [{ name: "cal", write: true }], builtinTools: [{ name: "files" }, { name: "web", allowOutside: true }] });
 	zeta.core.bots.lookAgain(wren.bot.id, { at: Date.now() / 1000 + 6 * 3600, reason: "The sale ends tonight." });
 	save("bot-with-server.json", await zeta.api(`GET /bots/${wren.bot.id}`));
+	const remembers = { name: "main", sharedMemory: [], bot: wren.bot.id };
+	zeta.core.memory.add(remembers, { title: "How a trip is planned", body: "Dates first, then trains, then a place to stay.", kind: "note", pinned: true });
+	const left = zeta.core.memory.add(remembers, { body: "The train times come from the calendar server.", space: "profile" });
+	save("memory-bot.json", await zeta.api("GET /memory", { owner: `bot:${wren.bot.id}` }));
+	save("memory-from-bot.json", await zeta.api("GET /memory", { owner: "main" }));
+	save("memory-moved.json", await zeta.api(`PATCH /memory/${left.id}`, { owner: "main", moveTo: `bot:${wren.bot.id}` }));
 	// A chat that waits for the server to report something, and is woken by it.
 	for (let i = 0; i < 200 && !zeta.core.mcp.snapshot("cal")?.events.length; i++) await new Promise((r) => setTimeout(r, 25));
 	zeta.core.profiles.get("main")!.toolGroups.push("mcp:cal");

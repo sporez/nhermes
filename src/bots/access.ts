@@ -18,7 +18,15 @@ export type Where = "chat" | "look";
 /** Tool groups that can send what the bot knows to an address outside the owner's machines: turning one on asks first. */
 const REACH_OUT = new Set(["web", "browser", "shell", "desktop", "spaces"]);
 
-export type BuiltinChoice = { name: string; label: string; description: string; outside: boolean; readable: string[]; writable: string[] };
+/** What a tool group is for a bot, where that differs from a profile's; `changes`: what "can make changes" adds to it. */
+const FOR_BOTS: Record<string, { description: string; changes: string }> = {
+	memory: {
+		description: "Go through its own memories, its profile's and shared spaces', and the chats it may read. With this off it can still search all of those.",
+		changes: "Save memories: to its own, or to its profile's or a shared space when that fits better. It can change and delete only what it saved.",
+	},
+};
+
+export type BuiltinChoice = { name: string; label: string; description: string; changes: string | null; outside: boolean; readable: string[]; writable: string[] };
 export type BuiltinInput = { name: string; write?: boolean; allowOutside?: boolean };
 
 export type BotAccessDeps = { toolGroups: ToolGroups; mcpTools: () => McpTools; servers: BotServers };
@@ -94,7 +102,7 @@ export class BotAccess {
 				const names = (keep: (t: (typeof tools)[number]) => boolean) => tools.filter(keep).map((t) => t.reg.name);
 				const about = GROUP_LABELS[name];
 				// A shell reads and changes: it is in both.
-				return { name, label: about?.label ?? name, description: about?.description ?? "", outside: REACH_OUT.has(name), readable: names((t) => t.reads), writable: names((t) => !t.reads || t.reg.name === "bash") };
+				return { name, label: about?.label ?? name, description: FOR_BOTS[name]?.description ?? about?.description ?? "", changes: FOR_BOTS[name]?.changes ?? null, outside: REACH_OUT.has(name), readable: names((t) => t.reads), writable: names((t) => !t.reads || t.reg.name === "bash") };
 			});
 	}
 

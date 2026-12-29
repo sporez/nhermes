@@ -1,7 +1,7 @@
-// What profiles remember (docs/API.md "Memory"): the owner lists, searches, adds, changes and removes one
-// owner's items, a local profile's or a shared space's, as the panel does. The owner only. A member's profile keeps
+// What profiles and bots remember (docs/API.md "Memory"): the owner lists, searches, adds, changes, moves and removes one
+// owner's items, a local profile's, a shared space's or a bot's, as the panel does. The owner only. A member's profile keeps
 // its memory on its own machine.
-import { type MemoryItem, ownerScope, sharedOwner } from "../../memory/memory.ts";
+import { botOwner, type MemoryItem, ownerScope, sharedOwner } from "../../memory/memory.ts";
 import { ApiError } from "../errors.ts";
 import { profileOf } from "../lookup.ts";
 import type { Op, OpContext } from "../ops.ts";
@@ -15,11 +15,14 @@ function spaces(cx: OpContext): { name: string; profiles: string[] }[] {
 	return names.map((name) => ({ name, profiles: local.filter((b) => b.sharedMemory.includes(name)).map((b) => b.name) }));
 }
 
+const json = (cx: OpContext, m: MemoryItem) => memoryJson(m, (id) => cx.core.bots.store.get(id)?.name);
+
 /** The owner a call names, checked to exist here, with what it may touch. */
-function ownerOf(p: Params, cx: OpContext) {
-	const owner = p.str("owner");
+function ownerOf(owner: string, cx: OpContext) {
 	if (owner.startsWith("shared:")) {
 		if (!spaces(cx).some((s) => sharedOwner(s.name) === owner)) throw new ApiError("not_found", `There is no shared memory space ${owner.slice(7)} on this gateway.`);
+	} else if (owner.startsWith("bot:")) {
+		if (!cx.core.bots.store.list().some((b) => botOwner(b.id) === owner)) throw new ApiError("not_found", "That bot is not on this gateway any more.");
 	} else {
 		const profile = profileOf(cx, owner);
 		if (profile.remote) throw new ApiError("not_available", `${profile.displayName}'s memory is on ${profile.remote.node}. Connect to that machine to see it.`);
@@ -47,12 +50,12 @@ export const memoryOps: Op[] = [
 		name: "memory.list",
 		http: "GET /memory",
 		handle: (p, cx) => {
-			const { scope, space } = ownerOf(p, cx);
+			const { scope, space } = ownerOf(p.str("owner"), cx);
 			const q = p.optStr("q")?.trim();
 			const limit = p.optInt("limit", { min: 1, max: 500 });
 			// A search answers the best matches, at most 50; the list, pinned first, the newest.
 			const items = q ? cx.core.memory.search(scope, q, { limit: limit ?? 50, space }) : cx.core.memory.list(scope, { limit: limit ?? 300, space });
-			return { items: items.map(memoryJson), nextCursor: null };
+			return { items: items.map((m) => json(cx, m)), nextCursor: null };
 		},
 	},
 	{ name: "memory.spaces", http: "GET /memory/spaces", handle: (_p, cx) => ({ items: spaces(cx), nextCursor: null }) },
@@ -60,29 +63,33 @@ export const memoryOps: Op[] = [
 		name: "memory.create",
 		http: "POST /memory",
 		handle: (p, cx) => {
-			const { scope, space } = ownerOf(p, cx);
+			const { scope, space } = ownerOf(p.str("owner"), cx);
 			const body = text(p, "body");
 			if (body === undefined) throw new ApiError("invalid_params", "body is required.");
 			const item = cx.core.memory.add(scope, { body, title: p.optStr("title"), pinned: p.optBool("pinned"), space, source: "owner" });
-			return { memory: memoryJson(item) };
+			return { memory: json(cx, item) };
 		},
 	},
 	{
 		name: "memory.update",
 		http: "PATCH /memory/:id",
 		handle: (p, cx) => {
-			const { owner, scope } = ownerOf(p, cx);
+			const { owner, scope } = ownerOf(p.str("owner"), cx);
 			const item = itemOf(p, cx, owner);
 			const patch = { body: text(p, "body"), title: p.optStr("title"), pinned: p.optBool("pinned") };
-			if (patch.body === undefined && patch.title === undefined && patch.pinned === undefined) throw new ApiError("invalid_params", "Give a body, a title or pinned to change.");
-			return { memory: memoryJson(cx.core.memory.update(scope, item.id, patch)) };
+			const moveTo = p.optStr("moveTo");
+			const changes = patch.body !== undefined || patch.title !== undefined || patch.pinned !== undefined;
+			if (!changes && moveTo === undefined) throw new ApiError("invalid_params", "Give a body, a title, pinned or moveTo to change.");
+			const to = moveTo === undefined ? owner : ownerOf(moveTo, cx).owner;
+			const changed = changes ? cx.core.memory.update(scope, item.id, patch) : item;
+			return { memory: json(cx, to === owner ? changed : cx.core.memory.move(item.id, to)) };
 		},
 	},
 	{
 		name: "memory.delete",
 		http: "DELETE /memory/:id",
 		handle: (p, cx) => {
-			const { owner, scope } = ownerOf(p, cx);
+			const { owner, scope } = ownerOf(p.str("owner"), cx);
 			const item = itemOf(p, cx, owner);
 			cx.core.memory.forget(scope, item.id);
 			return { deleted: true, id: item.id };

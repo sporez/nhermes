@@ -12,9 +12,10 @@ import type { ProjectContext } from "../core/project-context.ts";
 import type { Profile } from "../core/profiles.ts";
 import { autoTitle, type ChatScope, type SessionRow } from "../core/sessions.ts";
 import type { TranscriptRow } from "../core/transcript.ts";
-import { formatItem, type MemoryStore } from "../memory/memory.ts";
+import { formatItem, type MemoryItem, type MemoryScope, type MemoryStore, PROFILE_SPACE } from "../memory/memory.ts";
 
-const PINNED_BUDGET = 2500;
+/** Characters of pinned memories in a prompt. What does not fit is named, so that it can be looked up. */
+export const PINNED_BUDGET = 6000;
 /** Characters kept of a recent chat's last question and last answer in the prompt. */
 const RECAP_SNIPPET = 200;
 /** Characters of transcript chat_read returns per page. */
@@ -31,6 +32,33 @@ const ownerWords = (rows: TranscriptRow[]) => rows.filter((r) => r.role === "use
 
 function text(t: string) {
 	return { output: [{ type: "text" as const, text: t }] };
+}
+
+/** The pinned memories as a prompt has them; the ones there is no room for are named. */
+export function pinnedPart(pinned: readonly MemoryItem[], who: MemoryScope): string {
+	const lines: string[] = [];
+	const left: string[] = [];
+	let used = 0;
+	for (const m of pinned) {
+		const line = `- ${formatItem(m, who)}`;
+		if (used + line.length > PINNED_BUDGET) {
+			left.push(`#${m.id} ${JSON.stringify(clip(m.title || m.body, 60))}`);
+			continue;
+		}
+		lines.push(line);
+		used += line.length;
+	}
+	return [
+		...(lines.length ? ["Pinned:", ...lines] : []),
+		...(left.length ? [`Pinned too, but there is no room for them here; recall has them in full: ${left.join(", ")}.`] : []),
+	].join("\n");
+}
+
+/** What a bot is told about its memory, apart from its notes (src/bots/prompts.ts). */
+function botMemory(profile: string, spaces: string, saves: boolean): string {
+	const reads = `Memory: recall and memory_list look through lasting memories: your own, and those of ${profile}, the profile you were made from.${spaces}`;
+	if (!saves) return `${reads} You cannot save or change any from here.`;
+	return `${reads} remember saves to your own, which only you and the owner see: what belongs to your work and is too long or too lasting for your notes, such as how something is done or what was released when. With space ${JSON.stringify(PROFILE_SPACE)} it goes to ${profile}'s memory instead, which every chat with ${profile} has: only for a fact about the owner or their setup that those chats need too. When in doubt, keep it to yourself. You can change and delete only what you saved.`;
 }
 
 const WRITES = ["remember", "memory_update", "forget"];
@@ -55,6 +83,11 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 		if (!row || row.deleted) throw new Error("This chat no longer exists.");
 		return row.project_id || row.project_relay ? row : undefined;
 	};
+	/** Whose memory a chat reaches: its profile's, or its bot's. */
+	const scopeOf = (conversationId: number): MemoryScope => {
+		const { name, sharedMemory } = profileOf(conversationId);
+		return { name, sharedMemory, bot: late.sessions().byConversation(conversationId)?.bot_id ?? undefined };
+	};
 	const sessionOf = (conversationId: number) => late.sessions().byConversation(conversationId)?.id ?? "unknown";
 	/** The chats chat_search and chat_read reach: a profile's own with the owner; for a bot, its own and those the owner lets it read. */
 	const reach = (conversationId: number, profile: Profile): ChatAccess & { bot: boolean } => {
@@ -76,11 +109,13 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 			space: Type.Optional(Type.String({ description: "Shared space name, if writing to shared knowledge" })),
 		}),
 		execute: async (args, api) => {
-			const profile = profileOf(api.conversationId as number);
+			const who = scopeOf(api.conversationId as number);
 			const chat = projectChat(api.conversationId as number);
 			if (chat) return text((await projects.ask(chat, { action: "remember", body: args.text, title: args.title, pinned: args.pinned })).text);
-			const item = store.add(profile, { body: args.text, title: args.title, kind: args.kind, tags: args.tags, pinned: args.pinned, space: args.space, source: `session:${sessionOf(api.conversationId as number)}` });
-			return text(`Saved memory #${item.id}${item.owner !== profile.name ? ` in ${item.owner}` : ""}.`);
+			const item = store.add(who, { body: args.text, title: args.title, kind: args.kind, tags: args.tags, pinned: args.pinned, space: args.space, source: `session:${sessionOf(api.conversationId as number)}` });
+			// Its own needs no saying: the profile's in its chats, the bot's in a bot's.
+			const elsewhere = args.space ? ` in ${item.owner}` : "";
+			return text(`Saved memory #${item.id}${elsewhere}.${args.pinned && !item.pinned ? " Not pinned: you can pin only in your own memory." : ""}`);
 		},
 	});
 
@@ -94,12 +129,12 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 		}),
 		replay: "safe",
 		execute: async (args, api) => {
-			const profile = profileOf(api.conversationId as number);
+			const who = scopeOf(api.conversationId as number);
 			const chat = projectChat(api.conversationId as number);
 			const project = chat && await projects.ask(chat, { action: "search", query: args.query });
 			if (project && project.mode !== "standard") return text(project.text);
-			const hits = store.search(profile, args.query, { limit: args.limit, space: args.space });
-			return text([project?.text, ...hits.map(formatItem)].filter(Boolean).join("\n") || "No matching memories.");
+			const hits = store.search(who, args.query, { limit: args.limit, space: args.space });
+			return text([project?.text, ...hits.map((m) => formatItem(m, who))].filter(Boolean).join("\n") || "No matching memories.");
 		},
 	});
 
@@ -108,9 +143,9 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 		description: "Delete a memory by id (from recall or memory_list).",
 		parameters: Type.Object({ id: Type.Number() }),
 		execute: async (args, api) => {
-			const profile = profileOf(api.conversationId as number);
+			const who = scopeOf(api.conversationId as number);
 			if (projectChat(api.conversationId as number)) return text("Edit project notes in the project brief. General memories cannot be changed here.");
-			return text(store.forget(profile, args.id) ? `Forgot #${args.id}.` : `No memory #${args.id}.`);
+			return text(store.forget(who, args.id) ? `Forgot #${args.id}.` : `No memory #${args.id}.`);
 		},
 	});
 
@@ -119,10 +154,10 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 		description: "Change a memory's text, title or pinned flag.",
 		parameters: Type.Object({ id: Type.Number(), text: Type.Optional(Type.String()), title: Type.Optional(Type.String()), pinned: Type.Optional(Type.Boolean()) }),
 		execute: async (args, api) => {
-			const profile = profileOf(api.conversationId as number);
+			const who = scopeOf(api.conversationId as number);
 			if (projectChat(api.conversationId as number)) return text("Edit project notes in the project brief. General memories cannot be changed here.");
-			const m = store.update(profile, args.id, { body: args.text, title: args.title, pinned: args.pinned });
-			return text(`Updated ${formatItem(m)}`);
+			const m = store.update(who, args.id, { body: args.text, title: args.title, pinned: args.pinned });
+			return text(`Updated ${formatItem(m, who)}`);
 		},
 	});
 
@@ -132,12 +167,12 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 		parameters: Type.Object({ limit: Type.Optional(Type.Number()), space: Type.Optional(Type.String()) }),
 		replay: "safe",
 		execute: async (args, api) => {
-			const profile = profileOf(api.conversationId as number);
+			const who = scopeOf(api.conversationId as number);
 			const chat = projectChat(api.conversationId as number);
 			const project = chat && await projects.ask(chat, { action: "search" });
 			if (project && project.mode !== "standard") return text(project.text);
-			const items = store.list(profile, { limit: args.limit ?? 20, space: args.space });
-			return text([project?.text, ...items.map(formatItem)].filter(Boolean).join("\n") || "No memories yet.");
+			const items = store.list(who, { limit: args.limit ?? 20, space: args.space });
+			return text([project?.text, ...items.map((m) => formatItem(m, who))].filter(Boolean).join("\n") || "No memories yet.");
 		},
 	});
 
@@ -245,22 +280,17 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 				if (row && !row.context) return profile.toolGroups.includes("memory") ? "Memory is off in this chat: you have none of your memories or earlier chats here, and nothing from it is saved." : undefined;
 				const project = row && (row.project_id || row.project_relay) ? await projects.ask(row, { action: "prompt" }) : undefined;
 				if (project?.mode === "project" || !profile.toolGroups.includes("memory")) return project?.text || undefined;
-				const pinned = store.list(profile, { pinnedOnly: true, limit: 40 });
-				const lines: string[] = [];
-				let used = 0;
-				for (const m of pinned) {
-					const line = `- ${formatItem(m)}`;
-					if (used + line.length > PINNED_BUDGET) break;
-					lines.push(line);
-					used += line.length;
-				}
+				const who: MemoryScope = { name: profile.name, sharedMemory: profile.sharedMemory, bot: row?.bot_id ?? undefined };
+				const pinned = pinnedPart(store.list(who, { pinnedOnly: true, limit: 40 }), who);
 				const spaces = profile.sharedMemory.length ? ` Shared spaces you can use: ${profile.sharedMemory.join(", ")}.` : "";
-				const head = project?.mode
+				const head = row?.bot_id
+					? botMemory(late.profiles().get(profile.name)?.displayName ?? profile.name, spaces, late.bots().saves(row))
+					: project?.mode
 					? `${project.text}\nGeneral memory is available through recall. Keep new memories in this project.`
 					: row?.ephemeral
 						? `Memory: this chat is not kept, so nothing from it is saved. Use recall to look things up before saying you don't know.${spaces}`
 						: `Memory: you keep durable memories across conversations. Use recall to look things up before saying you don't know, and remember to save durable facts the owner tells you.${spaces}`;
-				return lines.length ? `${head}\nPinned:\n${lines.join("\n")}` : head;
+				return pinned ? `${head}\n${pinned}` : head;
 			},
 			async (profile, sessionId) => {
 				if (!profile.toolGroups.includes("memory") || profile.recentChats === 0) return undefined;

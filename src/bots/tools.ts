@@ -161,14 +161,15 @@ export function botsFeature(late: LateServices): Feature {
 
 	const findMemories = defineTool({
 		name: "find_memories",
-		description: "Search what the profile you were made from was told to remember (facts and notes), by words.",
+		description: "Search memories (facts and notes) by words: your own, and those of the profile you were made from.",
 		parameters: Type.Object({ query: Type.String(), limit: Type.Optional(Type.Number()) }),
 		replay: "safe",
 		execute: async (args, api) => {
 			const { bot } = caller(api.conversationId as number);
 			const profile = late.profiles().get(bot.profile);
-			const items = profile ? late.memory().search(profile, args.query, { limit: Math.min(args.limit ?? 8, 20) }) : [];
-			return out(items.map((m) => `- ${formatItem(m)}`).join("\n") || "No memories match.");
+			const who = profile && { name: profile.name, sharedMemory: profile.sharedMemory, bot: bot.id };
+			const items = who ? late.memory().search(who, args.query, { limit: Math.min(args.limit ?? 8, 20) }) : [];
+			return out(items.map((m) => `- ${formatItem(m, who)}`).join("\n") || "No memories match.");
 		},
 	});
 

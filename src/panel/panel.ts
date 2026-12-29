@@ -163,9 +163,11 @@ export class Panel {
 		return r;
 	}
 
-	/** Who a memory belongs to: a local profile, or a shared space ("shared:<space>"). */
+	/** Who a memory belongs to: a local profile, a shared space ("shared:<space>") or a bot ("bot:<id>"). */
 	private memoryScope(owner: string): ReturnType<typeof ownerScope> {
-		if (!owner.startsWith("shared:")) {
+		if (owner.startsWith("bot:")) {
+			if (!this.core.bots.store.get(owner.slice(4))) throw new HttpError(404, "that bot is not here any more");
+		} else if (!owner.startsWith("shared:")) {
 			const profile = this.profile(owner);
 			if (profile.remote) throw new HttpError(409, `${profile.displayName}'s memory is on ${profile.remote.node}`);
 		}
@@ -215,6 +217,7 @@ export class Panel {
 				}),
 				remoteProfiles: c.profiles.list().filter((b) => b.remote).map((b) => ({ name: b.name, displayName: b.displayName, description: b.description, node: b.remote!.node, reachable: b.remote!.reachable, model: `${b.model.provider}/${b.model.modelId}` })),
 				spaces: [...new Set(c.config.profiles.flatMap((b) => b.sharedMemory ?? []))].sort(),
+				bots: c.bots.store.list().map((b) => ({ id: b.id, name: b.name })),
 				panel: { passwordSet: auth.passwordSet },
 				review: { ...c.config.review, keySet: Boolean(process.env[c.config.review.keyEnv]), active: c.reviewer.active() },
 			};

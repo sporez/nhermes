@@ -449,7 +449,9 @@ profile messages bound it.
 
 A bot is made from a profile and stores only what is its own (`app.bots`): role, focus, an optional model of its own, its
 interval, a daily token budget, its sources and appearance, and its notes. The profile's model, thinking level,
-instructions and memory are read live; editing a bot never writes config.yaml.
+instructions and memory are read live; editing a bot never writes config.yaml. What it saves with the Memory tools is its own
+(`memories.owner` is `bot:<id>`) unless it names its profile's memory or a shared space; `memories.bot_id` says who saved an item,
+which is what a bot may change (`src/memory/memory.ts`).
 
 - **Two Durable conversations per bot**, both sessions with `bot_id`: its one ongoing chat with the owner (kind `bot`) and
   its background looks (kind `bot-work`, reset before each). They share the bot's notes and list, never their transcripts.

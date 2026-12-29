@@ -570,7 +570,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	// Before any run resumes, so a bot's conversation finds its prompt and tools.
 	const botServers = new BotServers({ configs: () => config.mcp.servers, shared: () => mcpRoster.list(), servers: mcp, mcpTools: () => mcpTools!, toolGroups });
 	const waking = (toolGroups.get("schedule") ?? []).filter((t) => t.name === "wake_me" || t.name === "wake_cancel");
-	bots = new Bots({ db, profiles, sessions: late.sessions, engine, chatIndex, tools: botFeature.bots ?? [], chatTools: [...waking, ...alwaysTools], servers: botServers, access: new BotAccess({ toolGroups, mcpTools: () => mcpTools!, servers: botServers }), models, hub, timezone: config.timezone, modelExists: selfServices.modelExists, usesSignIn: (p) => logins.usesSignIn(p), tickMs: options.botTickMs });
+	bots = new Bots({ db, profiles, sessions: late.sessions, engine, chatIndex, tools: botFeature.bots ?? [], chatTools: [...waking, ...alwaysTools], servers: botServers, access: new BotAccess({ toolGroups, mcpTools: () => mcpTools!, servers: botServers }), memory, models, hub, timezone: config.timezone, modelExists: selfServices.modelExists, usesSignIn: (p) => logins.usesSignIn(p), tickMs: options.botTickMs });
 	sessions.setBots({ agent: (row) => bots?.agent(row), profile: (row, profile) => bots?.asProfile(row, profile) ?? profile });
 	push.start();
 	engine.resume();

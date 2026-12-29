@@ -60,6 +60,11 @@ since the gateways, their members and the app update together.
   when it wakes by itself. A wait for something it started (`wake_me`) is part of that guided work, not the background. There are
   no switches per tool: a server's own marks say what reads. All of it is one check (`src/bots/access.ts`), so limits can go
   without being taken out of many places.
+- **Its own memory, and a choice** (2026-12-28). At first a bot's Memory tools were its profile's, so it saved its working papers there,
+  where every chat of the profile found them, and could change or delete what the profile knew. Now it saves to its own memory,
+  and to the profile's only by naming it. Never letting it would leave the owner to repeat to the profile what a bot learned about
+  their setup. That it chooses wrong now and then is cheap: it can change only what it saved, each item says which bot did, and
+  the owner moves it with one tap. Notes stay what is in front of it; memory is for what is too long or too lasting for them.
 - **Restraint is a rule and a limit.** The prompt asks for it; the gateway caps it (4 messages a day, no repeats within a
   day, the bot is told whether its last message was seen).
 - **Words, not meaning.** The index matches words and their forms. If real searches miss too much, a local embedding model

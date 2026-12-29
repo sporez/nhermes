@@ -9,6 +9,7 @@ import { tempDir } from "../helpers.ts";
 function upgradeFrom(path: string, version: number, prepare: (db: AppDb) => void): AppDb {
 	const db = new AppDb(path);
 	// Recreate the older schema before replaying migrations that add columns.
+	if (version < 37) db.db.exec("ALTER TABLE memories DROP COLUMN bot_id");
 	if (version < 36) db.db.exec("ALTER TABLE sessions DROP COLUMN fast; ALTER TABLE sessions DROP COLUMN remote_fast; ALTER TABLE remote_profiles DROP COLUMN fast;");
 	if (version < 34) db.db.exec("ALTER TABLE bots DROP COLUMN keys");
 	if (version < 35) db.db.exec("DROP TABLE remote_jobs");
@@ -117,6 +118,21 @@ test("what was called a bot is a profile: chats, tasks, members' lists and proje
 		assert.deepEqual({ ...db.get<object>("SELECT node_id, profile FROM remote_profiles") }, { node_id: "n1", profile: "nas" });
 		assert.deepEqual({ ...db.get<object>("SELECT default_profile_id, bots_can_read FROM projects WHERE id = 'p'") }, { default_profile_id: "main", bots_can_read: 0 }, "and stay closed to bots");
 		assert.ok(db.get("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'sessions_profile_recent'"));
+		db.close();
+	} finally {
+		await cleanup();
+	}
+});
+
+test("a memory a bot saved in its profile's memory is marked as that bot's on upgrade", async () => {
+	const { dir, cleanup } = await tempDir();
+	try {
+		const db = upgradeFrom(join(dir, "bots.sqlite"), 36, (prior) => {
+			for (const [id, bot] of [["bots-chat", "wren-1"], ["chat", null]]) prior.run("INSERT INTO sessions (id, conversation_id, profile, title, created_at, last_active, bot_id) VALUES (?, ?, 'main', '', 1, 2, ?)", id!, id!.length, bot!);
+			for (const source of ["session:bots-chat", "session:chat", "session:gone", "owner", ""]) prior.run("INSERT INTO memories (owner, kind, title, body, tags, source, pinned, created_at, updated_at) VALUES ('main', 'fact', '', ?, '', ?, 0, 1, 2)", `from ${source}`, source);
+		});
+		assert.deepEqual(db.all<{ source: string; bot_id: string | null }>("SELECT source, bot_id FROM memories ORDER BY id").map((m) => [m.source, m.bot_id]), [["session:bots-chat", "wren-1"], ["session:chat", null], ["session:gone", null], ["owner", null], ["", null]]);
+		assert.equal(db.all("SELECT rowid FROM memories_fts WHERE memories_fts MATCH 'chat'").length, 2, "still found by its words");
 		db.close();
 	} finally {
 		await cleanup();

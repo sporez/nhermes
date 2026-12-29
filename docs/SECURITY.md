@@ -171,6 +171,10 @@ A bot (`docs/PERSISTENT-BOTS.md`) reads, remembers and talks to you. It changes 
   in that project, and its private chats stay closed even then. It also reads its profile's memories, and the MCP servers you turn on for
   that bot. This is checked at every use, whichever tool it reads with: turning on Memory gives a bot the memory tools, and no
   chats beyond the ones you let it read.
+- **It saves to its own memory**, once you turn on Memory with changes. It can put something in its profile's memory or a shared
+  space instead, when chats there should know it too; each shows which bot saved it. It can change and delete only what it
+  saved, never what you or the profile did, and it cannot pin anything outside its own memory. Other bots and its profile never
+  see a bot's own memory. It goes when you delete the bot.
 - **Its tools** are a few of its own, which only read, keep its list and notes, and talk to you in its chat, and those you
   turn on for it: MCP servers, and the gateway's own (shell, files, web, …). All are off for a new bot.
 - **It uses only the keys you gave it**, never its profile's (see Keys above).

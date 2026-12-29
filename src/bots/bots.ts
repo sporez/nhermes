@@ -23,6 +23,7 @@ import type { SessionRow, Sessions } from "../core/sessions.ts";
 import type { AgentChange, Engine } from "../engine/engine.ts";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 import { logger, redact } from "../log.ts";
+import { botOwner, type MemoryStore } from "../memory/memory.ts";
 import type { AppDb } from "../store/db.ts";
 import { BotError, type BotInput, BotSettings, distinctHue, LIMITS } from "./settings.ts";
 import { identityPrompt, lookPrompt, statePrompt, TELL_HEADER, TELLING, tellMessage } from "./prompts.ts";
@@ -88,6 +89,7 @@ export type BotsDeps = {
 	/** The MCP servers it can be given, and what it may do with them and with the gateway's own tools. */
 	servers: BotServers;
 	access: BotAccess;
+	memory: MemoryStore;
 	models: Models;
 	hub: Hub;
 	timezone: string;
@@ -315,6 +317,8 @@ export class Bots {
 		}
 		for (const sid of [row.chat_session, row.work_session]) if (sid) await this.d.sessions().delete(sid);
 		this.store.delete(id);
+		// Its own memory goes with it. What it saved for its profile stays there.
+		this.d.memory.clear(botOwner(id));
 		log.info("bot deleted", { bot: id });
 		this.changed(id, true);
 	}
@@ -493,6 +497,12 @@ export class Bots {
 		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
 		const toolGroups = bot ? this.access.groupNames(bot, true) : [];
 		return toolGroups.length ? { ...profile, toolGroups } : undefined;
+	}
+
+	/** Whether it may save memories from this conversation. */
+	saves(session: SessionRow): boolean {
+		const bot = session.bot_id ? this.store.get(session.bot_id) : undefined;
+		return bot !== undefined && this.access.writable(bot, session.kind === "bot-work" ? "look" : "chat").includes("memory");
 	}
 
 	/** The bot's chat with the owner, where what its looks need answered is asked too. */

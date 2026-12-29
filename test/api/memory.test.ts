@@ -24,7 +24,7 @@ test("a profile's memory and a shared space: listed pinned first, searched, adde
 		const { id, createdAt, updatedAt, ...rest } = made;
 		assert.equal(typeof id, "number");
 		assert.ok(createdAt >= before && updatedAt === createdAt, "milliseconds");
-		assert.deepEqual(rest, { owner: "main", kind: "fact", title: "Router", body: "The router is in the closet.", tags: [], source: "owner", pinned: false });
+		assert.deepEqual(rest, { owner: "main", kind: "fact", title: "Router", body: "The router is in the closet.", tags: [], source: "owner", pinned: false, bot: null });
 		const pinned = (await app.call<Obj>("memory.create", { owner: "main", body: "Always answer briefly.", pinned: true })).memory;
 		g.core.memory.add({ name: "main", sharedMemory: [] }, { body: "Printers are loud.", kind: "note", tags: ["office", "noise"] });
 		const list = (await g.api<Obj>("GET /memory", { owner: "main" })).items as Obj[];

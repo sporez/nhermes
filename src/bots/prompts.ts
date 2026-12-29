@@ -33,7 +33,7 @@ const ALWAYS = [
 /** How its memory works: the one thing no judgment can make up for, so it is spelled out. */
 const MEMORY = [
 	"How your memory works:",
-	"- Your notes and your list are all you have next time; your chat and your looks share them. edit_notes changes single lines of your notes. When nothing they need changed, leave them as they are.",
+	"- Your notes and your list are all you have in front of you next time; your chat and your looks share them. edit_notes changes single lines of your notes. When nothing they need changed, leave them as they are.",
 	"- Every message stays where it is: find_messages finds it again, and its ref (chat:<id>#<n>) opens it. So point to things, and do not copy out what is already written somewhere.",
 	"- Your list is what you are pursuing for the owner, and they can see it. Each entry is one open question or one thing to do, in a sentence or two. reviewInDays brings it back to you on that day, even when nothing else is new.",
 	"- Keep each thing in one place. What is on your list stays out of your notes: its details go in its entry. What a chat or a server still has, look up again rather than keep a copy. Take a line out once it is over.",

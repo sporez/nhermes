@@ -723,6 +723,13 @@ What a bot may change, `test/bots/access.test.ts` (2026-12-24): nothing by defau
 needed; a look of its own never changes anything until the background switch is on, and then asks in the bot's chat; Smart
 whatever the profile's mode, or the chat's own; a wait for a server's event continues the chat and may change things, as often
 in a row as set; built-in tools off, to read, to change (a shell line only when every command in it reads). Not yet live.
+What a bot remembers, `test/bots/memory.test.ts` (2026-12-28): it saves to its own memory unless it names its profile's or a shared
+space; its profile and other bots never see its own; it changes and deletes only what it saved, and pins only in its own; without
+changes it reads and saves nothing; deleting it takes its own memory only; the owner sees who saved what and moves items. A
+memory saved before is marked with its bot on upgrade (`test/store/migrations.test.ts`). Not yet live.
+Pinned memories: they share a limit in the prompt, and one that did not fit was left out, with all after it, without a word (found
+on a deployed gateway with two of about 1,400 characters and a limit of 2,500). It is 6,000 now, one too long no longer keeps out the
+next, and the prompt names what is left out.
 MCP servers for bots, `test/bots/servers.test.ts`: none by default; only read-only tools are offered, checked again at
 every call (a mark, a server or its address changed during a look); a known secret is never sent; an outside server needs the
 owner's word; what a server said is evidence only when it said it; an offline server fails no look; looks the bot sets itself and

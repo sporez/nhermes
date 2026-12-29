@@ -171,7 +171,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `bots.get` | `GET /bots/:id` | | `{bot}` |
 | `bots.create` | `POST /bots` | | `profileId`, `name`, `role?`, `focus?`, `model?` (`"provider/id"`; null follows the profile), `intervalMinutes?` (60; 5 to 10080), `sources?` (default: the profile's own chats), `dailyTokens?` (5000000 when its model's provider is signed in to, 1000000 when it takes a key), `appearance?`, `reachOut?` (true), `mcpServers?`, `builtinTools?`, `canWrite?` (false), `backgroundWrite?` (false), `wakeLimit?` (5), `enabled?`. `{bot}`. Its first look is at once |
 | `bots.update` | `PATCH /bots/:id` | | The same fields; `enabled: false` pauses (stopping a cycle going) and `true` resumes. `{bot}` |
-| `bots.servers` | `GET /bot-servers` | | What a bot can be given: the MCP servers, `items: [{name, description, home, state, outside, toolCount, readable: [{name, description}], writable: [{name, description}]}]`, and the gateway's own tool groups, `builtin: [{name, label, description, outside, readable: [name], writable: [name]}]` (features `bots.mcp`, `bots.write`; see Bots) |
+| `bots.servers` | `GET /bot-servers` | | What a bot can be given: the MCP servers, `items: [{name, description, home, state, outside, toolCount, readable: [{name, description}], writable: [{name, description}]}]`, and the gateway's own tool groups, `builtin: [{name, label, description, changes, outside, readable: [name], writable: [name]}]` (features `bots.mcp`, `bots.write`; see Bots) |
 | `bots.chat` | `POST /bots/:id/chat` | | The bot's one ongoing chat, made if there is none: `{session}`. From there it is an ordinary chat (`sessions.subscribe`, `sessions.submit`, `sessions.turns`, …) (feature `bots.chat`) |
 | `bots.seen` | `POST /bots/:id/seen` | | The owner has the bot's chat open: `unread` becomes 0. `{bot}` |
 | `bots.delete` | `DELETE /bots/:id` | | `{}`. Its chat, opportunities and history go with it; its profile is untouched |
@@ -224,10 +224,10 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `projects.remove` | `DELETE /projects/:id/items/:itemId` | | Returns `{project}` |
 | `sessions.projectContext` | socket only | only | Requests context for one relayed owner chat (see Projects) |
 | `sessions.projectExcerpt` | socket only | only | Reads visible text from one relayed owner chat (see Projects) |
-| `memory.list` | `GET /memory` | | `owner` (a profile's id, or `shared:<space>`), `q?` (search), `limit?` (at most 500). `{items: [Memory], nextCursor}`. See Memory |
+| `memory.list` | `GET /memory` | | `owner` (a profile's id, `shared:<space>` or `bot:<id>`), `q?` (search), `limit?` (at most 500). `{items: [Memory], nextCursor}`. See Memory |
 | `memory.spaces` | `GET /memory/spaces` | | `{items: [{name, profiles}], nextCursor}`: the shared spaces, each with the ids of this gateway's profiles that use it |
 | `memory.create` | `POST /memory` | | `owner`, `body`, `title?`, `pinned?`. `{memory}` |
-| `memory.update` | `PATCH /memory/:id` | | `owner`, and any of `body`, `title`, `pinned`. `{memory}` |
+| `memory.update` | `PATCH /memory/:id` | | `owner`, and any of `body`, `title`, `pinned`, `moveTo` (another owner it goes to). `{memory}` |
 | `memory.delete` | `DELETE /memory/:id` | | `owner`. `{deleted: true, id}` |
 | `network.get` | `GET /network` | | `{Network}`: this gateway, its members and the three switches. See Network |
 | `network.update` | `PATCH /network` | | `managed`. `{Network}` |
@@ -880,7 +880,8 @@ Open a new chat with that profile with `message` as the draft; nothing is sent u
   address changed, nothing it may use), else null; the setting stays. `sources` does not touch this list.
 - `builtinTools`: the gateway's own tool groups it has (`shell`, `files`, `web`, …), the same way: `[{name, write}]`. Without `write`
   it can still look: read a file, open a page, run a shell line in which every command only reads. One that is `outside`
-  (it can reach other addresses) needs `allowOutside: true` too.
+  (it can reach other addresses) needs `allowOutside: true` too. In `bots.servers`, `description` says what a group is for and, where it is
+  not plain from that, `changes` what `write` adds to it (null for most): with `memory`, saving to its own memory or its profile's.
 - `nextLook`: the soonest look the bot set itself, `{at, reason, rest}`, or null. Its usual looks go on beside it. `statusText`
   says it too when it is the next one. The bot can take it back. `rest` is always false: a bot cannot skip its usual looks any more
   (2026-12-23), and the field stays only for apps that need it to read a bot.
@@ -1185,27 +1186,33 @@ it relayed. This returns `{text}`. Pages start at one.
 
 ## Memory
 
-With feature `memory`, the owner reads and edits what this gateway's profiles remember. Each item belongs to one
-owner: a local profile (`owner` is its id) or a shared space (`owner` is `shared:<space>`), which the profiles that list
-it can all read and write. A profile's list holds its own items only, not its spaces'. An item:
+With feature `memory`, the owner reads and edits what this gateway's profiles and bots remember. Each item belongs to one
+owner: a local profile (`owner` is its id), a shared space (`owner` is `shared:<space>`), which the profiles that list
+it can all read and write, or a bot (`owner` is `bot:<id>`). A profile's list holds its own items only, not its spaces', and a
+bot's not its profile's. An item:
 
 ```json
 {"id": 12, "owner": "main", "kind": "fact", "title": "Router", "body": "The router is in the hall.",
- "tags": ["home"], "source": "owner", "pinned": false, "createdAt": 1761139200000, "updatedAt": 1761139200000}
+ "tags": ["home"], "source": "owner", "pinned": false, "bot": null, "createdAt": 1761139200000, "updatedAt": 1761139200000}
 ```
 
 - `id` is a number. `kind` is `fact` or `note`; `title` and `tags` may be empty. `source` says where it came
   from: `owner` (added here or in the panel), `session:<chat id>` (the profile saved it in that chat) or empty.
-  Pinned items are kept in front of the profile in every chat. Items added here are `fact`s with no tags.
+  Pinned items are kept in front of the profile in every chat, up to 6,000 characters of them, its spaces' included; the
+  profile is told which there was no room for. Items added here are `fact`s with no tags.
+- `bot` says which bot saved it, `{id, name}`, in whoever's memory it is; `name` is `null` once that bot is deleted, and `bot` is
+  `null` for everything else. A bot saves to its own memory unless it names its profile's or a shared space, reads all of them,
+  and changes and deletes only what it saved. Deleting a bot deletes its own memory, not what it saved elsewhere.
 - `memory.list` answers pinned items first, then the newest changed, at most 300 (`limit` up to 500). With `q`
   it searches instead and answers the best matches first, at most 50. There are no further pages
   (`nextCursor` is `null`).
-- `memory.update` changes only what it is given. `body` cannot be blank; `title` can be emptied.
+- `memory.update` changes only what it is given. `body` cannot be blank; `title` can be emptied. `moveTo` puts the item in another
+  owner's memory; it keeps its id, its times and the bot that saved it, and from then on its `owner` is the new one.
 - Naming the `owner` is required for every change, and another owner's item answers `not_found`.
 - `memory.spaces` lists the spaces this gateway's profiles name, and any that still hold items though no profile lists
   them (`profiles: []`). An `owner` for a space not listed there answers `not_found`.
 - A network member's profile keeps its memory on its own machine: `not_available` (connect to that machine).
-  `profile_not_found` for an unknown profile.
+  `profile_not_found` for an unknown profile, `not_found` for a bot that is gone.
 - A key the gateway knows is shown as `[redacted]`.
 - There is no event when memory changes: list again.
 

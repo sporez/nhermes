@@ -31,7 +31,7 @@ export const GROUP_LABELS: Record<string, { label: string; description: string }
 	files: { label: "File Operations", description: "read, write, edit" },
 	shell: { label: "Shell", description: "bash (local or on the profile's host)" },
 	web: { label: "Web & HTTP", description: "web_fetch, http_request" },
-	memory: { label: "Memory", description: "remember, recall, forget" },
+	memory: { label: "Memory", description: "its memories and shared spaces: recall, memory_list, remember, memory_update, forget; its past chats: chat_search, chat_read" },
 	skills: { label: "Skills", description: "skill (load a SKILL.md by name)" },
 	self: { label: "Self-management", description: "self_info, self_models, nhermes_docs, change own setup" },
 	gateway: { label: "Manage nHermes", description: "change other profiles, gateway settings, shared skills and software; each change asks the owner" },

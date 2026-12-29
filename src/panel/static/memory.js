@@ -4,10 +4,12 @@ import { ago, api, ask, field, h, registerTab, run, select, state, toast, ui } f
 const show = registerTab("memory", memoryScreen);
 
 async function memoryScreen() {
-	const owners = [...state.profiles.map((b) => b.name), ...state.spaces.map((s) => `shared:${s}`)];
+	const owners = [...state.profiles.map((b) => b.name), ...state.spaces.map((s) => `shared:${s}`), ...state.bots.map((b) => `bot:${b.id}`)];
 	if (!owners.length) return show(h("h1", {}, "Memory"), h("div", { class: "notice" }, "No profiles to show memory for."));
 	if (!owners.includes(ui.owner)) ui.owner = owners[0];
-	const labels = Object.fromEntries(state.spaces.map((s) => [`shared:${s}`, `Shared: ${s}`]));
+	const labels = Object.fromEntries([...state.spaces.map((s) => [`shared:${s}`, `Shared: ${s}`]), ...state.bots.map((b) => [`bot:${b.id}`, `Bot: ${b.name}`])]);
+	const isBot = ui.owner.startsWith("bot:");
+	const savedBy = (m) => m.bot_id && !isBot && `saved by ${state.bots.find((b) => b.id === m.bot_id)?.name ?? "a deleted bot"}`;
 	const ownerSel = select(owners, ui.owner, labels);
 	const search = h("input", { type: "text", placeholder: "Search", value: ui.memoryQ });
 	const redo = () => run(memoryScreen);
@@ -24,7 +26,7 @@ async function memoryScreen() {
 
 	const card = (m) => {
 		const body = h("div", {}, m.title && h("strong", {}, m.title), h("div", { class: "pre-wrap" }, m.body),
-			h("div", { class: "muted small" }, [m.pinned && "pinned", m.owner !== ui.owner && `owner: ${m.owner}`, m.source, `updated ${ago(m.updated_at)}`].filter(Boolean).join(" - ")));
+			h("div", { class: "muted small" }, [m.pinned && "pinned", m.owner !== ui.owner && `owner: ${m.owner}`, savedBy(m), m.source, `updated ${ago(m.updated_at)}`].filter(Boolean).join(" - ")));
 		const wrap = h("div", { class: "card" });
 		const view_ = () => wrap.replaceChildren(h("div", { class: "row between" }, h("div", { class: "grow" }, body),
 			h("div", { class: "row" },
@@ -54,7 +56,9 @@ async function memoryScreen() {
 	});
 
 	show(h("h1", {}, "Memory"),
-		h("p", { class: "muted" }, "Pinned memories are in every chat's prompt; the rest are found with recall. A new chat also sees the profile's latest chats (Recent chats in Profiles), and chat_search and chat_read reach older ones."),
+		h("p", { class: "muted" }, isBot
+			? "What this bot saved for itself. It also reads its profile's memories. Pinned ones are in front of it all the time while its Memory tools are on; the rest it finds by searching."
+			: "Pinned memories are in every chat's prompt, up to 6,000 characters; the rest are found with recall. A new chat also sees the profile's latest chats (Recent chats in Profiles), and chat_search and chat_read reach older ones."),
 		h("div", { class: "grid2" }, field("Whose memory", ownerSel), field("Search (Enter)", search)),
 		h("details", { class: "card" }, h("summary", {}, "Add a memory"), h("div", { class: "field" }), field("Title", title), field("Text", text),
 			h("div", { class: "row between" }, h("label", {}, pinned, " Pin"), h("button", { class: "primary", on: { click: add } }, "Add"))),

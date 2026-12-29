@@ -602,6 +602,12 @@ const MIGRATIONS: readonly string[] = [
 	ALTER TABLE sessions ADD COLUMN remote_fast INTEGER;
 	ALTER TABLE remote_profiles ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 	`,
+	// 37: which bot saved a memory. Before, a bot's went into its profile's memory unmarked; the chat they came from says whose.
+	`
+	ALTER TABLE memories ADD COLUMN bot_id TEXT;
+	UPDATE memories SET bot_id = (SELECT s.bot_id FROM sessions s WHERE s.id = substr(memories.source, 9))
+		WHERE source LIKE 'session:%' AND EXISTS (SELECT 1 FROM sessions s WHERE s.id = substr(memories.source, 9) AND s.bot_id IS NOT NULL);
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;
