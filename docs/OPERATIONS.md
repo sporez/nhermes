@@ -42,6 +42,9 @@ Model credentials: put provider keys in `secrets.env` (`CEREBRAS_API_KEY=…`, `
 point `pi.authPath` / `pi.modelsPath` at a Pi `auth.json` / `models.json` (subscriptions and custom
 OpenAI-compatible endpoints such as a local server).
 
+OpenRouter is paid beforehand and turns a request down (402) unless the credit covers the longest reply it asks for. The gateway asks
+it for at most 65,536 tokens (`src/models/reply-limit.ts`), so a model at $15 per million tokens needs about $1 of credit to answer.
+
 Catalog providers need only their key. Set `NEURALWATT_API_KEY` (Keys tab, the client API or
 `nhermes secret set NEURALWATT_API_KEY`) and the gateway fetches Neuralwatt's model list at once, offers
 it in the pickers as `neuralwatt/<model>`, refreshes it every 12 hours and keeps the last list for starts

@@ -5,6 +5,7 @@
 import { type Api, type AssistantMessage, type AssistantMessageEvent, calculateCost, createAssistantMessageEventStream, isContextOverflow, type Model, type Models } from "@earendil-works/pi-ai";
 import { logger } from "../log.ts";
 import models from "./fast-models.json" with { type: "json" };
+import { overlay } from "./overlay.ts";
 
 const log = logger("fast");
 
@@ -113,11 +114,5 @@ export function withFastFallback(models: Models): Models {
 		})();
 		return out;
 	};
-	return new Proxy(models, {
-		get(target, key) {
-			if (key === "streamSimple") return streamSimple;
-			const value: unknown = Reflect.get(target, key, target);
-			return typeof value === "function" ? value.bind(target) : value;
-		},
-	});
+	return overlay(models, { streamSimple });
 }

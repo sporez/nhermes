@@ -33,6 +33,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { type MessageFrom, REQUESTED_USER, userContent, userEntry } from "../core/turns.ts";
 import { logger } from "../log.ts";
 import { withFastFallback } from "../models/fast.ts";
+import { withReplyLimit } from "../models/reply-limit.ts";
 import { type AgentEvent, EventQueue, snapshotOf, translate } from "./events.ts";
 import { imageTokens } from "./image-tokens.ts";
 
@@ -101,10 +102,11 @@ export class Engine {
 		for (const ext of extensions) registry.install(ext);
 		const storage = options.dbPath === ":memory:" ? new MemoryStorage() : await openNodeSqliteStorage(options.dbPath);
 		const envFn = options.env;
+		const models = withReplyLimit(options.models);
 		const harness = await Harness.open(
 			storage,
 			{
-				models: withFastFallback(options.models),
+				models: withFastFallback(models),
 				registry,
 				settings: { ...options.settings, stream: { timeoutMs: MODEL_START_TIMEOUT_MS, ...options.settings?.stream } },
 				env: envFn ? (target: EnvTarget) => envFn(target.conversationId as number, target.cwd) : undefined,
@@ -115,7 +117,7 @@ export class Engine {
 		harness.closed.then((end) => {
 			if (end.kind === "failed") log.error("durable session failed", { error: String(end.error) });
 		});
-		return new Engine(harness, registry, options.models);
+		return new Engine(harness, registry, models);
 	}
 
 	/** Continue runs the previous process left unfinished. */

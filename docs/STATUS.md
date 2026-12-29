@@ -559,6 +559,13 @@ over a ChatGPT sign-in OpenAI reports `default` for a request it ran fast, so th
 
 Not verified live: OpenAI with a key, and Anthropic.
 
+## The longest reply asked of OpenRouter
+
+Automated (2026-12-28, `test/models/reply-limit.test.ts`), with Pi's own OpenRouter client against a local server that turns down what
+the credit does not cover: a model that can write 943,718 tokens is asked for 65,536 and answers, in a chat and in a request beside
+one; a shorter limit of the model's or the request's stands, and other providers are asked for all the model can write. Found on a
+deployed gateway, where such a model wanted $13.56 of credit for a greeting. Not verified live.
+
 ## Other machines' scheduled tasks
 
 Automated (2026-12-27, `test/federation/jobs.test.ts`), two linked gateways: each lists the other's tasks with its own and
