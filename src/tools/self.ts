@@ -79,7 +79,7 @@ export function lineDiff(before: string, after: string): string {
  * What gateway_profile_update / gateway_profile_add may set. Left out even for profiles that manage nHermes: sharedMemory (reaches other
  * profiles' data), secrets and peer (name environment variables that hold secrets, which a profile could then send out).
  */
-export const PROFILE_FIELDS = ["displayName", "description", "default", "instructions", "soulFile", "model", "thinking", "fast", "tools", "skills", "recentChats", "approvals", "audience", "workspace", "host", "browser", "desktop"] as const;
+export const PROFILE_FIELDS = ["displayName", "description", "default", "instructions", "soulFile", "model", "thinking", "fast", "tools", "skills", "recentChats", "approvals", "audience", "workspace", "host", "browser"] as const;
 
 /** Gateway settings a profile that manages nHermes may change (no server address or port, no key variable names). */
 function gatewayPatchOf(raw: Record<string, unknown>): GatewayPatch {
@@ -137,7 +137,7 @@ export function aboutText(late: LateServices, services: SelfServices, profile: P
 		`- active skills: ${skills.join(", ") || "none"}; shared memory: ${profile.sharedMemory.join(", ") || "none"}; scheduled jobs: ${jobs}`,
 		`Documentation (read it only when asked about nHermes or yourself; read the whole file): ${INSTALL_DIR}. You can list and read it with nhermes_docs.`,
 		`- operations, CLI, config.yaml: ${d("docs/OPERATIONS.md")}; concepts and tools: ${d("ARCHITECTURE.md")}; the network of machines: ${d("docs/FEDERATION.md")}`,
-		`- approvals, secrets and the Jev reviewer: ${d("docs/SECRETS-AND-REVIEW.md")}; the client API: ${d("docs/API.md")}; browser and desktop: ${d("docs/COMPUTER_USE.md")}`,
+		`- approvals, secrets and the Jev reviewer: ${d("docs/SECRETS-AND-REVIEW.md")}; the client API: ${d("docs/API.md")}; browser and spaces: ${d("docs/COMPUTER_USE.md")}`,
 		"How things change:",
 		"- You can change your own description, instructions, model, thinking, fast mode and skills, and your own memory and scheduled jobs. self_models lists the models you can switch to. Every settings change asks the owner first, and you never edit config.yaml or the gateway's files yourself.",
 		`- Only the owner, or a profile with the Manage nHermes tools${profile.toolGroups.includes("gateway") ? " (you are one)" : ""} asking the owner, can change tools, approvals, hosts, other profiles and gateway settings.`,

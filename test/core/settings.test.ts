@@ -191,6 +191,23 @@ test("a config.yaml from before OpenChamber was removed still loads and accepts 
 	}
 });
 
+test("a profile that had the desktop outside spaces loads without it, and gets no spaces for it", async () => {
+	const t = await tempDir();
+	process.env.NHERMES_TOKEN = TOKEN;
+	const path = join(t.dir, "config.yaml");
+	writeFileSync(path, CONFIG.replace("tools: [files, shell]", 'tools: [files, desktop, shell]\n    desktop: { display: ":0" }'));
+	const core = await createCore(loadConfig(path), { models: fauxModels().models });
+	try {
+		assert.doesNotMatch(readFileSync(path, "utf8"), /desktop/);
+		assert.deepEqual(core.profiles.require("ops").toolGroups, ["files", "shell"]);
+		core.settings.editProfile("ops", { description: "Servers" });
+		assert.equal(core.profiles.require("ops").description, "Servers");
+	} finally {
+		await core.close();
+		await t.cleanup();
+	}
+});
+
 test("turning off chat titles cancels a pending request and keeps the opening line", async () => {
 	const { core, faux, cleanup } = await setup();
 	const gate = Promise.withResolvers<void>();

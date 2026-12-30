@@ -12,6 +12,7 @@
 // the answer (`approvals-question.json`, `subscribe-question.json` while it waits), and `submit-answered.json` a
 // typed reply taken as a question's answer. Secret requests: `approvals-secret-site.json` (a login for a site) and
 // `approvals-secret-command.json` (a command, with a warning) while they wait, `subscribe-secret.json` the chat's snapshot with one,
+// `approvals-secret-space.json` (a login for a site in a space's browser, with its notice),
 // `secret-incomplete.json` an answer with a field missing, `events-secret.jsonl` and `turns-secret.json` the turn: the first filled
 // in, the second declined. Wake-ups: `turns-wake.json` (a turn a wake-up started, `user.from`
 // `wake`), `session-wakeup.json` and `event-session-wakeup.json` (a chat with one pending) and `wakeup-cancel.json`; one that
@@ -73,6 +74,7 @@ import { createCore } from "../src/app.ts";
 import { DEFAULT_TOOL_GROUPS } from "../src/core/profiles.ts";
 import { cardableLine, cardHandle, pictureLine } from "../src/core/cards.ts";
 import { loadConfig } from "../src/config.ts";
+import { checkSecretAsk, SPACE_NOTICE } from "../src/core/secret-requests.ts";
 import { encodeInvite } from "../src/federation/members.ts";
 import { setLogLevel } from "../src/log.ts";
 import { startServer } from "../src/server.ts";
@@ -419,6 +421,13 @@ try {
 	await app.waitEvent((e) => e.event === "turn.finished" && e.sessionId === secretChat.id, 15000);
 	writeFileSync(join(out, "events-secret.jsonl"), `${app.events.slice(beforeSecret).filter((e) => e.sessionId === secretChat.id || (e.event.startsWith("approval.") && (e.data.sessionId ?? (e.data.approval as { sessionId?: string } | undefined)?.sessionId) === secretChat.id)).map((e) => JSON.stringify(e)).join("\n")}\n`);
 	save("turns-secret.json", await a.api(`GET /sessions/${secretChat.id}/turns`));
+	// No space can be open here, so the request is made as request_secret makes it for one.
+	const inSpace = new AbortController();
+	const spaceLogin = checkSecretAsk({ caption: "Sign in to Example", reason: "To set up the mailbox.", fields: [{ name: "password", label: "Password" }], use: { type: "space", space: "s-96a9", site: "https://example.com/login", minutes: 30, notice: SPACE_NOTICE } });
+	const withdrawn = a.core.approvals.secret({ ...spaceLogin, sessionId: secretChat.id, callSessionId: secretChat.id, toolCallId: "call_secret_space", profile: "main", toolName: "request_secret", description: spaceLogin.caption }, inSpace.signal);
+	save("approvals-secret-space.json", await a.api("GET /approvals"));
+	inSpace.abort();
+	await withdrawn;
 	// A reply typed while a question waits is its answer.
 	a.faux.setResponses([
 		fauxAssistantMessage([fauxToolCall("ask", { caption: "Dessert", questions: [{ id: "what", prompt: "Anything for dessert?", kind: "text" }] } as never, { id: "call_ask2" })], { stopReason: "toolUse" }),

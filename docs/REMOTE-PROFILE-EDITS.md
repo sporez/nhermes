@@ -42,7 +42,7 @@ management.
 4. **The same fields the panel editor sends, nothing more.** `displayName`, `description`, `model`,
    `thinking`, `tools`, `skills`, `sharedMemory`, `recentChats`, `approvals`, `trusted`, `private`, `default`,
    `instructions`. Settings that point at the owning machine's files, hosts or credentials (`host`,
-   `peer`, `workspace`, `soulFile`, `secrets`, `browser`, `desktop`) answer 400 from a member. Gateway
+   `peer`, `workspace`, `soulFile`, `secrets`, `browser`) answer 400 from a member. Gateway
    settings (ground rules, defaults) stay on each machine's own panel; the prompt view is read-only for a
    remote profile.
 5. **Choices come from the owner of the profile.** Model list, tool groups and skills are B's, fetched with

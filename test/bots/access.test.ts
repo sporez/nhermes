@@ -237,8 +237,7 @@ const READS = {
 	notify: [],
 	web: ["web_fetch", "http_request"],
 	browser: ["browser_open", "browser_snapshot", "browser_scroll", "browser_back", "browser_wait", "browser_screenshot", "browser_tabs"],
-	desktop: ["desktop_screenshot", "desktop_windows", "desktop_accessibility"],
-	spaces: ["space_list", "desktop_screenshot", "desktop_windows", "desktop_accessibility"],
+	spaces: ["browser_open", "browser_snapshot", "browser_scroll", "browser_back", "browser_wait", "browser_screenshot", "browser_tabs", "space_list", "desktop_screenshot", "desktop_windows", "desktop_accessibility"],
 };
 
 test("with every tool group on, to read only, a bot can read with each and change nothing with any", async () => {
@@ -269,6 +268,39 @@ test("with every tool group on, to read only, a bot can read with each and chang
 			] as [string, JsonObject, boolean][])
 				assert.equal("refused" in access.check(bot, where, tool, args), !ok, `${tool} ${JSON.stringify(args)} in its ${where}`);
 		}
+	} finally {
+		await s.close();
+	}
+});
+
+test("changes allowed in spaces are not allowed in the profile's own browser, nor the other way round", async () => {
+	const s = await setup();
+	try {
+		const { access } = s.core.bots;
+		const allowed = (on: { name: string; write?: boolean }[]) => {
+			s.core.bots.update(s.id, { canWrite: true, builtin: access.checkBuiltin(on.map((g) => ({ ...g, allowOutside: true }))) });
+			const bot = s.core.bots.store.get(s.id)!;
+			return (["browser_click", "request_secret"] as const).map((tool) => [{}, { space: "s-0001" }].map((args) => !("refused" in access.check(bot, "chat", tool, args))));
+		};
+		const here = [false, true];
+		assert.deepEqual(allowed([{ name: "browser" }, { name: "spaces", write: true }]), [here, here]);
+		const own = [true, false];
+		assert.deepEqual(allowed([{ name: "browser", write: true }, { name: "spaces" }]), [own, own]);
+		// With Spaces alone the call goes on to the tool, which refuses this machine's and says to name a space.
+		assert.deepEqual(allowed([{ name: "spaces", write: true }]), [[true, true], [true, true]]);
+		assert.deepEqual(allowed([{ name: "spaces" }]), [[false, false], [false, false]]);
+	} finally {
+		await s.close();
+	}
+});
+
+test("a bot that still has the retired desktop saved does without it and can be edited", async () => {
+	const s = await setup();
+	try {
+		s.core.bots.update(s.id, { builtin: [{ name: "desktop", write: true }, { name: "spaces", write: false }] });
+		const bot = s.core.bots.store.get(s.id)!;
+		assert.deepEqual(s.core.bots.access.groupNames(bot, true), ["spaces"]);
+		assert.ok("refused" in s.core.bots.access.check(bot, "chat", "desktop_click", { space: "s-0001" }));
 	} finally {
 		await s.close();
 	}

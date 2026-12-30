@@ -5,12 +5,14 @@
 // tag comes from the gateway's data directory, so two gateways on one host never delete each other's spaces.
 // Control goes through pi-env's daemon, copied into the space and run with `cua sb exec -i`. The owner watches a
 // space through Cua's own viewer (`viewLink`; src/spaces/viewer.ts serves it), and a watched space is never idle.
-// While the owner has a control view open, the profile's desktop input in that space is refused (src/tools/desktop.ts).
+// While the owner has a control view open, the profile can neither use nor look at that space's desktop and browser
+// (src/tools/desktop.ts, browser.ts): the owner may be typing a password there.
 import { createHash, randomBytes } from "node:crypto";
 import { Connection, packagedDaemon, RemoteExecutionEnv } from "@earendil-works/pi-env";
 import type { SpacesConfig } from "../config.ts";
 import { logger } from "../log.ts";
 import { CuaMissing, type CuaResult, type CuaRun, cuaProblem, execCua, parseSandboxNames, SPACES_NEED_CUA } from "./cua.ts";
+import { SETUP_SCRIPT, SETUP_TIMEOUT_MS } from "./setup.ts";
 
 const log = logger("spaces");
 
@@ -34,7 +36,7 @@ export class SpaceGone extends Error {}
 
 /** What the profile is told while the owner has taken control of one of its spaces. */
 export function ownerHasControl(id: string): string {
-	return `The owner has taken control of space ${id} and is using its mouse and keyboard. Don't click, type, scroll, focus or launch anything there until they hand it back (they close the view or switch to watching); screenshots, reading windows and space_shell still work. Tell them what you were about to do, or wait for their next message.`;
+	return `The owner has taken control of space ${id} and is using its mouse and keyboard. Don't click, type, scroll, focus or launch anything there until they hand it back (they close the view or switch to watching). Its screen and browser are theirs until then, so you can't look at them either; space_shell and space_copy still work. Tell them what you were about to do, or wait for their next message.`;
 }
 
 export type SpacesOptions = {
@@ -53,7 +55,8 @@ export type SpacesOptions = {
 	shutdownTimeoutMs?: number;
 };
 
-type Space = SpaceInfo & { inUse: number; connection?: Connection; env?: RemoteExecutionEnv; envPromise?: Promise<RemoteExecutionEnv> };
+/** `ready`: settles, never rejects, when what a new space is given is in place (setup.ts). */
+type Space = SpaceInfo & { ready: Promise<void>; inUse: number; connection?: Connection; env?: RemoteExecutionEnv; envPromise?: Promise<RemoteExecutionEnv> };
 
 export class Spaces {
 	private readonly config: SpacesConfig;
@@ -110,7 +113,7 @@ export class Spaces {
 				throw new Error(`Could not open a space: ${cuaProblem(made)}`);
 			}
 			const t = this.now();
-			this.spaces.set(id, { id, name, profile, createdAt: t, lastUsed: t, inUse: 0, watching: 0, controlling: 0 });
+			this.spaces.set(id, { id, name, profile, createdAt: t, lastUsed: t, ready: this.setUp(id, name), inUse: 0, watching: 0, controlling: 0 });
 			log.info("space opened", { id, name, profile });
 			this.changed(profile);
 			return { id, name };
@@ -141,6 +144,7 @@ export class Spaces {
 		const space = this.owned(profile, id);
 		space.inUse++;
 		try {
+			await space.ready;
 			return await fn(await this.env(profile, id));
 		} finally {
 			space.inUse--;
@@ -302,6 +306,16 @@ export class Spaces {
 		const r = await this.run(["sb", "rm", "-f", space.name]);
 		if (r.code !== 0) throw new Error(`Could not delete space ${space.id}: ${cuaProblem(r)}. It will be removed by the next cleanup.`);
 		log.info("space closed", { id: space.id, profile: space.profile });
+	}
+
+	/** In the background while the profile reads that its space is open; the first use waits for it. */
+	private async setUp(id: string, name: string): Promise<void> {
+		try {
+			const r = await this.cua(["sb", "exec", name, "--user", "root", "--", SETUP_SCRIPT], SETUP_TIMEOUT_MS);
+			if (r.code !== 0 && this.spaces.has(id)) log.warn("a space is missing its Chromium settings or font", { id, problem: cuaProblem(r) });
+		} catch (e) {
+			log.warn("a space is missing its Chromium settings or font", { id, error: String(e) });
+		}
 	}
 
 	private async connect(space: Space): Promise<RemoteExecutionEnv> {

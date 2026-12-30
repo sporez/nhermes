@@ -594,7 +594,7 @@ moment it closes. A space is:
 ```
 
 - `openedAt` is milliseconds. `watching` counts the views showing it now, on any device; `controlling` counts
-  those with `control` (while it is above 0 the profile cannot click or type there).
+  those with `control` (while it is above 0 the profile can neither use nor look at the desktop and browser there).
 - Ask for the list after subscribing and after each reconnect; the event then keeps it current. A profile has at most
   a few spaces at once (the gateway's per-profile limit).
 - With feature `spaces.close`, `sessions.closeSpace` deletes one of them for good: the desktop and everything open
@@ -614,7 +614,7 @@ space's id makes a view of it and answers `{view: {path, expiresAt}}`:
   path as a secret: never log it, keep it, or share it. Make a new view each time the owner opens one.
 - `control: true` lets the owner's clicks, keys and clipboard reach the space (to sign in, solve a captcha, or
   help); without it the view only watches. Files and the microphone are always off. While a control view is
-  showing, the profile's own clicks and typing in that space are refused and it is told the owner has control; closing
+  showing, the profile can neither use nor look at that space's desktop and browser, and is told the owner has control; closing
   the view, or switching to a watch-only one, hands the space back.
 - `expiresAt` (milliseconds) is when the view stops opening new connections, about 10 minutes on. A view already
   showing carries on. A view that drops after that ends; make a new one.
@@ -734,10 +734,15 @@ listing, snapshot, notification, withdrawal on stop, timeout and forwarding betw
   `reason` and the labels are the profile's own words; a client shows them as such and never lets them stand in for `use`.
   - `{type: "site", site, minutes}`: a site (scheme, host and port). The gateway fills the values in there and nowhere else, for
     this chat, for `minutes` minutes. A site that is not `https` starts with `http://`: worth pointing out.
+  - `{type: "space", space, site, minutes, notice}`: that site, in the browser of that one of the profile's spaces (see Watching a space) and
+    nowhere else. `notice` is the gateway's own sentence ("This profile controls the space and could read your password or reuse your login. Use a
+    limited or temporary account when possible."). A client shows it whole, before the fields, and names the space: there the password is kept
+    from the model but not out of the profile's reach, so nothing on the card may say that the profile cannot see it.
   - `{type: "command", command, machine, warning?}`: a shell command, whole, and the machine it runs on. Filling the card in runs it once, at
     once, with each value in the environment variable of its field's name; nothing is kept. **The card is also the command's
     approval**, in every mode: no other card asks. `warning` is there when it is on the always-ask list and says what the command can do, worded to
     follow "this command can" ("shut down or reboot the machine"; several are joined with "; "). The command can do anything with what it is given, so a client shows all of it (up to 4,000 characters, several lines).
+  - Another `type` is a newer gateway's: a client that does not know it says so and offers only to decline. An older gateway declines it for its owner.
 - **`fields`:** 1 to 5 `{name, label, hidden, placeholder?}`. `hidden: true` is typed out of sight. `hidden: false` (a username) shows
   while it is typed, and the profile may see it on the page or in the command's output: say so on the field.
 - **Answering:** `approvals.answer {id, values}`, `values` by field name: a string for every field, one line, at most 4,096

@@ -59,8 +59,6 @@ export type ProfileConfig = {
 	secrets?: string[];
 	/** Browser: headless (default true), or attach to a browser elsewhere over CDP. */
 	browser?: { headless?: boolean; cdpUrl?: string };
-	/** Desktop automation target: an X11 desktop reached through the profile's host (see docs/COMPUTER_USE.md). */
-	desktop?: { display?: string };
 };
 
 /** An MCP server's OAuth sign-in (docs/MCP-OAUTH.md). Everything is optional: the gateway registers itself unless a client id is given. */
@@ -345,7 +343,6 @@ function parseProfile(raw: unknown, i: number): ProfileConfig {
 		host,
 		secrets: strList(r.secrets, `${where}.secrets`),
 		browser: r.browser === undefined ? undefined : { headless: asRecord(r.browser, `${where}.browser`).headless !== false, cdpUrl: str(asRecord(r.browser, `${where}.browser`).cdpUrl, `${where}.browser.cdpUrl`) },
-		desktop: r.desktop === undefined ? undefined : { display: str(asRecord(r.desktop, `${where}.desktop`).display, `${where}.desktop.display`) },
 	};
 }
 

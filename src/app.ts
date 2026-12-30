@@ -75,7 +75,7 @@ import { BotServers } from "./bots/servers.ts";
 import { botsFeature } from "./bots/tools.ts";
 import { Browsers } from "./computer/browser.ts";
 import { browserFeature } from "./tools/browser.ts";
-import { desktopFeature } from "./tools/desktop.ts";
+import { desktopTools } from "./tools/desktop.ts";
 import { spacesFeature } from "./tools/spaces.ts";
 import { describeConfigCall, type SelfServices, selfFeature } from "./tools/self.ts";
 import { skillsFeature } from "./tools/skills.ts";
@@ -421,8 +421,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			if (row) hub.publishGlobal({ type: "sessions.changed", profile: row.profile, sessionId });
 		},
 	});
-	const desktop = desktopFeature(late);
 	const privateValues = new PrivateValues();
+	spaces.onRemoved((id) => privateValues.forgetSpace(id));
 	const asking: AskDeps = {
 		approvals: () => approvals,
 		attentionSession: (id) => rootSession(sessions!, id, bots),
@@ -440,9 +440,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		webFeature(late),
 		browserFeature(late, () => browsers),
 		secretsFeature(late, { ...asking, machine: () => members.self().name }),
-		desktop,
 		botFeature,
-		spacesFeature(late, desktop.groups!.get("desktop")!),
+		spacesFeature(late, desktopTools(late)),
 		...(options.features?.(late) ?? []),
 	];
 	// Two features may add to one group (wake_me joins the schedule tools).

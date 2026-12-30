@@ -1,9 +1,10 @@
-// The spaces tool group (src/tools/spaces.ts) and the desktop tools' `space` argument (src/tools/desktop.ts), run
+// The spaces tool group (src/tools/spaces.ts) and the desktop tools in it (src/tools/desktop.ts), run
 // through the faux model, a fake cua (test/spaces/fake-cua.mjs) and the real local pi-env daemon. The fake space's
 // commands run on this machine, so stub xdotool, import and base64 programs stand in for the desktop and log the
-// DISPLAY each call used; that is how a call on a space is told from one on the profile's own desktop.
+// DISPLAY each call used, which has to be the space's.
 import assert from "node:assert/strict";
 import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, writeFileSync, ftruncateSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -12,6 +13,7 @@ import { localDaemon } from "@earendil-works/pi-env";
 import { pictureLine } from "../../src/core/cards.ts";
 import type { SessionEvent } from "../../src/core/events.ts";
 import { decide } from "../../src/core/policy.ts";
+import { WINDOWS_SCRIPT } from "../../src/tools/desktop.ts";
 import { COPY_MAX_BYTES } from "../../src/tools/spaces.ts";
 import { collect, fauxModels, pngBytes, tempDir, testConfig, testCore } from "../helpers.ts";
 
@@ -93,13 +95,14 @@ test("space_open returns an id, space_shell runs in that space, space_list shows
 	try {
 		let r = await run(s, [ask(call("space_open", {}, "o"))]);
 		const id = opened(r.events, "o");
-		assert.match(finished(r.events, "o").resultText, /desktop_\* tools with space: "s-[0-9a-f]{4}".*space_close.*display :1.*30 minutes/s);
+		assert.match(finished(r.events, "o").resultText, /browser_\* and desktop_\* tools with space: "s-[0-9a-f]{4}".*space_close.*display :1.*30 minutes/s);
 		assert.equal(s.core.spaces.list("main").length, 1);
 		// The command's parent is the space's own daemon, which the fake cua started from the space's directory.
 		r = await run(s, [ask(call("space_shell", { space: id, command: "ps -o command= -p $PPID; echo out; echo err >&2; exit 3" }, "sh"), call("space_list", {}, "ls"))]);
 		const out = finished(r.events, "sh");
 		assert.match(out.resultText, new RegExp(`nhermes-[0-9a-f]{4}-main-${id}/tmp/pi-env`));
-		assert.match(out.resultText, /out\nerr\n\nExit code 3\.$/);
+		// Output and errors are two streams: either may come first.
+		assert.match(out.resultText, /\n(out\nerr|err\nout)\n\nExit code 3\.$/);
 		assert.equal(out.isError, true);
 		assert.match(finished(r.events, "ls").resultText, new RegExp(`^${id}: open \\d+ min, unused \\d+ min$`));
 		r = await run(s, [ask(call("space_close", { space: id }, "c"), call("space_list", {}, "ls2"))]);
@@ -128,7 +131,7 @@ test("space_view gives the owner a space card holding only the space's id, and t
 	}
 });
 
-test("while the owner has taken control of a space, the profile's input there is refused and its reading calls say so", async () => {
+test("while the owner has taken control of a space, the profile can neither use nor look at its desktop and browser", async () => {
 	const s = await setup({ tools: { main: ["spaces"] } });
 	try {
 		let r = await run(s, [ask(call("space_open", {}, "o"))]);
@@ -140,17 +143,18 @@ test("while the owner has taken control of a space, the profile's input there is
 				call("desktop_type", { space: id, text: "hi" }, "type"),
 				call("desktop_launch", { space: id, command: "xfce4-terminal" }, "launch"),
 				call("desktop_screenshot", { space: id }, "shot"),
+				call("desktop_accessibility", { space: id }, "tree"),
+				call("browser_open", { space: id, url: "https://example.com" }, "web"),
+				call("browser_snapshot", { space: id }, "page"),
 				call("space_shell", { space: id, command: "echo ok" }, "sh"),
 				call("space_list", {}, "ls"),
 			),
 		]);
-		for (const c of ["click", "type", "launch"]) {
+		for (const c of ["click", "type", "launch", "shot", "tree", "web", "page"]) {
 			assert.equal(finished(r.events, c).isError, true, c);
 			assert.match(finished(r.events, c).resultText, new RegExp(`owner has taken control of space ${id}.*Don't click, type`, "s"), c);
 		}
-		assert.doesNotMatch(s.log(), /mousemove|type|xfce4-terminal/, "no input reached the space's desktop");
-		assert.match(finished(r.events, "shot").resultText, /owner has taken control/);
-		assert.equal(finished(r.events, "shot").isError, false);
+		assert.equal(s.log(), "", "nothing reached the space's desktop");
 		assert.match(finished(r.events, "sh").resultText, /^ok\n\nThe owner has taken control/);
 		assert.match(finished(r.events, "ls").resultText, /the owner has taken control of it$/);
 
@@ -160,6 +164,22 @@ test("while the owner has taken control of a space, the profile's input there is
 		assert.match(s.log(), /^:1 mousemove --sync 5 6 click 1$/m);
 	} finally {
 		await s.cleanup();
+	}
+});
+
+test("the list of windows is an answer when none has the focus, and fails when it cannot be read", async () => {
+	const t = await tempDir();
+	try {
+		const list = (wmctrl: string, xdotool: string) => {
+			for (const [name, body] of [["wmctrl", wmctrl], ["xdotool", xdotool]] as const) writeFileSync(join(t.dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+			const r = spawnSync("/bin/sh", ["-c", WINDOWS_SCRIPT], { env: { PATH: t.dir }, encoding: "utf8" });
+			return [r.status, r.stdout];
+		};
+		assert.deepEqual(list("echo 0x1 Editor", "echo Editor"), [0, "0x1 Editor\nfocused: Editor\n"]);
+		assert.deepEqual(list("echo 0x1 Editor", "echo failed >&2; exit 1"), [0, "0x1 Editor\nfocused: none\n"]);
+		assert.deepEqual(list("exit 1", "echo Editor"), [1, ""]);
+	} finally {
+		await t.cleanup();
 	}
 });
 
@@ -180,37 +200,37 @@ test("the per-profile limit and a foreign or unknown id come back as plain tool 
 	}
 });
 
-test("desktop tools with space act on display :1 in the space; a screenshot there can be shown to the owner", async () => {
-	const s = await setup({ tools: { main: ["spaces", "desktop"] } });
+test("desktop tools act on display :1 in the space; a screenshot there can be shown to the owner", async () => {
+	const s = await setup();
 	try {
 		let r = await run(s, [ask(call("space_open", {}, "o"))]);
 		const id = opened(r.events, "o");
 		r = await run(s, [
 			ask(call("desktop_click", { space: id, x: 10, y: 20 }, "k"), call("desktop_screenshot", { space: id }, "shot")),
-			ask(call("desktop_click", { x: 1, y: 2 }, "own")),
 		]);
 		assert.match(finished(r.events, "k").resultText, /Clicked left at 10,20\./);
 		assert.match(s.log(), /^:1 mousemove --sync 10 20 click 1$/m);
 		const shot = finished(r.events, "shot").resultText;
 		assert.match(shot, /^Desktop 1280x800 on display :1\./);
 		assert.ok(shot.endsWith(pictureLine("shot")), "the screenshot offers itself as a picture card");
-		assert.match(s.log(), /^:0 mousemove --sync 1 2 click 1$/m, "without space, the profile's own desktop (display :0)");
 	} finally {
 		await s.cleanup();
 	}
 });
 
-test("a profile without the desktop group is refused the host's desktop but can drive its spaces", async () => {
+test("no desktop tool reaches a desktop outside a space, and Spaces alone brings no browser outside one either", async () => {
 	const s = await setup();
 	try {
 		let r = await run(s, [ask(call("space_open", {}, "o"))]);
 		const id = opened(r.events, "o");
-		r = await run(s, [ask(call("desktop_click", { x: 1, y: 2 }, "host"), call("desktop_windows", {}, "hostw"), call("desktop_click", { space: id, x: 3, y: 4 }, "ok"))]);
+		r = await run(s, [ask(call("desktop_click", { x: 1, y: 2 }, "host"), call("desktop_windows", {}, "hostw"), call("browser_open", { url: "https://example.com" }, "hostb"), call("desktop_click", { space: id, x: 3, y: 4 }, "ok"))]);
 		for (const c of ["host", "hostw"]) {
-			assert.match(finished(r.events, c).resultText, /This profile can only use desktops in its spaces: give space: "<id>"/);
+			assert.match(finished(r.events, c).resultText, /space/);
 			assert.equal(finished(r.events, c).isError, true);
 		}
-		assert.doesNotMatch(s.log(), /mousemove --sync 1 2/);
+		assert.match(finished(r.events, "hostb").resultText, /This profile can only use the browser in its spaces: give space: "<id>"/);
+		assert.equal(finished(r.events, "hostb").isError, true);
+		assert.doesNotMatch(s.log(), /^:0|mousemove --sync 1 2/m);
 		assert.match(finished(r.events, "ok").resultText, /Clicked left at 3,4\./);
 	} finally {
 		await s.cleanup();

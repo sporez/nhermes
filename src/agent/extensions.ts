@@ -69,8 +69,8 @@ export type AgentDeps = {
 /** Messages in a chat that the gateway wrote, not the owner (delegation reports, scheduled prompts, wake-ups). */
 export const NOT_THE_OWNER = /^\[(Result from (?:profile|bot)|[\w-]+ could not finish|Scheduled task|Wake-up you set|From your background work)/;
 const SCHEDULED = /^\[Scheduled task /;
-/** Tools that return what a site says. */
-const SHOWS_SITES = /^(browser_|http_request$)/;
+/** Tools that return what a site says, and those that can read it in a space. */
+const SHOWS_SITES = /^(browser_|desktop_|space_shell$|http_request$)/;
 
 /** A short answer's meaning is usually near the end of the reply it answers. */
 const REPLY_FOR_REVIEW_CHARS = 4000;

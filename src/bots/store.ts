@@ -191,7 +191,8 @@ export function parseServers(row: Pick<BotRow, "mcp">): ServerGrant[] {
 export function parseBuiltin(row: Pick<BotRow, "builtin">): BuiltinGrant[] {
 	try {
 		const l = JSON.parse(row.builtin || "[]") as BuiltinGrant[];
-		return Array.isArray(l) ? l : [];
+		// The desktop outside a space went away (2026-12-30): a bot that still has it saved can be edited all the same.
+		return Array.isArray(l) ? l.filter((g) => g.name !== "desktop") : [];
 	} catch {
 		return [];
 	}

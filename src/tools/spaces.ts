@@ -1,8 +1,8 @@
 // The `spaces` tool group: open, list and close the profile's disposable desktops (src/spaces/), run a command in
 // one, copy a file between one and the profile's own machine, and offer the owner a live view of one (a `space` card;
-// the link is made when the owner opens it, src/spaces/viewer.ts). The group also holds the desktop tools, which take
-// a `space` argument (src/tools/desktop.ts), so a profile with only this group can drive its spaces and never the
-// host's own desktop. Every call that uses a space goes through `Spaces.use`, which keeps the space from being
+// the link is made when the owner opens it, src/spaces/viewer.ts). The group also holds the desktop and browser tools,
+// which take a `space` argument (src/tools/desktop.ts, browser.ts), so a profile with only this group can drive its
+// spaces and never the host's own desktop or browser. Every call that uses a space goes through `Spaces.use`, which keeps the space from being
 // deleted as idle while the call runs. Spaces belong to one profile; a missing or foreign id is a plain error.
 import { posix } from "node:path";
 import { Type } from "typebox";
@@ -31,14 +31,14 @@ export function spacesFeature(late: LateServices, desktop: ToolRegistration[]): 
 	const open = defineTool({
 		name: "space_open",
 		description:
-			"Open a new disposable desktop (a space) and return its id. It takes several seconds. Use it with the desktop_* tools by giving space: \"<id>\", run commands in it with space_shell, move files with space_copy. " +
+			"Open a new disposable desktop (a space) and return its id. It takes several seconds. Use it with the browser_* tools (for websites) and the desktop_* tools (for everything else) by giving space: \"<id>\", run commands in it with space_shell, move files with space_copy. " +
 			"Nothing in it is kept. Close it with space_close as soon as you are done; an unused space is deleted after a while. Take a screenshot in it and show the owner the picture with show, " +
 			"or let them watch it live with space_view.",
 		parameters: Type.Object({}),
 		execute: async (_a, api) => {
 			const { id } = await late.spaces().open(profileOf(api).name);
 			const idle = late.config.spaces.idleMinutes;
-			return text(`Opened space ${id}. Use desktop_* tools with space: "${id}", run commands with space_shell, and close it with space_close when you are done. Its desktop is display :1 (user cua, home /home/cua). It is deleted after ${idle} minutes unused.`);
+			return text(`Opened space ${id}. Use browser_* and desktop_* tools with space: "${id}", run commands with space_shell, and close it with space_close when you are done. Its desktop is display :1 (user cua, home /home/cua, no root). Its browser saves downloads in ~/Downloads there. It is deleted after ${idle} minutes unused.`);
 		},
 	});
 
@@ -146,7 +146,7 @@ export function spacesFeature(late: LateServices, desktop: ToolRegistration[]): 
 		description:
 			"Give the owner a card that opens a live view of one of your spaces, so they can watch what you do there and take control of it when they choose (for a sign-in, a captcha, or to help). " +
 			"Use it when the owner asks to watch, or before something they may want to see or do themselves. You can keep working after it. A space being watched is not deleted as unused. " +
-			"While they have taken control, your clicks, typing and launches in that space are refused until they hand it back.",
+			"While they have taken control, you can't use or see that space's desktop and browser until they hand it back.",
 		parameters: Type.Object({
 			space: Type.String({ description: "The space id from space_open" }),
 			caption: Type.Optional(Type.String({ description: "One short line saying what is happening in it" })),

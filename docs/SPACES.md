@@ -27,9 +27,9 @@ Decided so far:
 - A `spaces` tool group (`src/tools/spaces.ts`): `space_open` creates a space and returns its id,
   `space_close` deletes it, `space_list` shows the profile's open spaces, `space_shell` runs a command in one and
   `space_copy` moves a file between a space and the profile's own machine (through the profile's execution environment,
-  so it works for SSH-host profiles too). The desktop tools (`src/tools/desktop.ts`) take an optional `space`
-  argument and then run in that space on display `:1`; the group includes them. A profile without the `desktop` group
-  is refused the host's desktop when `space` is missing, on the server. Usage: `docs/COMPUTER_USE.md` "Spaces".
+  so it works for SSH-host profiles too). The desktop tools (`src/tools/desktop.ts`) act in the space
+  they are given, on display `:1`; the group includes them. So do the browser tools (`src/tools/browser.ts`, see "Browser" below). No tool reaches the host's
+  own desktop. Usage: `docs/COMPUTER_USE.md` "Spaces".
 - Control goes through pi-env, the same daemon remote hosts use: the first use of a space copies its `pi-env`
   binary into it and starts it with `cua sb exec -i <space> -- /tmp/pi-env` as the `Connection` command. No new
   control protocol.
@@ -40,12 +40,32 @@ Decided so far:
 - Opening a space is an ordinary tool call under the work's approval mode (`docs/SECURITY.md`): `space_list`
   reads, and `space_open`, `space_close`, `space_shell` and `space_copy` are changes, which ask in Ask mode, go
   to Jev in Smart and run in YOLO (the desktop tools follow their usual rules). `space_shell` is not scanned like `bash`: a space has no route to the LAN and is
-  thrown away, so its commands (`sudo`, installs) are ordinary there; `space_copy` asks when it would write a
+  thrown away, so its commands are ordinary there; `space_copy` asks when it would write a
   sensitive file on the profile's machine, read the gateway's own files, or send a sensitive file into a space. Work
   a network member's profile started opens a space like any other change, under the mode the work was sent with
   (`docs/SECURITY.md`). Tool output goes through the same secret redaction as every tool's (the guard's `afterTool`).
+- A new space is set up as its root right after it opens (`src/spaces/setup.ts`), and its first use waits for that: Chromium opens
+  without its tips and gives pages to the accessibility tree, and a font for Chinese, Japanese and Korean is there (the image has
+  none; 1.6 MB from Ubuntu's archive, checked against a fixed SHA-256). Without the internet or on another image, the space
+  works without them and the log says so. Profiles have no root in a space: gVisor ignores setuid, so the image's `sudo` does nothing.
 - The owner watches a space live, or takes control of it, through Cua's own viewer served by the gateway (see "Live
   viewer"). Profiles can still show a screenshot (`show {from}`).
+
+## Browser
+
+Every `browser_*` tool takes a `space` and then uses the Chromium on that space's desktop, where the owner sees it
+(`src/spaces/browser.ts`). Chromium speaks the DevTools protocol over its own pipes (`--remote-debugging-pipe`), carried by the
+space's pi-env daemon to Playwright on the gateway: no debugging port is open anywhere. It is a session of its own, apart from the
+profile's browser on the gateway, and lasts until its window is closed (the next call opens it again, still signed in) or the space goes.
+
+- **Files.** `browser_upload` gives a page files that are in the space, by their path there, so the desktop's file window is not
+  needed. (In that window Chromium drops the file on Return or a double-click and takes it on Alt+O.) Downloads go to
+  `~/Downloads` in the space, and the call that started one says so. `space_copy` moves files in and out.
+- **Passwords.** `request_secret` with `space` asks for a login that works on one site in that space's browser only. The card says that
+  the profile controls the space (`docs/SECURITY.md` "Passwords and codes you fill in"). The space going away forgets it.
+- **Control.** While the owner has taken control, the browser is as closed to the profile as the desktop is.
+- **Only Chromium.** Playwright cannot attach to a running Firefox; the desktop tools work with it. A Chromium the profile starts with
+  `desktop_launch` is another one, with its own logins.
 
 ## Host setup
 
@@ -128,8 +148,8 @@ Cua 0.9.0 on the gateway VM: Debian 13, 4 vCPUs (i5-2400 era), 15 GiB, nested KV
 
 Through pi-env in a container space, the commands `src/tools/desktop.ts` runs opened a terminal, typed a
 command (its output file was read back), opened Chromium on example.com, listed windows, read the
-accessibility tree and took screenshots, unchanged. The desktop is `:1` (1280×800), the user `cua` with
-sudo. No Mousepad; `xfce4-terminal`, Chromium and Firefox are there.
+accessibility tree and took screenshots, unchanged. The desktop is `:1` (1280×800), the user `cua`
+(its `sudo` does nothing under gVisor, found 2026-12-30). No Mousepad; `xfce4-terminal`, Chromium and Firefox are there.
 
 Why containers first: the desktop tools work in them as they are, and the firewall above covers them. VMs
 start faster and isolate better, but need wmctrl and ImageMagick in the image and their own network
@@ -179,8 +199,8 @@ Design (as built):
   (`/media`) pass; everything else (`/mcp`, `/files`, `/tunnel`, process and screenshot calls) is a 404 that never
   reaches the space. Only a short list of request headers passes: cookies, authorization and forwarding headers
   never do. Paths are never logged (the media socket's query holds a ticket).
-- **The page runs sandboxed.** The viewer page comes from inside the space, which profiles use freely (`sudo`,
-  untrusted pages), so a tampered space could serve its own script. Served from the gateway's origin, that script
+- **The page runs sandboxed.** The viewer page comes from inside the space, which profiles use freely (their
+  own programs, untrusted pages), so a tampered space could serve its own script. Served from the gateway's origin, that script
   could act as the panel. Every response carries `Content-Security-Policy: sandbox allow-scripts`, so the page
   runs in an opaque origin: it cannot read the gateway's cookies, and its requests to the panel's routes fail
   (the panel also refuses an `Origin: null` change). The viewer's own calls work through CORS headers the gateway
@@ -197,9 +217,9 @@ Design (as built):
   closes. The profile's own `space_close` and gateway shutdown still delete it, and close its views.
 - **Control.** `control: true` mints without `--view-only` and with `--files none`: mouse, keys and clipboard reach
   the space; files and microphone stay off. While a control view's socket is open (`Spaces.controlled`), the profile's
-  desktop input in that space (click, type, key, scroll, focus, launch) is refused with a message saying the owner
-  has taken control and to wait for them, and its screenshots, window and accessibility reads, `space_shell` and
-  `space_list` say so too. Closing the view or switching to watching hands it back. The profile is told when it next acts
+  desktop and browser tools in that space are refused with a message saying the owner has taken control and to wait for
+  them. Looking is refused as well as clicking: the owner may be typing a password. `desktop_windows`, `space_shell` and
+  `space_list` still work and say so too. Closing the view or switching to watching hands it back. The profile is told when it next acts
   in the space, not the moment the owner takes over: a message pushed into the chat would start a run of an idle
   profile. A control ticket still cannot start processes, take screenshots or
   read files: those methods are refused by cua-spacesd and are not on the gateway's list either.
@@ -251,6 +271,7 @@ Checks on the gateway VM (2026-10-27, Cua 0.9.0, a `linux` container space):
 - [x] V5. A profile's open spaces pinned in every chat with it: `sessions.spaces`, `spaces.changed`, and the app's
   pinned cards
 - [x] V6. The owner closes a space from its pinned card (`sessions.closeSpace`); the profile is told who closed it
-- [x] The profile is told when the owner has taken control: its input in the space is refused while a control view is
-  open, and its reading calls say so
+- [x] The profile is told when the owner has taken control: it can neither use nor look at the desktop and browser while a
+  control view is open
+- [x] The browser tools and `request_secret` in a space, uploads and downloads, and the setup of a new space
 - [ ] Later: VM spaces (image tools, network isolation), pools

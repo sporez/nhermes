@@ -23,7 +23,7 @@ The original Hermes was removed from the hermes VM and the Mac on 2026-10-16. On
 | 11 | Recurring task from agent/Vory, unattended, history | ✅ | ✅ created from chat, Run now from the cron API, history | |
 | 12 | Notifications | ✅ Pushover (recording transport); Vory push relay incl. member profiles (`test/hermes/vory-push.test.ts`, `test/federation/vory-push.test.ts`); a member with no transport forwards its own notifications to one that has it (`test/federation/notify.test.ts`) | Pushover ❌ skipped by owner (no keys) | `PushoverNotifier` untested against the real API; Vory push (`src/notify/vory.ts`) is the main channel |
 | 13 | Browser workflow | ✅ local site, multi-tab, refs, persistence | ✅ Wikipedia search → article → infobox → screenshot | |
-| 14 | Remote desktop interaction | – | ✅ hermes VM XFCE: open Mousepad, type, verify via AT-SPI | The editor restored an unsaved draft from an earlier run, so the document was not empty |
+| 14 | Remote desktop interaction (outside spaces removed 2026-12-30) | – | ✅ hermes VM XFCE: open Mousepad, type, verify via AT-SPI | The editor restored an unsaved draft from an earlier run, so the document was not empty |
 | 15 | Independent VM-resident agent | ✅ two gateways, relayed approval, dropped connection | ✅ peer on the Mac, registered with the VM gateway, answered a delegated task | The peer runs on a Mac, not a VM |
 | 16 | Backup and restore | ✅ | ✅ on the VM: backup while running, restore refused while running, restore + restart | |
 | 17 | OpenChamber threads (removed 2026-12-16) | ✅ a config.yaml that still lists the `openchamber` or `openchamber_alerts` group, or a profile's `openchamber` key, is cleaned at startup and accepts edits (`test/core/settings.test.ts`) | – | The tool groups, the event watcher and the `openchamber` profile setting are gone. The old file is kept as `config.yaml.prev` |
@@ -132,6 +132,12 @@ chat's own Ask mode making a YOLO profile ask, the profile and task editors, and
 
 ## Security findings fixed during live testing
 
+- Found while the browser tools were added to Spaces (2026-12-30): a tool in two groups followed whichever let a bot do more, so a
+  bot that could only look at the desktop but make changes in spaces could click on this machine's own desktop → the desktop tools no
+  longer reach this machine's desktop at all, and for the browser the `space` a call names decides which of the owner's choices it falls
+  under (`test/bots/access.test.ts`, "changes allowed in spaces are not allowed").
+- Found in design of logins in a space (2026-12-30): while the owner had taken control, perhaps to type a password, the profile could
+  still take screenshots → it can neither use nor look at the desktop and browser there (`test/tools/spaces.test.ts`, "while the owner").
 - Found after the first Pi update started from the app (2026-12-26): the update runs the test suite on the live gateway, and
   one test approved `sudo mkdir -p /srv/reports`, which made that folder as root on a machine whose sudo asks for no password.
   Another piped a page from example.com into `sh`. Others named commands such as `sudo reboot` and relied on the approval
@@ -372,9 +378,9 @@ Spaces, automated (`test/spaces/spaces.test.ts`, `test/tools/spaces.test.ts`, 20
 `cua` and the real local pi-env daemon: the core (limits, ownership, idle deletion, the sweep, which deletes only this
 gateway's `nhermes-<tag>-` names); the tools: `space_open`, `space_shell` (runs through the space's own daemon, exit
 code and stderr shown), `space_list`, `space_close`, `space_copy` both ways (folders made, a folder and a file over 100 MB
-refused); limits and foreign ids as plain tool errors; desktop tools with `space` running on display `:1` (stub
-xdotool, import) while the profile's own desktop stays `:0`; a space screenshot offering the picture card line; a profile
-without the `desktop` group refused the host's desktop; `space_open` from work a network member's profile started asks or runs under the mode the work was sent with (the earlier refusal went with `docs/PERMISSIONS.md` P3); a space
+refused); limits and foreign ids as plain tool errors; desktop tools running on display `:1` (stub
+xdotool, import); a space screenshot offering the picture card line; no desktop tool reaching a desktop outside a
+space (the Desktop group was removed 2026-12-30; a config or a bot that still has it goes on without it, `test/core/settings.test.ts`, `test/bots/access.test.ts`); `space_open` from work a network member's profile started asks or runs under the mode the work was sent with (the earlier refusal went with `docs/PERMISSIONS.md` P3); a space
 in use is not deleted as idle; the approval policy (space tools run in smart mode, ask in manual; `space_copy` to or from
 sensitive files asks). Not verified: on a real Cua space (the desktop tools there were run by hand in the spike, not
 through these tools), with a real model, the owner shown a space screenshot in the app.
@@ -404,8 +410,8 @@ Live viewer (`docs/SPACES.md` "Live viewer"):
   calls and media socket over TLS-PSK), and a view the member made for another member is refused. `space_view`
   makes a `space` card holding only the space's id and the run carries on. The panel opens a view of a running
   space and reports whether it is watched. While a control view's socket is open the space counts as held by the
-  owner (a watch-only view does not), and closing it hands it back; while held, the profile's click, type and launch in
-  that space are refused with a message saying the owner has control (nothing reaches the desktop), its screenshot,
+  owner (a watch-only view does not), and closing it hands it back; while held, the profile's clicks, typing, launches,
+  screenshots and browser in that space are refused with a message saying the owner has control (nothing reaches the desktop),
   `space_shell` and `space_list` say so, and after release its click works again. `sessions.spaces` lists the
   chat's profile's open spaces (id, opened, view counts; no sandbox name), and every followed chat with that profile, and
   no other profile's, gets `spaces.changed` with the whole list when a space opens or closes and when a view opens or
@@ -421,6 +427,19 @@ Live viewer (`docs/SPACES.md` "Live viewer"):
   `cua` run on the VM over SSH: a real space watched and controlled through `/spaces/view/…` in WebKit and
   Chromium, counted while watched, a 404 after it closed. Not verified: a profile using `space_view` with a real
   model, the member path against a real member, the nHermes app (not built yet).
+
+Browser in a space (`docs/SPACES.md` "Browser", 2026-12-30):
+
+- Automated (`test/spaces/browser.test.ts`), a real headless Chromium behind the fake cua and a local pi-env daemon, over its pipes: a login
+  filled in for a space reaches the site exactly, names the space and the warning in its request, is removed from the page's text and
+  the space's shell output, and is forgotten when the space closes; files given to a page through a site's own button, a field and a field
+  in a frame; downloads by a link and by address kept in `~/Downloads`; a closed browser opened again. A value for a space refused elsewhere and
+  the other way round (`test/tools/secrets.test.ts`); no browser on the gateway for a profile with only Spaces, the window list without
+  a focused window (`test/tools/spaces.test.ts`); the setup of a new space (`test/spaces/spaces.test.ts`).
+- Live, on a real gVisor space on the gateway VM (Cua 0.9.0, Chromium 156), this code on another machine with `cua` run over SSH and
+  the faux model: all of the above through the tools except reopening a closed browser, plus a public site, Japanese text drawn, fields covered in the screenshot, no
+  tips over the page, the page in the accessibility tree of a Chromium started with `desktop_launch`, and no debugging port. Not verified: with a
+  real model, on a site with a real login, the owner's own control view during it, or in the app.
 
 ## Questions
 
@@ -447,7 +466,7 @@ set aside by a message, withdrawn by a stop, asked again after a restart, and a 
 profile's request filled in on the other gateway; a command on a profile's host, through a local pi-env daemon (`test/remote/hosts.test.ts`). In a real headless Chromium (`test/computer/browser.test.ts`): a password is typed on its own site, refused in
 another site's frame inside that page and on another site, removed from the page's snapshot (which shows a password field's value), and covered in a
 screenshot. From the app's build (2026-12-30): a relayed request names the waiting step, the result says as data what became of it, and a command
-or site with a known secret in it is refused, asked here or by another machine, or learned while it waits. `scripts/api-fixtures.ts` records both kinds. Not verified: with a real model, on a real SSH host, or in the app, which has no card for it yet.
+or site with a known secret in it is refused, asked here or by another machine, or learned while it waits. `scripts/api-fixtures.ts` records both kinds. Not verified: with a real model, on a real SSH host, or, for a login in a space, in the app.
 
 ## MCP servers
 

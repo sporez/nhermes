@@ -1,10 +1,11 @@
 // What the owner filled in for a site (src/tools/secrets.ts), while a profile may use it: in memory only, for the chat that
-// asked, that one site and a limited time. A profile names a value as {{private:NAME}}; the browser and http_request put it
+// asked, that one site (in the profile's own browser and web requests, or in the browser of the one space it was asked for)
+// and a limited time. A profile names a value as {{private:NAME}}; the browser and http_request put it
 // in, after checking the site they really send it to. A restart forgets everything, and the profile asks again.
 import { siteName } from "./profile-keys.ts";
 import { KEEP_MINUTES, type SecretField, type SecretValues } from "./secret-requests.ts";
 
-type Held = { profile: string; site: string; value: string; hidden: boolean; until: number };
+type Held = { profile: string; site: string; space?: string; value: string; hidden: boolean; until: number };
 
 /** Longer values are also removed everywhere by the log's redaction (src/log.ts), which leaves these alone. */
 const SHORT = 8;
@@ -43,21 +44,28 @@ export class PrivateValues {
 	}
 
 	/** Keeps what the owner filled in for a site. The same name asked for again replaces the older value. */
-	keep(sessionId: string, profile: string, site: string, fields: readonly SecretField[], values: SecretValues): void {
+	keep(sessionId: string, profile: string, use: { site: string; space?: string }, fields: readonly SecretField[], values: SecretValues): void {
 		const chat = this.held.get(sessionId) ?? new Map<string, Held>();
 		this.held.set(sessionId, chat);
 		const until = Date.now() + this.keepMs;
-		for (const f of fields) chat.set(f.name, { profile, site, value: values[f.name]!, hidden: f.hidden, until });
+		for (const f of fields) chat.set(f.name, { profile, site: use.site, ...(use.space ? { space: use.space } : {}), value: values[f.name]!, hidden: f.hidden, until });
 		setTimeout(() => this.sweep(), this.keepMs + 1).unref();
 	}
 
-	/** The value, for the site it is about to be sent to; throws a plain error for any other. */
-	value(sessionId: string, name: string, site: string | undefined): string {
+	/** The value, for the site it is about to be sent to, from the space it is typed in if any; throws a plain error for any other. */
+	value(sessionId: string, name: string, site: string | undefined, space?: string): string {
 		this.sweep();
 		const v = this.held.get(sessionId)?.get(name);
 		if (!v) throw new Error(`You have nothing named "${name}" from the owner in this chat (it is kept for ${this.minutes} minutes, and not over a restart). Ask with request_secret.`);
 		if (v.site !== site) throw new Error(`The owner filled in "${name}" for ${siteName(v.site)}, and this would send it to ${site ? siteName(site) : "somewhere else"}. Nothing was sent.`);
+		// The owner agreed to a space, or to no space: they are told what a space means for it.
+		if (v.space !== space) throw new Error(`The owner filled in "${name}" for ${v.space ? `the browser in space ${v.space}` : "your own browser and web requests"}, and this is ${space ? `space ${space}` : "not in that space"}. Nothing was sent. Ask with request_secret${space ? `, with space: "${space}"` : ""}, if you need it here.`);
 		return v.value;
+	}
+
+	/** Forgets what was filled in for a space that is gone. */
+	forgetSpace(space: string): void {
+		for (const chat of this.held.values()) for (const [name, v] of chat) if (v.space === space) chat.delete(name);
 	}
 
 	/** Whether a profile has values now, in any of its chats: they share its browser. */

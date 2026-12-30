@@ -29,7 +29,6 @@ git clone https://github.com/sporez/nhermes ~/nhermes && cd ~/nhermes && npm ci 
 
 # Optional features
 sudo apt-get install -y google-chrome-stable      # or: npx playwright-core install --with-deps chromium
-sudo apt-get install -y xdotool imagemagick wmctrl python3-pyatspi at-spi2-core   # desktop control
 sudo apt-get install -y poppler-utils             # PDFs sent from the app reach the model as page pictures (doctor warns without it)
 
 # Config
@@ -192,7 +191,7 @@ like its approvals. Profiles are told never to ask for passwords or keys this wa
 
 When a profile needs a password, a one-time code or a token only you have, it shows a private card in the app. What you fill in goes to
 the gateway, never to the profile, for the site or the one command the card names (`docs/SECURITY.md` "Passwords and codes you fill in"). Profiles with
-the Web, Browser or Shell tools can ask. A key you will need again belongs in Keys (`nhermes secret set`).
+the Web, Browser, Spaces or Shell tools can ask. For a site open in one of a profile's spaces the card names the space and warns you: the profile controls it. A key you will need again belongs in Keys (`nhermes secret set`).
 
 ### Group chats
 

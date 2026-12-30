@@ -39,6 +39,5 @@ export const GROUP_LABELS: Record<string, { label: string; description: string }
 	delegate: { label: "Delegation", description: "delegate to another profile" },
 	notify: { label: "Notifications", description: "notify (push notifications to the owner)" },
 	browser: { label: "Browser Automation", description: "Playwright: open, snapshot, click, type, screenshot; request_secret (a password or code you fill in for a site)" },
-	desktop: { label: "Desktop Automation", description: "X11 desktop: screenshot, click, type, windows" },
-	spaces: { label: "Spaces", description: "disposable desktops: space_open, space_close, space_list, space_shell, space_copy, plus the desktop tools inside a space" },
+	spaces: { label: "Spaces", description: "disposable desktops: space_open, space_close, space_list, space_shell, space_copy, the desktop and browser tools inside a space; request_secret (a password or code you fill in for a site there)" },
 };

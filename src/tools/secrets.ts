@@ -2,7 +2,8 @@
 // The owner fills it in on a card in the app; the value goes to the gateway and never into the chat, a tool's arguments or
 // its result. What it is for is part of the request, shown on the card and enforced here:
 // - request_secret: a site. The values are kept in memory (src/core/private-values.ts), and browser_type and http_request put
-//   them in, only on that site.
+//   them in, only on that site. For the browser in one of the profile's spaces, the card names the space and says that the
+//   profile controls it: there the values are kept from the model, but not out of the profile's reach.
 // - run_with_secret: one command, shown whole on the card. It runs once, as soon as the owner filled the card in, with the
 //   values in its environment; they are kept nowhere, and are removed from its output. The card is also the command's
 //   approval (src/agent/extensions.ts). A command can still do anything with what it is given: the owner reads it first.
@@ -14,7 +15,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type { Feature, LateServices } from "../app.ts";
 import { classifyCall } from "../core/classify.ts";
 import { withoutValues } from "../core/private-values.ts";
-import { checkSecretAsk, filledInText, MAX_FIELDS, notFilledInText, REQUEST_SECRET, RUN_WITH_SECRET, type SecretAsk, type SecretOutcome } from "../core/secret-requests.ts";
+import { checkSecretAsk, filledInText, MAX_FIELDS, notFilledInText, REQUEST_SECRET, RUN_WITH_SECRET, type SecretAsk, type SecretOutcome, SPACE_NOTICE } from "../core/secret-requests.ts";
 import { HostEnvs } from "../remote/hosts.ts";
 import { type AskDeps, askingFrom } from "./ask.ts";
 
@@ -42,17 +43,17 @@ export function secretsFeature(late: LateServices, deps: SecretsDeps): Feature {
 	const reason = Type.String({ description: "What you will do with it, one or two sentences" });
 	const HIDDEN = "Leave out for a secret. false for something that is not one, like a username: it shows while the owner types it, and pages may show it to you";
 
-	const request = async (ask: SecretAsk, api: ToolExecutionApi, ctx: Context, tool: string): Promise<{ sessionId: string; profile: string; outcome: SecretOutcome }> => {
+	const request = async (ask: SecretAsk, api: ToolExecutionApi, ctx: Context, tool: string): Promise<{ sessionId: string; outcome: SecretOutcome }> => {
 		const from = askingFrom(late, deps, api);
 		const outcome = await deps.approvals().secret({ ...ask, ...from.request, toolName: tool, description: from.describe(ask.caption) }, ctx.abortSignal ?? new AbortController().signal);
-		return { sessionId: from.row.id, profile: from.profile.name, outcome };
+		return { sessionId: from.row.id, outcome };
 	};
 
 	const requestSecret = defineTool({
 		name: REQUEST_SECRET,
 		description:
 			"Ask the owner for a password, one-time code or other secret you need on a website, on a private card in the app. You never see the values: " +
-			"you get {{private:NAME}} for each field, which browser_type and http_request fill in, only on the site you name. " +
+			"you get {{private:NAME}} for each field, which browser_type and http_request fill in, only on the site you name (for the browser in a space, give space). " +
 			"Use this whenever a site needs a login only the owner has; never ask for a secret in the chat or with `ask`. " +
 			"Open the page that needs it first, then ask for everything it needs at once (a username is a field with hidden: false). " +
 			"For a one-time code, get to the page that asks for it first: codes expire. " +
@@ -60,18 +61,28 @@ export function secretsFeature(late: LateServices, deps: SecretsDeps): Feature {
 		parameters: Type.Object({
 			caption,
 			reason,
+			space: Type.Optional(Type.String({ description: "The space id from space_open, when the page is in that space's browser. The values then work only there" })),
 			site: Type.String({ description: "Address of the page the field is on, for example https://github.com/login. Its scheme, host and port are what counts; for a sign-in form in a frame, the frame's own address" }),
 			fields: Type.Array(field("Short name, like password; you use the value as {{private:password}}", HIDDEN), { description: `1 to ${MAX_FIELDS} fields` }),
 		}),
 		replay: "safe",
 		execute: async (args, api, ctx) => {
 			const values = late.privateValues();
-			const ask = checkSecretAsk({ caption: args.caption, reason: args.reason, fields: args.fields, use: { type: "site", site: args.site, minutes: values.minutes } });
-			const { sessionId, profile, outcome } = await request(ask, api, ctx, REQUEST_SECRET);
+			const space = args.space || undefined;
+			const profile = late.sessions().profileOf(api.conversationId as number);
+			if (!profile) throw new Error("this conversation has no profile");
+			const open = () => space === undefined || late.spaces().list(profile.name).some((s) => s.id === space);
+			if (!open()) throw new Error(`You have no open space ${space}. Open one with space_open first.`);
+			if (space === undefined && !profile.toolGroups.some((g) => g === "browser" || g === "web")) throw new Error("This profile can only use a password in the browser of a space: give space: \"<id>\".");
+			const ask = checkSecretAsk({ caption: args.caption, reason: args.reason, fields: args.fields, use: { site: args.site, minutes: values.minutes, ...(space ? { type: "space", space, notice: SPACE_NOTICE } : { type: "site" }) } });
+			const waiting = () => request(ask, api, ctx, REQUEST_SECRET);
+			// In use while the card waits, or it could be deleted as idle before the owner gets to it.
+			const { sessionId, outcome } = await (space ? late.spaces().use(profile.name, space, waiting) : waiting());
 			if (!outcome.answered) return { output: [{ type: "text", text: notFilledInText(outcome.reason, false) }], details: result({ answered: false, reason: outcome.reason }) };
-			const site = ask.use.type === "site" ? ask.use.site : "";
-			values.keep(sessionId, profile, site, ask.fields, outcome.values);
-			return { output: [{ type: "text", text: filledInText(ask, site, values.minutes) }], details: result({ answered: true }) };
+			if (!open()) throw new Error(`The owner filled it in, but space ${space} has been closed since, so it was forgotten. Open a new space and ask again only if you still need it.`);
+			const site = ask.use.type === "command" ? "" : ask.use.site;
+			values.keep(sessionId, profile.name, { site, space }, ask.fields, outcome.values);
+			return { output: [{ type: "text", text: filledInText(ask, site, values.minutes, space) }], details: result({ answered: true }) };
 		},
 	});
 
@@ -140,5 +151,5 @@ export function secretsFeature(late: LateServices, deps: SecretsDeps): Feature {
 	});
 
 	const site = [requestSecret as ToolRegistration];
-	return { groups: new Map([["web", site], ["browser", site], ["shell", [runWithSecret as ToolRegistration]]]) };
+	return { groups: new Map([["web", site], ["browser", site], ["spaces", site], ["shell", [runWithSecret as ToolRegistration]]]) };
 }

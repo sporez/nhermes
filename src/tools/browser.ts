@@ -1,6 +1,9 @@
 // Browser tools. The model reads pages through Playwright's AI accessibility snapshot, whose element
 // refs ([ref=e12]) it passes back to act on; every action returns the page's new snapshot. Screenshots
 // come back as images and are kept only under data/browser/<profile>/shots.
+// With `space` a tool uses the Chromium inside one of the profile's spaces instead (src/spaces/browser.ts), so the `spaces`
+// group has them too; a profile without the `browser` group is refused its own browser, here. While the owner has taken
+// control of a space, its browser is out of the profile's reach, to look at as well: they may be signing in.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
@@ -12,6 +15,7 @@ import type { BrowserSession, Browsers } from "../computer/browser.ts";
 import { pictureLine } from "../core/cards.ts";
 import { gatewayFilesPattern } from "../core/policy.ts";
 import { siteOf } from "../core/profile-keys.ts";
+import { ownerHasControl } from "../spaces/spaces.ts";
 import { privateNames, privateRef } from "../core/secret-requests.ts";
 import { FILE_REFUSED, isGatewayFileUrl, isOwnPanel, maybePanelUrl, PANEL_REFUSED } from "./own-gateway.ts";
 
@@ -57,6 +61,8 @@ async function showingPrivate(page: Page, clean: (text: string) => string): Prom
 	return found.flat();
 }
 
+const InSpace = { space: Type.Optional(Type.String({ description: "Use the browser in this space (its id from space_open) instead of your own" })) };
+
 const Target = {
 	ref: Type.Optional(Type.String({ description: "Element ref from the latest snapshot, e.g. e12" })),
 	selector: Type.Optional(Type.String({ description: "CSS selector, when there is no ref" })),
@@ -81,26 +87,40 @@ export function browserFeature(late: LateServices, browsers: () => Browsers): Fe
 			async (route) => ((await refusal(route.request().url())) ? route.abort("blockedbyclient") : route.fallback()),
 		);
 	};
-	const check = async (url: string | undefined) => {
-		const why = url ? await refusal(url) : undefined;
+	/** A space has files and addresses of its own, and no route to this machine (docs/SPACES.md "Network isolation"). */
+	const check = async (url: string | undefined, space: string | undefined) => {
+		const why = url && !space ? await refusal(url) : undefined;
 		if (why) throw new Error(why);
 	};
-	const withPage = async (conversationId: number, ctx: Context, fn: (s: BrowserSession, page: Page) => Promise<Output | string>): Promise<Output> => {
+	const withPage = async (conversationId: number, ctx: Context, space: string | undefined, fn: (s: BrowserSession, page: Page) => Promise<Output | string>): Promise<Output> => {
 		const profile = late.sessions().profileOf(conversationId);
 		if (!profile) throw new Error("this conversation has no profile");
+		const run = (session: BrowserSession) =>
+			session.lock.run(async (): Promise<Output> => {
+				if (ctx.abortSignal?.aborted) throw new Error("cancelled");
+				// Again once it is this call's turn: the owner may have taken control while it waited.
+				if (space) notControlled(space);
+				const r = await fn(session, await session.page());
+				const out: Output = typeof r === "string" ? { output: [{ type: "text", text: r }] } : r;
+				const downloads = await session.inSpace?.downloads();
+				return downloads ? { ...out, output: [{ type: "text", text: `${downloads}\n\n` }, ...out.output] } : out;
+			});
+		if (space) {
+			notControlled(space);
+			return late.spaces().use(profile.name, space, async (env) => run(await browsers().spaceSession(profile, space, env)));
+		}
+		if (!profile.toolGroups.includes("browser")) throw new Error("This profile can only use the browser in its spaces: give space: \"<id>\" (open one with space_open).");
 		const session = await browsers().session(profile);
 		await guard(session);
-		return session.lock.run(async () => {
-			if (ctx.abortSignal?.aborted) throw new Error("cancelled");
-			const page = await session.page();
-			const r = await fn(session, page);
-			return typeof r === "string" ? { output: [{ type: "text", text: r }] } : r;
-		});
+		return run(session);
 	};
-	const after = async (page: Page, note: string) => {
+	const notControlled = (space: string) => {
+		if (late.spaces().controlled(space)) throw new Error(ownerHasControl(space));
+	};
+	const after = async (s: BrowserSession, page: Page, note: string) => {
 		await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
 		// A redirect (or a click) can still land on the panel; Playwright does not route redirect hops.
-		const why = await refusal(page.url());
+		const why = s.inSpace ? undefined : await refusal(page.url());
 		if (why) {
 			await page.goto("about:blank").catch(() => undefined);
 			throw new Error(why);
@@ -112,33 +132,37 @@ export function browserFeature(late: LateServices, browsers: () => Browsers): Fe
 		defineTool({
 			name: "browser_open",
 			description: "Open a URL in your browser (new_tab to keep the current page). Returns the page's accessibility snapshot with element refs.",
-			parameters: Type.Object({ url: Type.String(), new_tab: Type.Optional(Type.Boolean()) }),
+			parameters: Type.Object({ ...InSpace, url: Type.String(), new_tab: Type.Optional(Type.Boolean()) }),
 			execute: async (args, api, ctx) => {
-				await check(args.url);
-				return withPage(api.conversationId as number, ctx, async (s, current) => {
+				await check(args.url, args.space);
+				return withPage(api.conversationId as number, ctx, args.space, async (s, current) => {
 					let page = current;
 					if (args.new_tab) {
 						page = await s.context.newPage();
 						s.current = s.pages().indexOf(page);
 					}
-					const res = await page.goto(args.url, { waitUntil: "domcontentloaded" });
-					return after(page, `Opened (HTTP ${res?.status() ?? "?"}).`);
+					const res = await page.goto(args.url, { waitUntil: "domcontentloaded" }).catch((e: Error) => {
+						// An address that is a file: the page stays where it was, and the file is in the call's downloads.
+						if (s.inSpace && /Download is starting/.test(e.message)) return "download" as const;
+						throw e;
+					});
+					return after(s, page, res === "download" ? "That address is a file." : `Opened (HTTP ${res?.status() ?? "?"}).`);
 				});
 			},
 		}),
 		defineTool({
 			name: "browser_snapshot",
 			description: "Read the current page: URL, title and accessibility tree with element refs.",
-			parameters: Type.Object({ max_chars: Type.Optional(Type.Number()) }),
+			parameters: Type.Object({ ...InSpace, max_chars: Type.Optional(Type.Number()) }),
 			replay: "safe",
-			execute: async (args, api, ctx) => withPage(api.conversationId as number, ctx, async (_s, page) => describePage(page, Math.min(args.max_chars ?? SNAPSHOT_LIMIT, 60_000))),
+			execute: async (args, api, ctx) => withPage(api.conversationId as number, ctx, args.space, async (_s, page) => describePage(page, Math.min(args.max_chars ?? SNAPSHOT_LIMIT, 60_000))),
 		}),
 		defineTool({
 			name: "browser_click",
 			description: "Click an element (by ref from the snapshot, or selector/text).",
-			parameters: Type.Object({ ...Target, double: Type.Optional(Type.Boolean()) }),
+			parameters: Type.Object({ ...InSpace, ...Target, double: Type.Optional(Type.Boolean()) }),
 			execute: async (args, api, ctx) =>
-				withPage(api.conversationId as number, ctx, async (s, page) => {
+				withPage(api.conversationId as number, ctx, args.space, async (s, page) => {
 					const before = s.pages().length;
 					const loc = target(page, args);
 					if (args.double) await loc.dblclick();
@@ -148,95 +172,95 @@ export function browserFeature(late: LateServices, browsers: () => Browsers): Fe
 					if (pages.length > before) {
 						s.current = pages.length - 1;
 						const opened = pages[s.current]!;
-						return after(opened, "Clicked; it opened a new tab, now current.");
+						return after(s, opened, "Clicked; it opened a new tab, now current.");
 					}
-					return after(page, "Clicked.");
+					return after(s, page, "Clicked.");
 				}),
 		}),
 		defineTool({
 			name: "browser_type",
 			description: "Type into a field (replacing what is there unless append). submit presses Enter afterwards. A value from request_secret is typed by its name, as the whole value: {{private:NAME}}.",
-			parameters: Type.Object({ ...Target, value: Type.String(), submit: Type.Optional(Type.Boolean()), append: Type.Optional(Type.Boolean()) }),
+			parameters: Type.Object({ ...InSpace, ...Target, value: Type.String(), submit: Type.Optional(Type.Boolean()), append: Type.Optional(Type.Boolean()) }),
 			execute: async (args, api, ctx) =>
-				withPage(api.conversationId as number, ctx, async (_s, page) => {
+				withPage(api.conversationId as number, ctx, args.space, async (s, page) => {
 					const loc = target(page, args);
 					const [name] = privateNames(args.value);
 					if (name !== undefined) {
 						if (args.value.trim() !== privateRef(name)) throw new Error(`${privateRef(name)} must be the whole value: type anything else in a call of its own`);
 						const chat = late.sessions().byConversation(api.conversationId as number);
-						await typePrivate(loc, args.append === true, (site) => late.privateValues().value(chat?.id ?? "", name, site));
+						await typePrivate(loc, args.append === true, (site) => late.privateValues().value(chat?.id ?? "", name, site, args.space));
 					} else if (args.append) await loc.pressSequentially(args.value);
 					else await loc.fill(args.value);
 					if (args.submit) {
 						await loc.press("Enter");
 						await page.waitForTimeout(500);
 					}
-					return after(page, args.submit ? "Typed and submitted." : "Typed.");
+					return after(s, page, args.submit ? "Typed and submitted." : "Typed.");
 				}),
 		}),
 		defineTool({
 			name: "browser_select",
 			description: "Choose an option in a select element.",
-			parameters: Type.Object({ ...Target, option: Type.String() }),
+			parameters: Type.Object({ ...InSpace, ...Target, option: Type.String() }),
 			execute: async (args, api, ctx) =>
-				withPage(api.conversationId as number, ctx, async (_s, page) => {
+				withPage(api.conversationId as number, ctx, args.space, async (s, page) => {
 					await target(page, args).selectOption({ label: args.option }).catch(() => target(page, args).selectOption(args.option));
-					return after(page, "Selected.");
+					return after(s, page, "Selected.");
 				}),
 		}),
 		defineTool({
 			name: "browser_press",
 			description: "Press a key or chord on the page (Enter, Escape, Tab, ArrowDown, Control+a, …).",
-			parameters: Type.Object({ key: Type.String() }),
+			parameters: Type.Object({ ...InSpace, key: Type.String() }),
 			execute: async (args, api, ctx) =>
-				withPage(api.conversationId as number, ctx, async (_s, page) => {
+				withPage(api.conversationId as number, ctx, args.space, async (s, page) => {
 					await page.keyboard.press(args.key);
 					await page.waitForTimeout(300);
-					return after(page, `Pressed ${args.key}.`);
+					return after(s, page, `Pressed ${args.key}.`);
 				}),
 		}),
 		defineTool({
 			name: "browser_scroll",
 			description: "Scroll the page up or down (by pixels, default one screen).",
-			parameters: Type.Object({ direction: Type.Union([Type.Literal("up"), Type.Literal("down")]), pixels: Type.Optional(Type.Number()) }),
+			parameters: Type.Object({ ...InSpace, direction: Type.Union([Type.Literal("up"), Type.Literal("down")]), pixels: Type.Optional(Type.Number()) }),
 			replay: "safe",
 			execute: async (args, api, ctx) =>
-				withPage(api.conversationId as number, ctx, async (_s, page) => {
+				withPage(api.conversationId as number, ctx, args.space, async (s, page) => {
 					const dy = (args.pixels ?? 700) * (args.direction === "up" ? -1 : 1);
 					await page.mouse.wheel(0, dy);
 					await page.waitForTimeout(250);
-					return after(page, `Scrolled ${args.direction}.`);
+					return after(s, page, `Scrolled ${args.direction}.`);
 				}),
 		}),
 		defineTool({
 			name: "browser_back",
 			description: "Go back in the current tab's history.",
-			parameters: Type.Object({}),
-			execute: async (_args, api, ctx) =>
-				withPage(api.conversationId as number, ctx, async (_s, page) => {
+			parameters: Type.Object({ ...InSpace }),
+			execute: async (args, api, ctx) =>
+				withPage(api.conversationId as number, ctx, args.space, async (s, page) => {
 					await page.goBack({ waitUntil: "domcontentloaded" });
-					return after(page, "Went back.");
+					return after(s, page, "Went back.");
 				}),
 		}),
 		defineTool({
 			name: "browser_wait",
 			description: "Wait for some text to appear on the page, or for a number of seconds (max 30).",
-			parameters: Type.Object({ text: Type.Optional(Type.String()), seconds: Type.Optional(Type.Number()) }),
+			parameters: Type.Object({ ...InSpace, text: Type.Optional(Type.String()), seconds: Type.Optional(Type.Number()) }),
 			replay: "safe",
 			execute: async (args, api, ctx) =>
-				withPage(api.conversationId as number, ctx, async (_s, page) => {
+				withPage(api.conversationId as number, ctx, args.space, async (s, page) => {
 					if (args.text) await page.getByText(args.text).first().waitFor({ timeout: Math.min((args.seconds ?? 15) * 1000, 30_000) });
 					else await page.waitForTimeout(Math.min((args.seconds ?? 2) * 1000, 30_000));
-					return after(page, args.text ? `"${args.text}" is on the page.` : "Waited.");
+					return after(s, page, args.text ? `"${args.text}" is on the page.` : "Waited.");
 				}),
 		}),
 		defineTool({
 			name: "browser_screenshot",
 			description: "Take a screenshot of the current page (full_page for the whole length). Returns the image.",
-			parameters: Type.Object({ full_page: Type.Optional(Type.Boolean()) }),
+			parameters: Type.Object({ ...InSpace, full_page: Type.Optional(Type.Boolean()) }),
 			replay: "safe",
 			execute: async (args, api, ctx) =>
-				withPage(api.conversationId as number, ctx, async (s, page) => {
+				withPage(api.conversationId as number, ctx, args.space, async (s, page) => {
 					const values = late.privateValues();
 					const profile = late.sessions().profileOf(api.conversationId as number)?.name ?? "";
 					const mask = values.any(profile) ? await showingPrivate(page, (text) => values.scrub(profile, text)) : [];
@@ -254,15 +278,15 @@ export function browserFeature(late: LateServices, browsers: () => Browsers): Fe
 		defineTool({
 			name: "browser_tabs",
 			description: "List, switch to, open or close tabs.",
-			parameters: Type.Object({ action: Type.Union([Type.Literal("list"), Type.Literal("switch"), Type.Literal("new"), Type.Literal("close")]), index: Type.Optional(Type.Number()), url: Type.Optional(Type.String()) }),
+			parameters: Type.Object({ ...InSpace, action: Type.Union([Type.Literal("list"), Type.Literal("switch"), Type.Literal("new"), Type.Literal("close")]), index: Type.Optional(Type.Number()), url: Type.Optional(Type.String()) }),
 			execute: async (args, api, ctx) => {
-				if (args.action === "new") await check(args.url);
-				return withPage(api.conversationId as number, ctx, async (s, page) => {
+				if (args.action === "new") await check(args.url, args.space);
+				return withPage(api.conversationId as number, ctx, args.space, async (s, page) => {
 					if (args.action === "new") {
 						const p = await s.context.newPage();
 						s.current = s.pages().indexOf(p);
 						if (args.url) await p.goto(args.url, { waitUntil: "domcontentloaded" });
-						return after(p, `Opened tab ${s.current}.`);
+						return after(s, p, `Opened tab ${s.current}.`);
 					}
 					if (args.action === "switch" || args.action === "close") {
 						const pages = s.pages();
@@ -276,7 +300,7 @@ export function browserFeature(late: LateServices, browsers: () => Browsers): Fe
 						}
 						s.current = i;
 						await p.bringToFront();
-						return after(p, `Switched to tab ${i}.`);
+						return after(s, p, `Switched to tab ${i}.`);
 					}
 					void page;
 					const lines = await Promise.all(s.pages().map(async (p, i) => `${i === s.current ? "*" : " "} ${i}: ${await p.title().catch(() => "")} — ${p.url()}`));
@@ -285,5 +309,21 @@ export function browserFeature(late: LateServices, browsers: () => Browsers): Fe
 			},
 		}),
 	];
-	return { groups: new Map([["browser", tools as ToolRegistration[]]]) };
+	const upload = defineTool({
+		name: "browser_upload",
+		description:
+			"Give a page in a space's browser one or more files that are in the space (put them there with space_copy): name the file field, or the button that asks for a file. " +
+			"Use this instead of the desktop's file window.",
+		parameters: Type.Object({
+			...Target,
+			space: Type.String({ description: "The space id from space_open" }),
+			files: Type.Array(Type.String(), { minItems: 1, maxItems: 20, description: "Paths in the space; relative ones start in its home folder" }),
+		}),
+		execute: async (args, api, ctx) =>
+			withPage(api.conversationId as number, ctx, args.space, async (s, page) => {
+				const paths = await s.inSpace!.upload(page, target(page, args), args.files);
+				return after(s, page, `Gave the page ${paths.join(", ")}.`);
+			}),
+	});
+	return { groups: new Map([["browser", tools as ToolRegistration[]], ["spaces", [...tools, upload] as ToolRegistration[]]]) };
 }

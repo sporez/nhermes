@@ -18,7 +18,7 @@ import { profileJson } from "../shapes/chat.ts";
 import { choicesJson, type EditorEntry, mcpJson, settingsJson, toolGroupsJson } from "../shapes/profiles.ts";
 
 /** Every setting of a profile's config entry the owner may change on this machine. */
-const LOCAL_KEYS = [...MEMBER_PROFILE_KEYS, "soulFile", "workspace", "host", "secrets", "browser", "desktop"];
+const LOCAL_KEYS = [...MEMBER_PROFILE_KEYS, "soulFile", "workspace", "host", "secrets", "browser"];
 
 const member = (profile: Profile) => profile.remote!;
 const profilePath = (profile: Profile, tail = "") => `/federation/manage/profiles/${encodeURIComponent(member(profile).profile)}${tail}`;

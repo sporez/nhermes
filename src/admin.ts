@@ -234,7 +234,6 @@ const PROFILE_KEYS = new Set<string>([
 	"host",
 	"secrets",
 	"browser",
-	"desktop",
 ]);
 
 function profileFields(body: Record<string, unknown>, creating: boolean): ProfilePatch {

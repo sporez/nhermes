@@ -16,7 +16,9 @@ import { type BotRow, type BuiltinGrant, parseBuiltin } from "./store.ts";
 export type Where = "chat" | "look";
 
 /** Tool groups that can send what the bot knows to an address outside the owner's machines: turning one on asks first. */
-const REACH_OUT = new Set(["web", "browser", "shell", "desktop", "spaces"]);
+const REACH_OUT = new Set(["web", "browser", "shell", "spaces"]);
+
+const SPACES = "spaces";
 
 /** What a tool group is for a bot, where that differs from a profile's; `changes`: what "can make changes" adds to it. */
 const FOR_BOTS: Record<string, { description: string; changes: string }> = {
@@ -81,7 +83,12 @@ export class BotAccess {
 	/** Checked at every call, whatever the bot was offered: the MCP server it goes to, or why it may not be made. */
 	check(bot: BotRow, where: Where, tool: string, args: Record<string, unknown>): { server: string | null } | { refused: string } {
 		if (tool === this.d.mcpTools().searchTool.name && this.tools(bot, where).some((t) => t.name === tool)) return { server: null };
-		const having = this.groups(bot).filter((g) => g.tools.some((t) => t.reg.name === tool));
+		const all = this.groups(bot).filter((g) => g.tools.some((t) => t.reg.name === tool));
+		// The browser tools and request_secret are in Spaces too: there it is the space a call names that says which of the owner's
+		// choices it falls under, or changes allowed in spaces would allow them on this machine. With only the other one on,
+		// the tool itself says what it needs.
+		const fitting = all.filter((g) => (g.name === SPACES) === Boolean(args.space));
+		const having = all.some((g) => g.name === SPACES) && fitting.length > 0 ? fitting : all;
 		const group = having.find((g) => this.writes(bot, g, where)) ?? having[0];
 		if (!group) return { refused: `you cannot use ${tool}: the owner has not turned it on for you, or no longer` };
 		if (group.server !== null) {

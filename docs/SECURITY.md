@@ -92,11 +92,17 @@ databases or a notification. The card says what it is for, and it works for noth
 - **A site.** The gateway types it into that site's pages, or puts it in a web request there, for this chat and for 30 minutes. It
   checks the page it is really about to type into: another site, or another site's frame inside the page, is refused. It is kept in
   memory only, so a restart forgets it.
+- **A site, in a space.** The same, but only in the browser of the space the card names, and the card says what that means: **the
+  profile controls the space.** The password still stays out of the chat and the model's sight, but the profile's shell there runs
+  as the same user as the browser. A profile that was tricked, by a page or a download, could read the password or take the signed-in
+  session with it, and that session can outlive the space. No tool is taken away from it for this, so it is your decision: use a limited
+  or temporary account, and keep your main email, bank and password manager out of spaces. Signing in yourself with Take control
+  leaves the same session behind. What you agreed to for a space does not work in the profile's own browser or web requests, nor the other way round.
 - **One command.** The card shows the whole command and where it runs. Filling it in runs it, once, in every mode: that is your
   approval, so no second card comes. Nothing is kept. The gateway's own files are still off limits.
 
-What comes back is cleaned: the value is taken out of the page's text, the site's answer and the command's output, and a field that shows it is
-covered in screenshots. This guards against a profile reading it, not against what you send it to. **A command gets the real value** and
+What comes back is cleaned: the value is taken out of the page's text, the site's answer, the command's output and what the shell and desktop
+tools read in a space, and a field that shows it is covered in the browser's screenshots (not in a picture of a whole desktop). This guards against a profile reading it, not against what you send it to. **A command gets the real value** and
 can do anything with it, such as store it or print it changed, and it runs as the same user as the profile's other commands. So read it as you
 would before typing your password into it, and decline what you don't understand. The same goes for the site: check its address.
 

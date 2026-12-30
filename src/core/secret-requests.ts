@@ -9,10 +9,13 @@ import { siteName, siteOf } from "./profile-keys.ts";
 export type SecretField = { name: string; label: string; hidden: boolean; placeholder?: string };
 /**
  * What the values are for, which is all they can be used for: a site (filled in there for a while), or one command (run
- * once, with each value in the environment variable of its field's name).
+ * once, with each value in the environment variable of its field's name). A site in the browser of one of the profile's
+ * spaces is a kind of its own, so a client or gateway that does not know it declines instead of showing it as an ordinary
+ * site: `notice` is what the owner has to know before filling it in, in our words.
  */
 export type SecretUse =
 	| { type: "site"; site: string; minutes: number }
+	| { type: "space"; space: string; site: string; minutes: number; notice: string }
 	| { type: "command"; command: string; machine: string; warning?: string };
 export type SecretAsk = { caption: string; reason: string; fields: SecretField[]; use: SecretUse };
 /** By field name. */
@@ -25,6 +28,9 @@ export const MAX_FIELDS = 5;
 export const MAX_COMMAND = 4000;
 /** How long the values for a site can be used. */
 export const KEEP_MINUTES = 30;
+/** The profile's shell in a space runs as the same user as the browser, so what is typed there is not out of its reach. */
+export const SPACE_NOTICE = "This profile controls the space and could read your password or reuse your login. Use a limited or temporary account when possible.";
+const SPACE_ID = /^s-[0-9a-f]{4}$/;
 const MAX_VALUE = 4096;
 const MAX_CAPTION = 120;
 const MAX_REASON = 500;
@@ -71,22 +77,26 @@ export function checkSecretAsk(ask: { caption: string; reason: string; fields: r
  * must not approve one command and run another.
  */
 export const shownAsIs = (use: SecretUse): boolean => {
-	const text = use.type === "site" ? use.site : use.command;
+	const text = use.type === "command" ? use.command : use.site;
 	return redact(text) === text;
 };
 
 function checkUse(use: SecretUse): SecretUse {
 	const checked = checkedUse(use);
-	if (!shownAsIs(checked)) throw new Error(`The ${checked.type === "site" ? "address" : "command"} has a password or key in it, which the owner would not see on the card. Ask for it as a field instead.`);
+	if (!shownAsIs(checked)) throw new Error(`The ${checked.type === "command" ? "command" : "address"} has a password or key in it, which the owner would not see on the card. Ask for it as a field instead.`);
 	return checked;
 }
 
 function checkedUse(use: SecretUse): SecretUse {
-	if (use.type === "site") {
+	if (use.type === "site" || use.type === "space") {
 		const site = siteOf(use.site);
 		if (!site) throw new Error(`"${cut(use.site, 200)}" is not a site. Give the address the values are for, like https://github.com.`);
-		return { type: "site", site, minutes: use.minutes };
+		if (use.type === "site") return { type: "site", site, minutes: use.minutes };
+		if (!SPACE_ID.test(use.space)) throw new Error(`"${cut(use.space, 40)}" is not a space's id.`);
+		return { type: "space", space: use.space, site, minutes: use.minutes, notice: SPACE_NOTICE };
 	}
+	// Another machine's, newer than this one.
+	if (use.type !== "command") throw new Error("This nHermes does not know what these values are for.");
 	const command = use.command.trim();
 	if (!command) throw new Error("Give the command to run.");
 	if (command.length > MAX_COMMAND) throw new Error(`The command is ${command.length} characters; the owner has to read it, so keep it under ${MAX_COMMAND}. Put a long script in a file and run that.`);
@@ -111,10 +121,13 @@ export function checkSecretValues(fields: readonly SecretField[], values: unknow
 }
 
 /** What the profile reads when the owner filled in the values for a site. */
-export function filledInText(ask: SecretAsk, site: string, minutes: number): string {
+export function filledInText(ask: SecretAsk, site: string, minutes: number, space?: string): string {
+	const how = `as the whole value of browser_type (value: "${privateRef(ask.fields[0]!.name)}"${space ? `, space: "${space}"` : ""})`;
 	return [
 		`The owner filled in ${ask.fields.map((f) => privateRef(f.name)).join(", ")}. You don't see the values; the gateway puts them in for you.`,
-		`They work only in this chat, only on ${siteName(site)}, for ${minutes} minutes: as the whole value of browser_type (value: "${privateRef(ask.fields[0]!.name)}"), or in the headers or body of an http_request.`,
+		space
+			? `They work only in this chat, only on ${siteName(site)} in the browser of space ${space}, for ${minutes} minutes: ${how}.`
+			: `They work only in this chat, only on ${siteName(site)}, for ${minutes} minutes: ${how}, or in the headers or body of an http_request.`,
 	].join("\n");
 }
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // A stand-in for the cua command: sandboxes are directories under $FAKE_CUA_DIR, and a guest path such as
 // /tmp/pi-env is that path inside the sandbox's directory. `exec -i` runs the given argv on this machine, so a
-// copied pi-env daemon really runs. Only the subcommands nHermes uses exist.
+// copied pi-env daemon really runs. What a space's root would run is only written down (root.log in the sandbox). Only the subcommands nHermes uses exist.
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const root = process.env.FAKE_CUA_DIR;
@@ -54,6 +54,10 @@ if (cmd === "create") {
 	const name = rest[0];
 	need(name);
 	const argv = rest.slice(rest.indexOf("--") + 1);
+	if (rest.includes("--user")) {
+		appendFileSync(join(dir(name), "root.log"), `${argv.join(" ")}\n`);
+		process.exit(0);
+	}
 	let child;
 	if (interactive) {
 		child = spawn(guest(name, argv[0]), argv.slice(1), { stdio: "inherit" });

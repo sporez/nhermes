@@ -38,7 +38,7 @@ Status per phase: see `docs/STATUS.md`.
   shared spaces, pinned memory in the prompt.
 - [x] **4. Scheduling and notifications**: scheduler, job sessions, run history, missed/overlap rules,
   Pushover, Hermes cron endpoints, `schedule_*` tools.
-- [x] **5. Computer use**: Playwright browser tools + E2E; Linux desktop tools over SSH + E2E.
+- [x] **5. Computer use**: Playwright browser tools + E2E; Linux desktop tools over SSH + E2E (now only in spaces).
 - [x] **6. Reliability and polish**: backup/restore, systemd/Podman, upgrade/migrations, Vory UI pass,
   security review, docs.
 - [x] **7. Federation and control panel**: private profiles, runtime config, membership (invite/join),
@@ -75,8 +75,8 @@ Status per phase: see `docs/STATUS.md`.
   share instructions, files and notes, and let profiles find and cite related conversations. See
   `docs/API.md` and `docs/SECURITY.md`.
 
-- [ ] **Passwords a profile asks for without seeing them** (`docs/API.md` "Secret requests"): the gateway side is done (2026-12-30). Left: the
-  card in the app, then a live check with a real model.
+- [ ] **Passwords a profile asks for without seeing them** (`docs/API.md` "Secret requests"): the gateway side is done (2026-12-30). Left: a
+  live check with a real model, and the card for a login in a space (`use.type` `space`) in the app.
 
 ## Future
 

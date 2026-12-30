@@ -1,14 +1,15 @@
-// Desktop automation on an X11 desktop, through the profile's execution environment (the gateway host or
-// an SSH host), or, with the `space` argument, inside one of the profile's spaces (src/spaces/; display :1).
-// A profile without the `desktop` group may only use its spaces, never the host's own desktop. While the owner has taken
-// control of a space, input there (click, type, key, scroll, focus, launch) is refused and reading calls say so.
+// The desktop tools: they look at and use the desktop of one of the profile's spaces (src/spaces/; display :1), and are part
+// of the `spaces` group. There is no desktop to use outside a space. While the owner has taken control of a space, the
+// desktop there is theirs: clicks and typing are refused, and so is looking at it (a password may be on the screen). Only
+// the list of windows is still read, and says so.
 // Established tools only: ImageMagick `import` for screenshots, `xdotool` for mouse and keyboard, `wmctrl` for
-// windows, AT-SPI (python3-pyatspi) for the accessibility tree. Prerequisites and limits: docs/COMPUTER_USE.md.
+// windows, AT-SPI (python3-pyatspi) for the accessibility tree; the space's image has them (docs/COMPUTER_USE.md).
 import type { Context } from "@earendil-works/chord/context";
 import { Type } from "typebox";
 import { defineTool, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
-import type { Feature, LateServices } from "../app.ts";
+import type { LateServices } from "../app.ts";
 import { pictureLine } from "../core/cards.ts";
+import { SPACE_DISPLAY } from "../spaces/browser.ts";
 import { ownerHasControl } from "../spaces/spaces.ts";
 
 type Output = { output: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[]; isError?: boolean };
@@ -48,71 +49,63 @@ for i in range(desk.childCount):
 print("\n".join(out) if out else "(no accessible applications found; is the app running with accessibility enabled?)")
 `;
 
-/** The display of a space's desktop (Cua's Linux image). */
-export const SPACE_DISPLAY = ":1";
+/** With nothing focused, which is common on a fresh desktop, xdotool fails; the list is still an answer. */
+export const WINDOWS_SCRIPT = "wmctrl -lpG || exit; printf 'focused: '; xdotool getactivewindow getwindowname 2>/dev/null || echo none";
 
 type Env = NonNullable<ToolExecutionApi["env"]>;
 
-export function desktopFeature(late: LateServices): Feature {
-	const display = (conversationId: number, space: string | undefined) => (space ? SPACE_DISPLAY : (late.sessions().profileOf(conversationId)?.config.desktop?.display ?? ":0"));
-
+export function desktopTools(late: LateServices): ToolRegistration[] {
 	/**
-	 * Runs `fn` against the host desktop's environment, or the space's (which then counts as in use). `input`: the
-	 * call clicks, types or otherwise acts, which is refused in a space the owner has taken control of.
+	 * Runs `fn` against the space's environment (which then counts as in use). `exclusive`: the call acts on the desktop or
+	 * looks at it, which is refused in a space the owner has taken control of.
 	 */
-	const withTarget = async <T>(api: ToolExecutionApi, space: string | undefined, fn: (env: Env) => Promise<T>, input = false): Promise<T> => {
+	const withSpace = async <T>(api: ToolExecutionApi, space: string, fn: (env: Env) => Promise<T>, exclusive = false): Promise<T> => {
 		const profile = late.sessions().profileOf(api.conversationId as number);
-		if (space) {
-			if (!profile) throw new Error("this conversation has no profile");
-			if (input && late.spaces().controlled(space)) throw new Error(ownerHasControl(space));
-			return late.spaces().use(profile.name, space, fn);
-		}
-		// Enforced here, not only by which tools a profile is offered: a spaces-only profile never reaches the host's desktop.
-		if (!profile?.toolGroups.includes("desktop")) throw new Error("This profile can only use desktops in its spaces: give space: \"<id>\" (open one with space_open).");
-		if (!api.env) throw new Error("this profile has no execution environment for desktop control");
-		return fn(api.env);
+		if (!profile) throw new Error("this conversation has no profile");
+		if (exclusive && late.spaces().controlled(space)) throw new Error(ownerHasControl(space));
+		return late.spaces().use(profile.name, space, fn);
 	};
 
-	const sh = async (api: ToolExecutionApi, ctx: Context, script: string, timeoutMs = 20_000, space?: string, input = false): Promise<{ code: number; out: string }> => {
-		const prefix = `export DISPLAY=${sq(display(api.conversationId as number, space))}; export XAUTHORITY="\${XAUTHORITY:-$HOME/.Xauthority}"; `;
+	const sh = async (api: ToolExecutionApi, ctx: Context, script: string, timeoutMs: number, space: string, exclusive = false): Promise<{ code: number; out: string }> => {
+		const prefix = `export DISPLAY=${sq(SPACE_DISPLAY)}; export XAUTHORITY="\${XAUTHORITY:-$HOME/.Xauthority}"; `;
 		let out = "";
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), timeoutMs);
 		ctx.abortSignal?.addEventListener("abort", () => controller.abort(), { once: true });
 		const { withAbortSignal } = await import("@earendil-works/chord/context");
 		try {
-			return await withTarget(api, space, async (env) => {
+			return await withSpace(api, space, async (env) => {
 				const r = await env.exec(prefix + script, { onOutput: (t: string) => void (out += t) }, withAbortSignal(controller.signal, ctx));
 				if (!r.ok) throw new Error(`desktop command failed: ${JSON.stringify(r.error).slice(0, 300)}`);
 				return { code: r.value.exitCode ?? 0, out };
-			}, input);
+			}, exclusive);
 		} finally {
 			clearTimeout(timer);
 		}
 	};
-	const run = async (api: ToolExecutionApi, ctx: Context, script: string, done: string, space?: string, input = false): Promise<Output> => {
-		const r = await sh(api, ctx, script, 20_000, space, input);
+	const run = async (api: ToolExecutionApi, ctx: Context, script: string, done: string, space: string, exclusive = false): Promise<Output> => {
+		const r = await sh(api, ctx, script, 20_000, space, exclusive);
 		if (r.code !== 0) return { output: [{ type: "text", text: `Failed (exit ${r.code}): ${r.out.trim().slice(0, 2000)}` }], isError: true };
 		return { output: [{ type: "text", text: `${r.out.trim() ? `${done}\n${r.out.trim().slice(0, 4000)}` : done}${controlNote(space)}` }] };
 	};
 	/** A line for a reading call in a space the owner has taken control of, so the profile knows before it acts. */
-	const controlNote = (space: string | undefined) => (space && late.spaces().controlled(space) ? `\n\n${ownerHasControl(space)}` : "");
-	const space = { space: Type.Optional(Type.String({ description: "Act in this space (its id from space_open) instead of the profile's own desktop." })) };
+	const controlNote = (space: string) => (late.spaces().controlled(space) ? `\n\n${ownerHasControl(space)}` : "");
+	const space = { space: Type.String({ description: "The space id from space_open" }) };
 
 	const tools = [
 		defineTool({
 			name: "desktop_screenshot",
-			description: "Take a screenshot of the whole desktop. Coordinates in the image are the screen's own pixels (use them for desktop_click).",
+			description: "Take a screenshot of a space's whole desktop. Coordinates in the image are the screen's own pixels (use them for desktop_click).",
 			parameters: Type.Object({ ...space }),
 			replay: "safe",
 			execute: async (a, api, ctx) => {
-				const r = await sh(api, ctx, `xdotool getdisplaygeometry; import -window root png:- | base64 -w0`, 30_000, a.space);
+				const r = await sh(api, ctx, `xdotool getdisplaygeometry; import -window root png:- | base64 -w0`, 30_000, a.space, true);
 				if (r.code !== 0) return { output: [{ type: "text", text: `Screenshot failed (exit ${r.code}): ${r.out.slice(0, 1000)}` }], isError: true };
 				const [geometry = "", ...rest] = r.out.split("\n");
 				const data = rest.join("").trim();
 				return {
 					output: [
-						{ type: "text", text: `Desktop ${geometry.trim().replace(" ", "x")} on display ${display(api.conversationId as number, a.space)}.${controlNote(a.space)}\n\n${pictureLine(api.callId)}` },
+						{ type: "text", text: `Desktop ${geometry.trim().replace(" ", "x")} on display ${SPACE_DISPLAY}.\n\n${pictureLine(api.callId)}` },
 						{ type: "image", data, mimeType: "image/png" },
 					],
 				};
@@ -136,7 +129,7 @@ export function desktopFeature(late: LateServices): Feature {
 		}),
 		defineTool({
 			name: "desktop_key",
-			description: "Press a key or chord in the focused window, xdotool names: Return, Escape, Tab, ctrl+l, alt+F4, super, ctrl+shift+t, …",
+			description: "Press a key or chord in the focused window, xdotool names: Return, Escape, Tab, ctrl+l, alt+F4, super, ctrl+shift+t, … Chromium's window for choosing a file loses the file on Return: press alt+o there.",
 			parameters: Type.Object({ ...space, keys: Type.String() }),
 			execute: async (a, api, ctx) => run(api, ctx, `xdotool key --clearmodifiers -- ${a.keys.split(/\s+/).map(sq).join(" ")}`, `Pressed ${a.keys}.`, a.space, true),
 		}),
@@ -154,7 +147,7 @@ export function desktopFeature(late: LateServices): Feature {
 			description: "List open windows: id, desktop, pid, title, and the focused one.",
 			parameters: Type.Object({ ...space }),
 			replay: "safe",
-			execute: async (a, api, ctx) => run(api, ctx, `wmctrl -lpG; printf 'focused: '; xdotool getactivewindow getwindowname`, "Windows (id desktop pid x y w h host title):", a.space),
+			execute: async (a, api, ctx) => run(api, ctx, WINDOWS_SCRIPT, "Windows (id desktop pid x y w h host title):", a.space),
 		}),
 		defineTool({
 			name: "desktop_focus",
@@ -187,8 +180,9 @@ export function desktopFeature(late: LateServices): Feature {
 					`export NO_AT_BRIDGE=0; printf %s ${sq(Buffer.from(ACCESSIBILITY_PY).toString("base64"))} | base64 -d > /tmp/nh-a11y.py; python3 /tmp/nh-a11y.py ${Math.min(a.limit ?? 300, 2000)} ${a.app ? sq(a.app) : ""}`,
 					"Accessibility tree:",
 					a.space,
+					true,
 				),
 		}),
 	];
-	return { groups: new Map([["desktop", tools as ToolRegistration[]]]) };
+	return tools as ToolRegistration[];
 }

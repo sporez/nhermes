@@ -19,7 +19,7 @@ for Mac, iPhone and iPad speaks.
  │  core/          profiles · sessions · runs/events hub · approvals · scheduler · notifier     │
  │  bots/          persistent bots: heartbeat, sources, reflection, opportunities          │
  │  memory/        per-profile memory + explicit shared notes (SQLite FTS5)                    │
- │  tools/         memory, skills, web/http, schedule, delegate, notify, browser, desktop  │
+ │  tools/         memory, skills, web/http, schedule, delegate, notify, browser, spaces   │
 │  mcp/           MCP server connections: availability, tool snapshots (pi-mcp client)    │
  │──────────────────────────────────────────────────────────────────────────────────────── │
  │  engine/        owns the Harness: conversations, runs, events (tools/agent use Durable's │
@@ -179,7 +179,8 @@ restart asks it again. A message typed in the chat while it waits is taken as it
 A secret only the owner has (`src/tools/secrets.ts`, `docs/API.md` "Secret requests") is the third kind. The rule is that a
 value goes to its use and never to the model: the broker hands it to the waiting call and nothing else (no event, audit row or
 error has it), and the call's result names fields only. `request_secret` binds the values to a site: `core/private-values.ts` holds them in memory by chat,
-and `browser_type` and `http_request` put in `{{private:NAME}}` after checking the site of the frame or address itself. `run_with_secret` binds them to one
+and `browser_type` and `http_request` put in `{{private:NAME}}` after checking the site of the frame or address itself. With `space` they are bound to the browser in that space as well,
+and the card says that the profile controls it: the values are kept from the model there, not from the profile's shell. `run_with_secret` binds them to one
 command, passed as environment variables through the profile's env (local or SSH) and kept nowhere; its card shows the command, so
 the guard asks for no other approval, and still refuses the gateway's files. The guard removes the values from what pages and sites return, short ones too.
 There is no way to read a value back and no file holding one: a file the shell can read is a value the model can read. The idea follows
@@ -217,8 +218,8 @@ work to such a profile gains nothing a card would not show. Work another machine
 | `schedule` | `schedule_create/list/update/delete/run/history`, `wake_me`, `wake_cancel` | Same service the app's Scheduled section uses. `wake_me` (`src/tools/wake.ts`) wakes the profile later in the same chat: a background `nh.wake` task owned by the chat's conversation sleeps (Durable's task `sleep`), then posts the profile's note as a follow-up. The task is the only record; `core/wakeups.ts` lists the ones sleeping for clients, so a restart refills it as Durable resumes them, and Stop aborts them with the chat's other background work. With `on` it also waits for an MCP server's event (`src/tools/wake-watch.ts`), whichever comes first |
 | `delegate` | `delegate` (ask another profile, wait or not) | Durable child conversations / peer HTTP |
 | `notify` | `notify` (push to the owner's devices, and/or Pushover) | |
-| `browser` | `browser_open/snapshot/click/type/select/press/scroll/back/wait/screenshot/tabs`, `request_secret` | Playwright, persistent isolated profile per profile |
-| `desktop` | `desktop_screenshot/click/type/key/scroll/windows/focus/launch/accessibility` | X11 on the profile's host (gateway or SSH): `import`, `xdotool`, `wmctrl`, AT-SPI |
+| `browser` | `browser_open/snapshot/click/type/select/press/scroll/back/wait/screenshot/tabs`, `request_secret` | Playwright, persistent isolated profile per profile. With `space`, the Chromium on that space's desktop, over its own pipes through the space's pi-env daemon (`src/spaces/browser.ts`); the `spaces` group has these too, with `browser_upload` |
+| `spaces` | `space_open/list/close/shell/copy/view`, `desktop_screenshot/click/type/key/scroll/windows/focus/launch/accessibility` | Disposable desktops (see Spaces); the desktop tools act only in one: `import`, `xdotool`, `wmctrl`, AT-SPI |
 | `mcp:<server>` | `mcp__<server>__<tool>` for each tool the server lists (narrowed by its include/exclude) | One group per configured MCP server (`src/tools/mcp.ts`). The server's last known list, kept while it is offline; re-installed as Durable's `mcp` extension when a list or the config changes. `exposure: deferred` leaves them out of the request until `tool_search` loads them. Not read-only (by the owner's `tools.readOnly`) → asks; read-only → `replay: "safe"` |
 | `self` | `self_info`, `self_models` (the pickers' model list), `nhermes_docs`, `self_update`, `self_skill_write/delete`; with the `gateway` group ("Manage nHermes") also `gateway_profile_update/add/remove`, `gateway_update`, `gateway_reload`, `gateway_skill_write/delete`, `gateway_software` | Adds the `about` prompt section (what nHermes is, the profile's live settings, a docs map). Edits go through `Settings`; every change asks the owner with a diff (never Jev, no "always"); refused in work another machine started unless this machine lets the others manage it. `src/tools/self.ts` |
 

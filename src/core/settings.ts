@@ -48,7 +48,7 @@ const SHADOWED: Partial<Record<keyof ProfileConfig, keyof ProfileOverrides>> = {
 };
 
 /** Tool groups earlier versions had, and the profile key that configured them; this version has neither. */
-const RETIRED = { groups: new Set(["openchamber", "openchamber_alerts"]), keys: ["openchamber"] };
+const RETIRED = { groups: new Set(["openchamber", "openchamber_alerts", "desktop"]), keys: ["openchamber", "desktop"] };
 
 /** Settings that are read once at startup. */
 const RESTART_ONLY: [string, (c: Config) => unknown][] = [
@@ -160,7 +160,7 @@ export class Settings {
 
 	/**
 	 * Takes the tool groups and profile keys of retired features out of config.yaml, so a file written for an
-	 * earlier version still accepts edits: OpenChamber's, and the approval rule lists, mode names and `trusted`
+	 * earlier version still accepts edits: OpenChamber's, the desktop outside spaces, and the approval rule lists, mode names and `trusted`
 	 * of the permission model before docs/SECURITY.md. Leaves the file alone when there are none. Returns the profiles
 	 * changed ("defaults" for the gateway's default mode).
 	 */

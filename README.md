@@ -14,7 +14,7 @@ Mac, iPhone and iPad speaks, and any other client can.
   every profile on every machine can delegate to the others, and a client connected to any machine lists them all.
 - **Web control panel** at `/panel` on every gateway: profiles (members' profiles too), network, sessions, memory,
   keys, approvals and Jev permission review, software updates.
-- **Computer use**: Playwright browser, X11 desktop control.
+- **Computer use**: Playwright browser, and disposable Linux desktops (spaces).
 
 Install or upgrade on Linux or macOS (no root; sets up a systemd user service or a launchd agent):
 

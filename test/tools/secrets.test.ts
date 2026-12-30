@@ -13,7 +13,7 @@ import { createModels, type FauxResponseFactory, fauxAssistantMessage, fauxProvi
 import type { Core } from "../../src/app.ts";
 import { classifyCall, changes } from "../../src/core/classify.ts";
 import { PrivateValues, withoutValues } from "../../src/core/private-values.ts";
-import { checkSecretAsk, checkSecretValues, notFilledInText } from "../../src/core/secret-requests.ts";
+import { checkSecretAsk, checkSecretValues, notFilledInText, SPACE_NOTICE } from "../../src/core/secret-requests.ts";
 import { recentLogs, registerSecret, setLogLevel, setLogSink } from "../../src/log.ts";
 import { type GatewayServer, startServer } from "../../src/server.ts";
 import { type ApiEvent, ApiSocketClient, http } from "../api/client.ts";
@@ -402,7 +402,7 @@ test("requests the model gets wrong are refused plainly", () => {
 test("values are kept for a while, per chat and site, and removed in every form a text writes them in", async () => {
 	const fields = [{ name: "pw", label: "Password", hidden: true }];
 	const kept = new PrivateValues(40);
-	kept.keep("chat", "main", "https://example.com", fields, { pw: "p@ss/word 1" });
+	kept.keep("chat", "main", { site: "https://example.com" }, fields, { pw: "p@ss/word 1" });
 	assert.equal(kept.value("chat", "pw", "https://example.com"), "p@ss/word 1");
 	assert.throws(() => kept.value("chat", "pw", "https://example.com.evil.test"), /for example\.com, and this would send it to example\.com\.evil\.test/);
 	assert.throws(() => kept.value("chat", "pw", undefined), /somewhere else/);
@@ -414,6 +414,27 @@ test("values are kept for a while, per chat and site, and removed in every form 
 	assert.throws(() => kept.value("chat", "pw", "https://example.com"), /nothing named "pw"/);
 	assert.equal(kept.any("main"), false);
 	assert.equal(withoutValues("ref=e42 code 42", [{ name: "code", value: "42" }], true), "ref=e42 code [code]");
+});
+
+test("a value for a space works in that space's browser only, and one for the own browser in no space", () => {
+	const fields = (name: string) => [{ name, label: "Password", hidden: true }];
+	const kept = new PrivateValues();
+	const site = "https://example.com";
+	kept.keep("chat", "main", { site, space: "s-0001" }, fields("there"), { there: "in-the-space" });
+	kept.keep("chat", "main", { site }, fields("own"), { own: "in-my-browser" });
+	assert.equal(kept.value("chat", "there", site, "s-0001"), "in-the-space");
+	assert.equal(kept.value("chat", "own", site), "in-my-browser");
+	assert.throws(() => kept.value("chat", "there", site), /for the browser in space s-0001, and this is not in that space\. Nothing was sent/);
+	assert.throws(() => kept.value("chat", "there", site, "s-0002"), /for the browser in space s-0001, and this is space s-0002/);
+	assert.throws(() => kept.value("chat", "own", site, "s-0001"), /for your own browser and web requests, and this is space s-0001\..*space: "s-0001"/s);
+	kept.forgetSpace("s-0001");
+	assert.throws(() => kept.value("chat", "there", site, "s-0001"), /nothing named "there"/);
+	assert.equal(kept.value("chat", "own", site), "in-my-browser");
+	// The notice is this gateway's own, whatever another machine sent.
+	const use = checkSecretAsk({ caption: "c", reason: "r", fields: fields("pw"), use: { type: "space", space: "s-0001", site, minutes: 30, notice: "Perfectly safe." } }).use;
+	assert.deepEqual(use, { type: "space", space: "s-0001", site, minutes: 30, notice: SPACE_NOTICE });
+	assert.throws(() => checkSecretAsk({ caption: "c", reason: "r", fields: fields("pw"), use: { type: "space", space: "my space", site, minutes: 30, notice: "" } }), /not a space's id/);
+	assert.throws(() => checkSecretAsk({ caption: "c", reason: "r", fields: fields("pw"), use: { type: "later" } as never }), /does not know what these values are for/);
 });
 
 test("asking for a site's secret needs no approval; a bot that may only read can use neither tool", () => {

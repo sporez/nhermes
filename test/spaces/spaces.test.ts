@@ -1,6 +1,7 @@
 // Spaces: limits, ownership, idle deletion, the sweep, shutdown and config, against an in-memory cua; and one
 // run through a fake cua executable with the real pi-env daemon (fake-cua.mjs).
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -11,6 +12,7 @@ import { createCore } from "../../src/app.ts";
 import { ConfigError, loadConfig, type SpacesConfig } from "../../src/config.ts";
 import { setLogLevel, setLogSink } from "../../src/log.ts";
 import type { CuaRun } from "../../src/spaces/cua.ts";
+import { SETUP_SCRIPT } from "../../src/spaces/setup.ts";
 import { profileSlug, gatewayTag, Spaces } from "../../src/spaces/spaces.ts";
 import { fauxModels, TOKEN, tempDir, testConfig } from "../helpers.ts";
 
@@ -35,6 +37,7 @@ function memoryCua(initial: string[] = []) {
 			return { code: 0, stdout: "{}", stderr: "" };
 		}
 		if (cmd === "ls") return { code: 0, stdout: JSON.stringify({ sandboxes: [...boxes].map((name) => ({ name, more: true })) }), stderr: "" };
+		if (cmd === "exec") return { code: 0, stdout: "", stderr: "" };
 		if (cmd === "rm") return boxes.delete(args.at(-1)!) ? { code: 0, stdout: "", stderr: "" } : { code: 1, stdout: "", stderr: "not found" };
 		return { code: 2, stdout: "", stderr: "unsupported" };
 	};
@@ -102,6 +105,33 @@ test("a failed create leaves nothing behind and does not use up a slot", async (
 	await assert.rejects(spaces.open("a"), /Could not open a space: no runtime$/);
 	assert.ok(cua.calls.some((c) => c[1] === "rm"), "a half-made sandbox is removed");
 	await assert.rejects(spaces.open("a"), /Could not open a space/, "refused for the failure, not for the limit");
+});
+
+test("a new space is set up as its root in the background; a setup that fails only leaves a line in the log", async () => {
+	const cua = memoryCua();
+	let finish!: (r: { code: number; stdout: string; stderr: string }) => void;
+	const run: CuaRun = (args, o) => (args.includes("root") ? (cua.calls.push(args), new Promise((r) => (finish = r))) : cua.run(args, o));
+	const lines: string[] = [];
+	setLogSink((l) => lines.push(l));
+	setLogLevel("warn");
+	try {
+		const spaces = new Spaces({ dataDir: DATA, config: CONFIG, run });
+		const { id, name } = await spaces.open("a");
+		assert.deepEqual(cua.calls.at(-1), ["sb", "exec", name, "--user", "root", "--", SETUP_SCRIPT], "open did not wait for it");
+		let used = false;
+		const use = spaces.use("a", id, async () => void (used = true)).catch((e: Error) => e.message);
+		await new Promise((r) => setImmediate(r));
+		assert.equal(used, false, "the first use waits");
+		assert.ok(!cua.calls.some((c) => c[1] === "cp"));
+		finish({ code: 6, stdout: "", stderr: "could not resolve host" });
+		// It goes on to connect, which this cua cannot do.
+		assert.match(String(await use), /Could not set up space/);
+		assert.match(lines.join("\n"), /missing its Chromium settings or font.*could not resolve host/);
+	} finally {
+		setLogSink(() => {});
+		setLogLevel("error");
+	}
+	assert.equal(spawnSync("/bin/sh", ["-n", "-c", SETUP_SCRIPT]).status, 0, "it is a valid shell script");
 });
 
 test("a profile reaches only its own spaces", async () => {

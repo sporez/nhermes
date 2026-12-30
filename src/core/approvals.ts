@@ -242,7 +242,7 @@ export class Approvals {
 
 	/** A question's or secret request's audit entry keeps what was asked, never the answers. */
 	private audit(r: ApprovalRequest, what: string): void {
-		const detail = r.kind === "question" ? { tool: r.toolName, caption: redact(r.caption).slice(0, 200), questions: r.questions.length } : r.kind === "secret" ? { tool: r.toolName, caption: redact(r.caption), fields: r.fields.map((f) => f.name), for: redact(r.use.type === "site" ? r.use.site : r.use.command).slice(0, 500) } : { tool: r.toolName, command: redact(r.command).slice(0, 500), keys: r.keys };
+		const detail = r.kind === "question" ? { tool: r.toolName, caption: redact(r.caption).slice(0, 200), questions: r.questions.length } : r.kind === "secret" ? { tool: r.toolName, caption: redact(r.caption), fields: r.fields.map((f) => f.name), for: redact(r.use.type === "command" ? r.use.command : r.use.site).slice(0, 500), ...(r.use.type === "space" ? { space: r.use.space } : {}) } : { tool: r.toolName, command: redact(r.command).slice(0, 500), keys: r.keys };
 		this.db.run("INSERT INTO audit (at, profile, session_id, kind, detail) VALUES (?, ?, ?, ?, ?)", Date.now() / 1000, r.profile, r.sessionId, `${r.kind}.${what}`, JSON.stringify(detail));
 	}
 }
