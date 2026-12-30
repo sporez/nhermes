@@ -736,8 +736,8 @@ listing, snapshot, notification, withdrawal on stop, timeout and forwarding betw
     this chat, for `minutes` minutes. A site that is not `https` starts with `http://`: worth pointing out.
   - `{type: "command", command, machine, warning?}`: a shell command, whole, and the machine it runs on. Filling the card in runs it once, at
     once, with each value in the environment variable of its field's name; nothing is kept. **The card is also the command's
-    approval**, in every mode: no other card asks. `warning` says why it is on the always-ask list ("shut down or reboot the
-    machine"). The command can do anything with what it is given, so a client shows all of it (up to 4,000 characters, several lines).
+    approval**, in every mode: no other card asks. `warning` is there when it is on the always-ask list and says what the command can do, worded to
+    follow "this command can" ("shut down or reboot the machine"; several are joined with "; "). The command can do anything with what it is given, so a client shows all of it (up to 4,000 characters, several lines).
 - **`fields`:** 1 to 5 `{name, label, hidden, placeholder?}`. `hidden: true` is typed out of sight. `hidden: false` (a username) shows
   while it is typed, and the profile may see it on the page or in the command's output: say so on the field.
 - **Answering:** `approvals.answer {id, values}`, `values` by field name: a string for every field, one line, at most 4,096
@@ -749,7 +749,12 @@ listing, snapshot, notification, withdrawal on stop, timeout and forwarding betw
   request is answered or withdrawn. No event, listing, snapshot, turn or notification ever carries one. The gateway's answer is `{answered: true}`.
 - `approval.resolved` has `choice` `answer` or `dismiss` and `reason` as for a question.
 - The call stays an ordinary tool item named `request_secret` or `run_with_secret`, running while it waits; `toolCallId` places the card
-  beside it. Its result says what the profile was told, or the command's output with the values removed.
+  beside it, for a member's profile's chat too. Its result says what the profile was told, or the command's output with the values removed.
+  `result.json` says what became of it: `{answered: true}`, or `{answered: false, reason}` with `reason` `dismissed`, `replied` (set aside by a
+  message), `timeout` or `cancelled`. For a command also `ran`, and `exitCode` when it ran: `null` when it was stopped at its time limit or failed
+  without one (a lost connection, where it may not have started). A call that failed before it was asked, or was cut off by a restart, has no `json`.
+- `use` is always exactly what the gateway holds the profile to. A site or command with a known password or key in it, which would be hidden from
+  clients, is refused before it is asked. When the gateway learns such a secret while a request waits, filling it in is `invalid_params`: it can only be declined.
 - After a restart the request is asked again under a new id. A command that had started is not run again.
 - The notification is a question's (`kind: "question"`, `NH_QUESTION`): no actions, and tapping it opens the chat.
 - From a member's profile, `description` says which machine it came from, and `use.machine` where a command runs.
@@ -1501,7 +1506,8 @@ sleeps, or (on a Mac) the person has not touched it for a while. The nHermes app
 ```
 
 `sessionId` is where the owner answers: the chat the work started in. `callSessionId` is the session the
-call runs in (a delegated task's own session) and `toolCallId` the tool item it holds. `once` lets this call
+call runs in (a delegated task's own session) and `toolCallId` the tool item it holds; both are the member's own in a chat with a member's
+profile, whose turns carry the same ids, and `null` for work handed to another machine, whose steps are not here. `once` lets this call
 run, `chat` allows that profile every later call with the same `keys` for the rest of the chat, or of a scheduled
 task's run (a client labels that button with `chatLabel`, which says so), `deny` refuses it. `allowLabel`, when not `null`, is how the client labels the `once` button
 because allowing does more than run this call: a request for a key (see Keys for profiles and bots) gives it from then on. `choices` lists what the card offers, and another answer is refused (`invalid_params`; the request goes on waiting): the always-ask list (wiping disks,

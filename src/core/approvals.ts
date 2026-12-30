@@ -7,11 +7,13 @@
 // What the owner fills in for a secret request goes only to whoever waits for it: not into events, the audit log or errors.
 import { randomUUID } from "node:crypto";
 import type { AppDb } from "../store/db.ts";
-import { redact, registerSecret } from "../log.ts";
+import { logger, redact, registerSecret } from "../log.ts";
 import type { ApprovalRequest, CommandApproval, Hub, QuestionRequest, SecretRequest } from "./events.ts";
 import type { Choice } from "./policy.ts";
 import { type Answers, checkAnswers, checkQuestions, type Question, type QuestionOutcome, replyAnswers } from "./questions.ts";
-import { checkSecretAsk, checkSecretValues, type SecretAsk, type SecretField, type SecretOutcome, type SecretUse, type SecretValues } from "./secret-requests.ts";
+import { checkSecretAsk, checkSecretValues, shownAsIs, type SecretAsk, type SecretField, type SecretOutcome, type SecretUse, type SecretValues } from "./secret-requests.ts";
+
+const log = logger("approvals");
 
 /** A request another machine raised (docs/API.md "Approvals"), as this gateway asks it again with the choices it offered. */
 export type ForwardedRequest = { toolName: string; command: string; description: string; choices: Choice[]; chatLabel?: string; allowLabel?: string; question?: { caption: string; questions: Question[] }; secret?: SecretAsk };
@@ -165,6 +167,8 @@ export class Approvals {
 		if (r.kind === "secret") {
 			if (choice === "dismiss" || choice === "deny") p.finish({ choice: "dismiss", reason: "answered" });
 			else if (choice === "answer") {
+				// A secret the gateway learned while this waited can be part of it, and is then hidden on the card.
+				if (!shownAsIs(r.use)) throw new Error("Part of what this is for is hidden, because it has become a password or key the gateway knows. Decline it, so it is asked again.");
 				const filled = checkSecretValues(r.fields, values);
 				// Before anyone gets them, so nothing that is written from here on can carry one.
 				for (const f of r.fields) if (f.hidden) registerSecret(filled[f.name]);
@@ -195,20 +199,29 @@ export class Approvals {
 
 	/**
 	 * Asks here what another machine asked its owner (an approval, or a profile's question or secret request, checked again here) and
-	 * answers what to send back there. `here`: the chat it is asked in and how it reads.
+	 * answers what to send back there. `here`: the chat it is asked in and how it reads; `toolCallId` and `callSessionId` when
+	 * that chat's turns are the other machine's, so the step that waits is in them.
 	 */
-	async relay(r: ForwardedRequest, here: { sessionId: string; profile: string; description: string }, signal: AbortSignal): Promise<ForwardedAnswer> {
+	async relay(r: ForwardedRequest, here: { sessionId: string; profile: string; description: string; toolCallId?: string; callSessionId?: string }, signal: AbortSignal): Promise<ForwardedAnswer> {
 		if (r.question) {
 			const { caption, questions } = checkQuestions(r.question.caption, r.question.questions);
-			const o = await this.question({ sessionId: here.sessionId, profile: here.profile, toolName: r.toolName, caption, questions, description: here.description }, signal);
+			const o = await this.question({ ...here, toolName: r.toolName, caption, questions }, signal);
 			return o.answered ? { choice: "answer", values: o.values } : { choice: "dismiss" };
 		}
 		if (r.secret) {
-			const o = await this.secret({ ...checkSecretAsk(r.secret), sessionId: here.sessionId, profile: here.profile, toolName: r.toolName, description: here.description }, signal);
+			let ask: SecretAsk;
+			try {
+				ask = checkSecretAsk(r.secret);
+			} catch (error) {
+				// Not one the owner can be shown as it is: declined, or the other machine would wait for an answer that never comes.
+				log.warn("declined another machine's request for a secret", { session: here.sessionId, reason: error instanceof Error ? error.message : String(error) });
+				return { choice: "dismiss" };
+			}
+			const o = await this.secret({ ...ask, ...here, toolName: r.toolName }, signal);
 			return o.answered ? { choice: "answer", values: o.values } : { choice: "dismiss" };
 		}
 		// "Allow for this chat" is kept by the machine that asked, so nothing is stored here.
-		const choice = await this.ask({ sessionId: here.sessionId, profile: here.profile, toolName: r.toolName, command: r.command, description: here.description, keys: [], choices: r.choices, ...(r.chatLabel ? { chatLabel: r.chatLabel } : {}), ...(r.allowLabel ? { allowLabel: r.allowLabel } : {}) }, signal);
+		const choice = await this.ask({ ...here, toolName: r.toolName, command: r.command, keys: [], choices: r.choices, ...(r.chatLabel ? { chatLabel: r.chatLabel } : {}), ...(r.allowLabel ? { allowLabel: r.allowLabel } : {}) }, signal);
 		return { choice };
 	}
 

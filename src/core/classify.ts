@@ -12,7 +12,7 @@ export type CallClass = {
 	kind: CallKind;
 	/** For a change: what "Allow all … in this chat" covers (`git`, `sudo apt`, `tool:write`). */
 	keys: string[];
-	/** For owner and blocked: what matched, in plain words. */
+	/** For owner and blocked: what matched, in plain words; for owner, what the call can do ("format a disk"). */
 	reasons: string[];
 };
 
@@ -91,7 +91,7 @@ export function classifyShell(line: string, opts: ClassifyOptions = {}): CallCla
 	const owner: string[] = [];
 	const keys: string[] = [];
 	if (APPLE_DATA.test(line)) owner.push(APPLE_DATA_REASON);
-	if (/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/.test(line)) owner.push("fork bomb");
+	if (/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/.test(line)) owner.push("freeze the machine by starting endless processes (a fork bomb)");
 	walk(line, 0, owner, keys);
 	if (owner.length > 0) return { kind: "owner", keys: [], reasons: [...new Set(owner)] };
 	if (keys.length > 0) return { kind: "change", keys: [...new Set(keys)], reasons: [] };

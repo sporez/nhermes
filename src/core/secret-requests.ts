@@ -2,6 +2,7 @@
 // requests"): the request's shape and caps, checking what the owner filled in, and what the profile reads back. The
 // request waits on the approvals broker (src/core/approvals.ts); this file holds no state. A value is never part of a
 // message here: errors and notes name fields only.
+import { redact } from "../log.ts";
 import { siteName, siteOf } from "./profile-keys.ts";
 
 /** One thing to fill in. `hidden`: typed out of sight and removed from what tools return; false for a username. */
@@ -65,7 +66,22 @@ export function checkSecretAsk(ask: { caption: string; reason: string; fields: r
 	return { caption, reason, fields, use: checkUse(ask.use) };
 }
 
+/**
+ * Whether the owner sees what the values are for exactly as it is. Clients get it with known secrets removed, and the owner
+ * must not approve one command and run another.
+ */
+export const shownAsIs = (use: SecretUse): boolean => {
+	const text = use.type === "site" ? use.site : use.command;
+	return redact(text) === text;
+};
+
 function checkUse(use: SecretUse): SecretUse {
+	const checked = checkedUse(use);
+	if (!shownAsIs(checked)) throw new Error(`The ${checked.type === "site" ? "address" : "command"} has a password or key in it, which the owner would not see on the card. Ask for it as a field instead.`);
+	return checked;
+}
+
+function checkedUse(use: SecretUse): SecretUse {
 	if (use.type === "site") {
 		const site = siteOf(use.site);
 		if (!site) throw new Error(`"${cut(use.site, 200)}" is not a site. Give the address the values are for, like https://github.com.`);

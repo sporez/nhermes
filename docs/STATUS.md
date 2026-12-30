@@ -446,7 +446,8 @@ next command's environment lacks them; the always-ask list warns on the card and
 set aside by a message, withdrawn by a stop, asked again after a restart, and a command cut off by a restart not run twice; a member's
 profile's request filled in on the other gateway; a command on a profile's host, through a local pi-env daemon (`test/remote/hosts.test.ts`). In a real headless Chromium (`test/computer/browser.test.ts`): a password is typed on its own site, refused in
 another site's frame inside that page and on another site, removed from the page's snapshot (which shows a password field's value), and covered in a
-screenshot. `scripts/api-fixtures.ts` records both kinds. Not verified: with a real model, on a real SSH host, or in the app, which has no card for it yet.
+screenshot. From the app's build (2026-12-30): a relayed request names the waiting step, the result says as data what became of it, and a command
+or site with a known secret in it is refused, asked here or by another machine, or learned while it waits. `scripts/api-fixtures.ts` records both kinds. Not verified: with a real model, on a real SSH host, or in the app, which has no card for it yet.
 
 ## MCP servers
 

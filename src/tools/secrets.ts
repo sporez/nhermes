@@ -26,6 +26,10 @@ const MAX_TIMEOUT_S = 600;
 const KEEP_OUTPUT = 1024 * 1024;
 const MAX_OUTPUT = 30_000;
 
+/** What became of the request, for clients (docs/API.md "Secret requests"); the profile reads the text. */
+type Result = { answered: true } | { answered: false; reason: string; ran?: false } | { answered: true; ran: true; exitCode: number | null };
+const result = (structured: Result) => ({ structured }) as never;
+
 export function secretsFeature(late: LateServices, deps: SecretsDeps): Feature {
 	const field = (name: string, hidden: string) =>
 		Type.Object({
@@ -64,10 +68,10 @@ export function secretsFeature(late: LateServices, deps: SecretsDeps): Feature {
 			const values = late.privateValues();
 			const ask = checkSecretAsk({ caption: args.caption, reason: args.reason, fields: args.fields, use: { type: "site", site: args.site, minutes: values.minutes } });
 			const { sessionId, profile, outcome } = await request(ask, api, ctx, REQUEST_SECRET);
-			if (!outcome.answered) return { output: [{ type: "text", text: notFilledInText(outcome.reason, false) }] };
+			if (!outcome.answered) return { output: [{ type: "text", text: notFilledInText(outcome.reason, false) }], details: result({ answered: false, reason: outcome.reason }) };
 			const site = ask.use.type === "site" ? ask.use.site : "";
 			values.keep(sessionId, profile, site, ask.fields, outcome.values);
-			return { output: [{ type: "text", text: filledInText(ask, site, values.minutes) }] };
+			return { output: [{ type: "text", text: filledInText(ask, site, values.minutes) }], details: result({ answered: true }) };
 		},
 	});
 
@@ -102,7 +106,7 @@ export function secretsFeature(late: LateServices, deps: SecretsDeps): Feature {
 				use: { type: "command", command: args.command, machine, ...(judged.kind === "owner" ? { warning: judged.reasons.join("; ") } : {}) },
 			});
 			const { outcome } = await request(ask, api, ctx, RUN_WITH_SECRET);
-			if (!outcome.answered) return { output: [{ type: "text", text: notFilledInText(outcome.reason, true) }] };
+			if (!outcome.answered) return { output: [{ type: "text", text: notFilledInText(outcome.reason, true) }], details: result({ answered: false, reason: outcome.reason, ran: false }) };
 			await api.memo("started", true, ctx);
 			const hidden = ask.fields.filter((f) => f.hidden).map((f) => ({ name: f.name, value: outcome.values[f.name]! }));
 			const timeout = Math.min(Math.max(args.timeout_s ?? DEFAULT_TIMEOUT_S, 1), MAX_TIMEOUT_S);
@@ -129,9 +133,9 @@ export function secretsFeature(late: LateServices, deps: SecretsDeps): Feature {
 			if (!r.ok) {
 				ctx.abortSignal?.throwIfAborted();
 				const why = r.error.code === "timeout" ? `The command was stopped after ${timeout} seconds.` : withoutValues(`The command failed: ${r.error.message}`, hidden);
-				return { output: text(why), isError: true };
+				return { output: text(why), isError: true, details: result({ answered: true, ran: true, exitCode: null }) };
 			}
-			return { output: text(r.value.exitCode === 0 ? (shown.trim() ? "" : "(no output)") : `Command exited with code ${r.value.exitCode}`), isError: r.value.exitCode !== 0 };
+			return { output: text(r.value.exitCode === 0 ? (shown.trim() ? "" : "(no output)") : `Command exited with code ${r.value.exitCode}`), isError: r.value.exitCode !== 0, details: result({ answered: true, ran: true, exitCode: r.value.exitCode }) };
 		},
 	});
 

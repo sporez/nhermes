@@ -14,7 +14,7 @@ import type { Core } from "../../src/app.ts";
 import { classifyCall, changes } from "../../src/core/classify.ts";
 import { PrivateValues, withoutValues } from "../../src/core/private-values.ts";
 import { checkSecretAsk, checkSecretValues } from "../../src/core/secret-requests.ts";
-import { recentLogs, setLogLevel, setLogSink } from "../../src/log.ts";
+import { recentLogs, registerSecret, setLogLevel, setLogSink } from "../../src/log.ts";
 import { type GatewayServer, startServer } from "../../src/server.ts";
 import { type ApiEvent, ApiSocketClient, http } from "../api/client.ts";
 import { collect, tempDir, testConfig, testCore } from "../helpers.ts";
@@ -67,7 +67,10 @@ after(async () => {
 	await cleanup();
 });
 
-type Request = { id: string; sessionId: string; kind: string; toolName: string; caption: string; reason: string; description: string; fields: unknown[]; use: Record<string, unknown>; choices: string[]; command?: string };
+type Request = { id: string; sessionId: string; kind: string; toolName: string; caption: string; reason: string; description: string; fields: unknown[]; use: Record<string, unknown>; choices: string[]; command?: string; toolCallId: string | null; callSessionId: string | null };
+type Turns = { items: { id: string; name?: string; result?: { json?: unknown } | null }[] }[];
+/** What the last call of a tool in a chat says became of it, as data. */
+const outcome = async (sid: string, name: string) => (await http(server.port)<{ items: Turns }>(`GET /sessions/${sid}/turns`)).items.flatMap((t) => t.items).findLast((i) => i.name === name)?.result?.json;
 /** What the model read back from each tool call. */
 const told: string[] = [];
 const next = (step: ReturnType<typeof fauxAssistantMessage>): FauxResponseFactory => (context) => {
@@ -137,6 +140,7 @@ test("a login for a site: the site gets the values, encoded for the body, and no
 		assert.deepEqual(resolved.data, { id: request.id, sessionId: sid, choice: "answer", reason: "answered" });
 		await a.waitEvent(finished(sid), 10000);
 
+		assert.deepEqual(await outcome(sid, "request_secret"), { answered: true });
 		assert.match(told[0]!, /^The owner filled in \{\{private:username\}\}, \{\{private:password\}\}\. You don't see the values/);
 		assert.deepEqual(JSON.parse(site.got[0]!.body), { user: "sam@example.com", password });
 		assert.equal(new URLSearchParams(site.got[1]!.body).get("password"), password);
@@ -205,6 +209,7 @@ test("a command: one card in Ask mode with the exact command; it runs once with 
 		assert.equal(a.events.filter((e) => e.event === "approval.requested" && (e.data.approval as Request).sessionId === sid).length, 1);
 		assert.equal(told[0], "[DEPLOY_TOKEN] and [PIN] sent\n\nCommand exited with code 3");
 		await assertNowhere(token, a, sid);
+		assert.deepEqual(await outcome(sid, "run_with_secret"), { answered: true, ran: true, exitCode: 3 });
 
 		faux.setResponses([call("bash", { command: "env" }), done()]);
 		told.length = 0;
@@ -225,6 +230,7 @@ test("a command only the owner may allow says so on the card; one on the gateway
 		assert.match(String(request.use.warning), /\S/);
 		await a.call("approvals.answer", { id: request.id, choice: "dismiss" });
 		await a.waitEvent(finished(sid), 10000);
+		assert.deepEqual(await outcome(sid, "run_with_secret"), { answered: false, reason: "dismissed", ran: false });
 		assert.match(told[0]!, /^The owner declined to fill this in\. The command did not run\. Don't ask for it again/);
 
 		const blocked = await core.sessions.create("main");
@@ -249,6 +255,7 @@ test("a message in the chat sets the request aside instead of filling it in; sto
 		const resolved = await a.waitEvent("approval.resolved");
 		assert.deepEqual([resolved.data.id, resolved.data.choice, resolved.data.reason], [request.id, "dismiss", "answered"]);
 		await a.waitEvent((e) => finished(sid)(e) && !core.sessions.isRunning(sid), 10000);
+		assert.deepEqual(await outcome(sid, "request_secret"), { answered: false, reason: "replied" });
 		assert.match(told[0]!, /^The owner wrote in the chat instead of filling this in/);
 
 		const second = await start(a, [signIn(site.base), done()]);
@@ -259,6 +266,32 @@ test("a message in the chat sets the request aside instead of filling it in; sto
 	} finally {
 		await a.close();
 	}
+});
+
+test("a command the card could not show as it is never runs: refused at once, from another machine, or once a secret in it is learned", async () => {
+	const known = "known-key-in-a-command";
+	registerSecret(known);
+	const signal = new AbortController().signal;
+	const asked = (command: string) => ({ caption: "Deploy", reason: "To publish.", fields: [{ name: "PW", label: "Password", hidden: true }], use: { type: "command" as const, command, machine: "studio" } });
+	assert.throws(() => checkSecretAsk(asked(`./missing/deploy ${known}`)), /has a password or key in it.*Ask for it as a field instead/);
+	assert.throws(() => checkSecretAsk({ ...asked("x"), use: { type: "site", site: `https://${known}.example.com`, minutes: 30 } }), /The address has a password or key in it/);
+
+	const s = await core.sessions.create("main");
+	const here = { sessionId: s.id, profile: "main", description: "from beta: Deploy" };
+	const relayed = { toolName: "run_with_secret", command: "", description: "Deploy", choices: ["deny" as const], secret: asked(`./missing/deploy ${known}`) };
+	assert.deepEqual(await core.approvals.relay(relayed, here, signal), { choice: "dismiss" }, "the other machine gets an answer");
+	assert.equal(core.approvals.allPending().length, 0);
+
+	const waiting = core.approvals.secret({ ...asked("./missing/deploy learned-while-waiting"), ...here, toolName: "run_with_secret" }, signal);
+	const id = core.approvals.allPending()[0]!.requestId;
+	registerSecret("learned-while-waiting");
+	assert.throws(() => core.approvals.answer(id, "answer", { PW: "x" }), /Part of what this is for is hidden/);
+	assert.ok(core.approvals.answer(id, "dismiss"));
+	assert.deepEqual(await waiting, { answered: false, reason: "dismissed" });
+});
+
+test("a warning says what the command can do", () => {
+	assert.deepEqual(classifyCall("run_with_secret", { command: ":(){ :|:& };:" }).reasons, ["freeze the machine by starting endless processes (a fork bomb)"]);
 });
 
 test("a restart asks again while it waits, but never runs a command twice", async () => {
@@ -334,6 +367,9 @@ test("a member's profile asks: it is filled in on the gateway the app is connect
 		assert.equal(asked.kind, "secret");
 		assert.equal(asked.description, "from beta: Sign in to Example");
 		assert.deepEqual(asked.use, { type: "site", site: site.base, minutes: 30 });
+		const steps = async () => (await app.call<{ items: Turns }>("sessions.turns", { id: session.id })).items.flatMap((t) => t.items);
+		assert.deepEqual([asked.toolCallId, asked.callSessionId], ["call_secret", session.id]);
+		assert.equal((await steps()).find((i) => i.id === asked.toolCallId)?.name, "request_secret", "the step that waits is in the chat's own turns");
 		await app.call("approvals.answer", { id: asked.id, values: { username: "sam", password } });
 		await app.waitEvent(finished(session.id), 10000);
 		assert.equal(site.got.at(-1)!.body, password);

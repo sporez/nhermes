@@ -344,7 +344,7 @@ export class MemberChats {
 		this.asks.set(a.id, controller);
 		try {
 			const request = forwardedRequest(a);
-			const answer = await this.d.approvals.relay(request, { sessionId: row.id, profile: row.profile, description: fromMachine(node, request.description) }, controller.signal);
+			const answer = await this.d.approvals.relay(request, { sessionId: row.id, profile: row.profile, description: fromMachine(node, request.description), ...callOf(a) }, controller.signal);
 			if (!controller.signal.aborted) await this.link(nodeId).call("approvals.answer", { id: a.id, ...answer });
 		} catch (error) {
 			log.warn("approval for a member's chat not answered there", { session: row.id, error: String(error) });
@@ -377,6 +377,11 @@ export class MemberChats {
 }
 
 type RemoteApproval = { id: string; sessionId: string } & Record<string, unknown>;
+
+/** The step that waits, by its ids there: the chat's turns come from the member as they are, so they name it here too. */
+function callOf(a: RemoteApproval): { toolCallId?: string; callSessionId?: string } {
+	return { ...(typeof a.toolCallId === "string" ? { toolCallId: a.toolCallId } : {}), ...(typeof a.callSessionId === "string" ? { callSessionId: a.callSessionId } : {}) };
+}
 
 /** The member names its profile by its own name; here it is `<profile>-<node>`. */
 function localize<T>(value: T, profile: Profile): T {
