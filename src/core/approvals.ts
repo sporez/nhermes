@@ -168,7 +168,7 @@ export class Approvals {
 			if (choice === "dismiss" || choice === "deny") p.finish({ choice: "dismiss", reason: "answered" });
 			else if (choice === "answer") {
 				// A secret the gateway learned while this waited can be part of it, and is then hidden on the card.
-				if (!shownAsIs(r.use)) throw new Error("Part of what this is for is hidden, because it has become a password or key the gateway knows. Decline it, so it is asked again.");
+				if (!shownAsIs(r.use)) throw new Error("Part of what this is for is hidden now, because the gateway has learned that it is a password or key. To be asked again, say so in the chat; or decline it.");
 				const filled = checkSecretValues(r.fields, values);
 				// Before anyone gets them, so nothing that is written from here on can carry one.
 				for (const f of r.fields) if (f.hidden) registerSecret(filled[f.name]);

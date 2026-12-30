@@ -13,7 +13,7 @@ import { createModels, type FauxResponseFactory, fauxAssistantMessage, fauxProvi
 import type { Core } from "../../src/app.ts";
 import { classifyCall, changes } from "../../src/core/classify.ts";
 import { PrivateValues, withoutValues } from "../../src/core/private-values.ts";
-import { checkSecretAsk, checkSecretValues } from "../../src/core/secret-requests.ts";
+import { checkSecretAsk, checkSecretValues, notFilledInText } from "../../src/core/secret-requests.ts";
 import { recentLogs, registerSecret, setLogLevel, setLogSink } from "../../src/log.ts";
 import { type GatewayServer, startServer } from "../../src/server.ts";
 import { type ApiEvent, ApiSocketClient, http } from "../api/client.ts";
@@ -285,9 +285,12 @@ test("a command the card could not show as it is never runs: refused at once, fr
 	const waiting = core.approvals.secret({ ...asked("./missing/deploy learned-while-waiting"), ...here, toolName: "run_with_secret" }, signal);
 	const id = core.approvals.allPending()[0]!.requestId;
 	registerSecret("learned-while-waiting");
-	assert.throws(() => core.approvals.answer(id, "answer", { PW: "x" }), /Part of what this is for is hidden/);
-	assert.ok(core.approvals.answer(id, "dismiss"));
-	assert.deepEqual(await waiting, { answered: false, reason: "dismissed" });
+	assert.throws(() => core.approvals.answer(id, "answer", { PW: "x" }), /hidden now.*To be asked again, say so in the chat; or decline it/);
+	// As the message says: a word in the chat leaves the profile free to ask again, which a decline does not.
+	core.approvals.setAsideForReply(s.id);
+	assert.deepEqual(await waiting, { answered: false, reason: "replied" });
+	assert.match(notFilledInText("replied", true), /ask again only if their message leaves it open/);
+	assert.match(notFilledInText("dismissed", true), /Don't ask for it again/);
 });
 
 test("a warning says what the command can do", () => {

@@ -754,7 +754,8 @@ listing, snapshot, notification, withdrawal on stop, timeout and forwarding betw
   message), `timeout` or `cancelled`. For a command also `ran`, and `exitCode` when it ran: `null` when it was stopped at its time limit or failed
   without one (a lost connection, where it may not have started). A call that failed before it was asked, or was cut off by a restart, has no `json`.
 - `use` is always exactly what the gateway holds the profile to. A site or command with a known password or key in it, which would be hidden from
-  clients, is refused before it is asked. When the gateway learns such a secret while a request waits, filling it in is `invalid_params`: it can only be declined.
+  clients, is refused before it is asked. When the gateway learns such a secret while a request waits, filling it in is `invalid_params`. It can then be declined, which
+  tells the profile not to ask again, or set aside by a message in the chat, after which the profile may ask again.
 - After a restart the request is asked again under a new id. A command that had started is not run again.
 - The notification is a question's (`kind: "question"`, `NH_QUESTION`): no actions, and tapping it opens the chat.
 - From a member's profile, `description` says which machine it came from, and `use.machine` where a command runs.
