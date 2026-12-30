@@ -17,6 +17,7 @@ import { logger } from "../log.ts";
 import { mcpAction, mcpCall, mcpDetail, mcpEdit, mcpList, mcpPatch } from "../mcp/manage.ts";
 import { editorView, ownProfiles, promptView, skillsView } from "../panel/views.ts";
 import { jobRoutes } from "./manage-jobs.ts";
+import { softwareRoutes } from "./manage-software.ts";
 import type { MemberRow } from "./members.ts";
 import { mcpSignInRoutes } from "./mcp-sign-in.ts";
 import { shareable } from "./roster.ts";
@@ -152,6 +153,7 @@ export function manageRoutes(core: Core): Router {
 	r.on("POST", "/federation/manage/mcp/:name/:action", (q) => (allowed(q), mcpCall(() => mcpAction(core, q.params.name!, q.params.action!))));
 
 	jobRoutes(core, r, allowed);
+	softwareRoutes(core, r, allowed);
 
 	// Reads for a member's client: a profile it can chat with (a shared one; any, when edits are allowed) and this
 	// machine's MCP servers. A test of a server changes nothing.

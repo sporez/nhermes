@@ -24,6 +24,9 @@ export type ActionRecord = {
 	restarting?: boolean;
 };
 
+/** The record of an action that starts now. */
+export const newAction = (kind: string, lines: string[]): ActionRecord => ({ boot: BOOT, kind, startedAt: Date.now() / 1000, lines });
+
 const key = (name: string) => `actions.${name}`;
 
 export function saveAction(core: Core, name: string, a: ActionRecord): void {

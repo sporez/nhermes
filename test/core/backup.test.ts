@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai";
-import { makeBackup, restoreBackup } from "../../src/admin.ts";
+import { makeBackup, restoreBackup } from "../../src/core/backup.ts";
 import { collect, fauxModels, tempDir, testConfig, testCore } from "../helpers.ts";
 
 test("backup taken from a live gateway restores sessions, transcripts, memory, jobs and approval rules", async () => {

@@ -441,6 +441,15 @@ Browser in a space (`docs/SPACES.md` "Browser", 2026-12-30):
   tips over the page, the page in the accessibility tree of a Chromium started with `desktop_launch`, and no debugging port. Not verified: with a
   real model, on a site with a real login, the owner's own control view during it, or in the app.
 
+## Updating every machine
+
+Automated (`test/federation/update-all.test.ts`, 2026-12-30), with throwaway gateways in one network, each running from its own git checkout and really closed and
+opened again as its restart: the order, the machine it was started from last and going on after its own restart; a backup each, readable by the owner only, the last three kept;
+nothing new; machines that are off or have a space open passed over and updated later; the switch off and an older version skipped; packages that
+cannot be installed undone, the rest left alone and the owner notified; a machine that comes back without its link to another one; a lost answer not
+updating twice; refused without the switch, for a made-up run and on the main port; cancelling. By hand on the same: `nhermes update --all` through a machine that was off, and a failure; the
+panel's card, light and dark. Not verified: on live gateways, under systemd or launchd, or in the app, which has no button for it yet.
+
 ## Questions
 
 Automated (`test/tools/ask.test.ts`, 2026-10-23), with the faux model through the client API: a question waiting

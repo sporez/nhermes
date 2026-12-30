@@ -98,7 +98,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
 - `caller` is `{"kind": "owner"}` or, for a network member, `{"kind": "member", "node": {"id", "name"}}`.
 - `features` lists optional capabilities by name: `events.replay` (see Following a chat), `cards` (see
   Cards), `questions` (see Questions), `secret.requests` (see Secret requests), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
-  Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
+  Provider sign-ins), `memory` (see Memory), `network` (see Network), `network.softwareUpdate` (see Updating every machine), `keys.send` (see Keys), `spaces.all` (see
   Every profile's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
   Sessions), `sessions.updateWaiting` (see Chat operations), `projects` (see Projects), `pi.updates` (see Pi updates), `push.apns` (see Push notifications),
   `sessions.quick` (see Quick chats), `mcp.oauth` (see MCP server sign-ins), `mcp.shared` (see Shared MCP servers), `keys.profiles` (see Keys for profiles and bots), `sessions.suggestReply` and `sessions.stopTask` (see Chat operations).
@@ -238,6 +238,9 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `network.remove` | `DELETE /network/members/:name` | | `{Network}` |
 | `network.rotate` | `POST /network/members/:name/rotate` | | A new pair key with that member. `{Network}` |
 | `network.refresh` | `POST /network/refresh` | | Delivers what waits for members and asks each for its profiles. `{Network}` |
+| `network.updateStatus` | `GET /network/software-update` | | `{update: Update \| null}`: the last update of every machine, going or ended. See Updating every machine (feature `network.softwareUpdate`) |
+| `network.startUpdate` | `POST /network/software-update` | | Starts one. `{update}`. `conflict` while machines are being updated |
+| `network.cancelUpdate` | `DELETE /network/software-update` | | Stops waiting for machines that are off or busy. `{update}`. `conflict` while one is updating |
 | `logins.list` | `GET /logins` | | `node?`. `{providers: [LoginProvider]}`. See Provider sign-ins |
 | `logins.start` | `POST /logins` | | `provider`, `node?`. `{login}`: a new sign-in. `invalid_params` for a provider that only takes a key; `conflict` when one is already open for it, or four are open on that machine |
 | `logins.get` | `GET /logins/:id` | | `node?`. `{login}` |
@@ -1295,7 +1298,7 @@ With feature `network`, the owner manages the network of machines this gateway i
   the network), switch skills, read their system prompts, add, edit, remove and test its MCP servers, change its
   gateway settings, start and answer sign-ins to model providers here (no token leaves this machine), set keys
   in its secrets.env, and, in work another machine started here, ask the owner to change its settings (each
-  change is a card). Hosts, workspaces, SOUL files, key names and its address and port stay local.
+  change is a card). Update nHermes here and restart it, after a backup (see Updating every machine). Hosts, workspaces, SOUL files, key names and its address and port stay local.
 - **Joining.** `network.invite` on one machine makes a code (`url`: the address the new machine should use for
   this one, when `self.url` is not it). On the new machine, `network.preview` says whose network it is
   (`machines` in it), and `network.join` joins; every member is told. The code is a secret until it is used or
@@ -1313,6 +1316,30 @@ With feature `network`, the owner manages the network of machines this gateway i
   for ten minutes. If the member took the new key but its answer was lost, the link stops working after those
   ten minutes: remove the machine and join it again.
 - Errors: `not_found` for a name that is not a member. A membership change also sends `profiles.changed`.
+
+### Updating every machine
+
+With feature `network.softwareUpdate`, `network.startUpdate` brings every machine of the network to its latest version: the members one at a
+time, then this gateway. Each waits until no chat runs and no space is open, makes a backup (secrets included, on that machine, the
+last three kept), installs what its own checkout follows, restarts, and is checked. This gateway keeps going across its own restart.
+
+```json
+{"update": {"id": "7c1e…", "state": "running", "startedAt": 1798654854000, "finishedAt": null, "machines": [
+  {"id": "9b2e…", "name": "nas", "self": false, "state": "done", "detail": null, "from": "02e23eb", "to": "956b28f"},
+  {"id": "1d7a…", "name": "laptop", "self": false, "state": "offline", "detail": "It can't be reached. It is updated once it is back.", "from": null, "to": null},
+  {"id": "4f0c…", "name": "studio", "self": true, "state": "updating", "detail": "Making a backup…", "from": "02e23eb", "to": null}]}}
+```
+
+- **A machine's `state`:** `waiting` (its turn has not come), `updating`, `offline` and `busy` (passed over, tried again every half minute, for up to a
+  week), `done`, `current` (nothing new), `skipped` (cannot be updated from here: its switch is off, its nHermes is too old or it has local changes)
+  and `failed`. `detail` is a sentence for the owner, or `null`. The list is in the order they are updated. An unknown state is shown by its `detail`.
+- **The run's `state`:** `running`, `done`, `cancelled`, or `stopped`: one failed, did not come back within 15 minutes, or came back unable to
+  reach a member it reached before. The rest are then left as they were (`skipped`), and the owner gets a notification.
+- While `running` with only `offline` and `busy` ones left, nothing is going on: say that it waits, offer `network.cancelUpdate`, and allow
+  `network.startUpdate`, which starts over and covers them.
+- There is no event: ask `network.updateStatus` every couple of seconds while a machine is `waiting` or `updating`. This gateway stops answering during its own
+  update, the last one, for up to some minutes: keep asking.
+- Ask the owner first. Running chats are waited for, but one that starts at the last moment pauses during the restart and carries on.
 
 ## Provider sign-ins
 

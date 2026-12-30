@@ -414,7 +414,8 @@ has one (`federation/notify.ts`), one hop at most.
   the same editor as local profiles. The panel calls `/federation/manage/*` on the owning gateway with the
   pair secret, which applies the edit through its own `Settings` and skills; host, workspace, keys and
   gateway settings stay editable only on that machine. The client API's profile settings for a `<profile>-<node>`
-  follow the same path (`src/federation/manage-client.ts`), under the same switch. The same switch covers its MCP servers (`/federation/manage/mcp/*`); key values never travel.
+  follow the same path (`src/federation/manage-client.ts`), under the same switch. The same switch covers its MCP servers (`/federation/manage/mcp/*`); key values never travel. And its software: `src/federation/update-all.ts` updates every machine from one, with the run kept in `app.sqlite` because the machine that leads it restarts too;
+  each machine backs itself up and updates itself (`src/core/safe-update.ts`) from its own checkout's remote, so a member can ask for an update but not say what is installed.
 - **MCP servers belong to the machine that configures them**: only its profiles call them, and the calls go
   out from that machine. Another machine reaches them by delegating to such a profile, so the work runs
   there no looser than it did where it started, and its approvals come back to that chat; there is no second path.

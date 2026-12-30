@@ -7,6 +7,7 @@ import { createInterface } from "node:readline/promises";
 import { mcpCommand, type McpOptions } from "./cli-mcp.ts";
 import { ConfigError, loadConfig, NODE_NAME } from "./config.ts";
 import { prepareStart } from "./core/pi-boot.ts";
+import type { UpdateRun } from "./federation/update-all.ts";
 import { logger } from "./log.ts";
 // Everything that loads Pi is imported where it is used: `serve` first makes sure the Pi this data needs is
 // installed (core/pi-boot.ts), which must happen before Pi's modules load.
@@ -39,6 +40,8 @@ Commands:
                               Add --machine <member> to any auth command to act on another machine
                               (it must allow it: Network, "Let other machines sign this machine in")
   update [--check]            Install the latest version from GitHub and restart (--check: only list what is new)
+  update --all                Update every machine in the network, one at a time and this one last, each after a backup
+                              (the others must allow it: Network, "Let my other machines manage this one")
   update rollback             Go back to the version before the last update
   panel password [--clear]    Set (or remove) the web panel's password; without one it is open on the LAN
   host trust <profile>            Show a profile's SSH host key fingerprints and trust them after you confirm
@@ -120,6 +123,7 @@ async function serve(configPath: string): Promise<void> {
 	const server = await startServer(core, { host: config.server.host, port: config.server.port, federationPort: config.server.federationPort, extraRouters: [adminRoutes(core), federationAdminRoutes(core)] });
 	await core.scheduler.start();
 	core.members.start(() => core.roster.sync());
+	core.updateAll.resume();
 	core.updates.start();
 	core.piUpdates.start();
 	log.info("gateway ready", { profiles: core.profiles.names(), port: server.port, dataDir: config.dataDir });
@@ -182,6 +186,41 @@ async function admin(configPath: string, method: string, path: string, body?: un
 	const json = (await res.json()) as { detail?: string };
 	if (!res.ok) throw new ConfigError(json.detail ?? `HTTP ${res.status}`);
 	return json;
+}
+
+/** Starts updating every machine, or joins a run that is going, and prints each step until no machine is updating. */
+async function updateAll(configPath: string): Promise<void> {
+	const label: Record<string, string> = { waiting: "waiting", offline: "off", busy: "busy", updating: "updating", done: "updated", current: "up to date", skipped: "skipped", failed: "FAILED" };
+	const printed = new Map<string, string>();
+	const print = (r: UpdateRun) => {
+		for (const m of r.machines) {
+			const line = `${m.name}: ${label[m.state] ?? m.state}${m.state === "done" ? ` ${m.from} → ${m.to}` : ""}${m.detail ? `. ${m.detail}` : ""}`;
+			if (m.state !== "waiting" && printed.get(m.name) !== line) process.stdout.write(`${line}\n`);
+			printed.set(m.name, line);
+		}
+	};
+	const status = async () => ((await admin(configPath, "GET", "/admin/software/all")) as { update: UpdateRun | null }).update;
+	const going = await status();
+	let run = going?.state === "running" && going.machines.some((m) => m.state === "waiting" || m.state === "updating") ? going : ((await admin(configPath, "POST", "/admin/software/all")) as { update: UpdateRun }).update;
+	// This gateway goes away for its own update, the last one: long enough for a backup, packages and a restart.
+	let silentSince: number | undefined;
+	for (;;) {
+		print(run);
+		if (run.state !== "running") break;
+		if (!run.machines.some((m) => m.state === "waiting" || m.state === "updating")) {
+			process.stdout.write("The rest is updated once it is back or idle; this gateway keeps trying.\n");
+			return;
+		}
+		await new Promise((r) => setTimeout(r, 1000));
+		try {
+			run = (await status()) ?? run;
+			silentSince = undefined;
+		} catch (error) {
+			silentSince ??= Date.now();
+			if (Date.now() - silentSince > 15 * 60_000) throw error;
+		}
+	}
+	if (run.state === "stopped") process.exitCode = 1;
 }
 
 async function gatewayRunning(configPath: string): Promise<boolean> {
@@ -316,6 +355,7 @@ async function main(): Promise<void> {
 			clear: { type: "boolean" },
 			yes: { type: "boolean", short: "y" },
 			check: { type: "boolean" },
+			all: { type: "boolean" },
 			name: { type: "string" },
 			port: { type: "string" },
 			"data-dir": { type: "string" },
@@ -364,7 +404,7 @@ async function main(): Promise<void> {
 			if (!file) throw new ConfigError("restore needs a backup file");
 			if (await gatewayRunning(configPath)) throw new ConfigError("stop the gateway first (systemctl --user stop nhermes)");
 			const config = loadConfig(configPath);
-			const { restoreBackup } = await import("./admin.ts");
+			const { restoreBackup } = await import("./core/backup.ts");
 			const r = restoreBackup(resolve(file), config.dataDir, config.configDir, values["with-config"] === true);
 			process.stdout.write(`Restored into ${config.dataDir}${r.previous ? `; the previous data is in ${r.previous}` : ""}. Start the gateway again.\n`);
 			return;
@@ -439,6 +479,7 @@ async function main(): Promise<void> {
 				const s = (await admin(configPath, "POST", "/admin/software/check")) as SoftwareView;
 				return void process.stdout.write(describeSoftware(s));
 			}
+			if (values.all) return updateAll(configPath);
 			const path = rest[0] === "rollback" ? "/admin/software/rollback" : "/admin/software/update";
 			const r = (await admin(configPath, "POST", path)) as { from: { hash: string }; to: { hash: string; subject: string }; packagesReinstalled: boolean; restarting: boolean };
 			process.stdout.write(`Updated ${r.from.hash} → ${r.to.hash} (${r.to.subject})${r.packagesReinstalled ? ", packages reinstalled" : ""}.\n`);

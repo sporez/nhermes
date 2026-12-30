@@ -92,6 +92,7 @@ async function gatewayScreen() {
 		modelListsCard(),
 		h("div", { class: "card" }, h("h3", {}, "Panel password"), pass),
 		softwareCard(),
+		updateAllCard(),
 		piCard());
 }
 
@@ -202,6 +203,48 @@ function softwareCard() {
 	};
 	run(async () => render(await api("GET", "/software")));
 	return h("div", { class: "card" }, h("h3", {}, "Software"), body);
+}
+
+/** Updating every machine in the network from here: the others one at a time, then this one, which restarts and carries on. */
+function updateAllCard() {
+	const body = h("div", {}, h("div", { class: "muted small" }, "Loading…"));
+	const card = h("div", { class: "card", hidden: true }, h("h3", {}, "Update all machines"), body);
+	const LABELS = { waiting: ["waiting", ""], offline: ["off", "warn"], busy: ["busy", "warn"], updating: ["updating…", "warn"], done: ["updated", "ok"], current: ["up to date", "ok"], skipped: ["not updated", "warn"], failed: ["failed", "bad"] };
+	let timer;
+	const poll = async () => {
+		if (!body.isConnected) return;
+		try { render(await api("GET", "/software/all")); }
+		catch {
+			// This gateway is restarting for its own update.
+			timer = setTimeout(poll, 2000);
+		}
+	};
+	const start = () => run(async () => {
+		if (!await ask("Update every machine in your network?\n\nOne at a time, this one last. Each makes a backup first and restarts. A machine with running chats or open spaces waits until it is idle, and one that is off is updated once it is back. If one fails, the rest are left as they are.")) return;
+		render(await api("POST", "/software/all"));
+	});
+	const render = ({ update, members }) => {
+		clearTimeout(timer);
+		card.hidden = members === 0 && !update;
+		const going = update?.state === "running";
+		const active = going && update.machines.some((m) => m.state === "waiting" || m.state === "updating");
+		const line = (m) => h("div", { class: "machine" },
+			h("div", { class: "row" }, h("strong", {}, m.name), badge(...(LABELS[m.state] ?? [m.state, ""])), m.state === "done" && h("span", { class: "muted small mono" }, `${m.from} → ${m.to}`)),
+			m.detail && h("div", { class: "muted small" }, m.detail));
+		const outcome = !update ? null : going ? (active ? "Updating your machines…" : "Waiting for the rest. This gateway keeps trying.")
+			: `${{ done: "Last run finished", stopped: "Last run stopped", cancelled: "Last run cancelled" }[update.state] ?? "Last run"} ${ago(update.finishedAt / 1000)}.`;
+		fill(body,
+			outcome && h("div", { class: "muted small", role: "status" }, outcome),
+			...(update?.machines ?? []).map(line),
+			h("div", { class: "row" },
+				h("button", { class: "primary", disabled: active, on: { click: start } }, going && !active ? "Start again" : "Update all machines"),
+				going && !update.machines.some((m) => m.state === "updating") && h("button", { on: { click: () => run(async () => render(await api("DELETE", "/software/all"))) } }, "Stop waiting")),
+			h("div", { class: "hint" }, "Each machine makes a backup, installs the latest version and restarts. The others must have \"Let my other machines manage this one\" on, in their Network settings."),
+		);
+		if (going) timer = setTimeout(poll, active ? 2000 : 15000);
+	};
+	run(async () => render(await api("GET", "/software/all")));
+	return card;
 }
 
 /** Pi, the engine: the release here, the newest one out, and an update that is tried in a test copy first. */

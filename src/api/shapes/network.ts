@@ -2,7 +2,21 @@
 // secret can never be in it. Times leave as Unix milliseconds.
 import type { Core } from "../../app.ts";
 import { ms } from "../../core/job-shapes.ts";
+import type { UpdateRun } from "../../federation/update-all.ts";
 import { redact } from "../../log.ts";
+
+/** An update of every machine, as a client shows it: what each is doing, in the order they are updated. */
+export function updateAllJson(run: UpdateRun | null) {
+	return {
+		update: run && {
+			id: run.id,
+			state: run.state,
+			startedAt: ms(run.startedAt),
+			finishedAt: ms(run.finishedAt),
+			machines: run.machines.map((m) => ({ id: m.id, name: m.name, self: m.self, state: m.state, detail: m.detail, from: m.from, to: m.to })),
+		},
+	};
+}
 
 export function networkJson(core: Core) {
 	const m = core.members;

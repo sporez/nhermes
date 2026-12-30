@@ -12,6 +12,7 @@ import { configView } from "../admin.ts";
 import type { Core } from "../app.ts";
 import { APPROVAL_MODES, type ApprovalMode, type ProfileConfig, ConfigError } from "../config.ts";
 import type { Profile } from "../core/profiles.ts";
+import { updateAllJson } from "../api/shapes/network.ts";
 import { loadAction, pruneActions, startPiUpdate } from "../core/actions.ts";
 import { clientAddresses, gatewayToken } from "../core/connect.ts";
 import { describeSpec } from "../core/schedule.ts";
@@ -321,6 +322,11 @@ export class Panel {
 		r.on("POST", "/panel/api/software/check", () => ({ ...c.updates.check(), running: c.sessions.runningCount() }));
 		r.on("POST", "/panel/api/software/update", () => c.updates.update());
 		r.on("POST", "/panel/api/software/rollback", () => c.updates.rollback());
+		// Every machine in the network, this one last (src/federation/update-all.ts).
+		const all = () => ({ ...updateAllJson(c.updateAll.status()), members: c.members.list().length });
+		r.on("GET", "/panel/api/software/all", all);
+		r.on("POST", "/panel/api/software/all", () => (c.updateAll.start(), all()));
+		r.on("DELETE", "/panel/api/software/all", () => (c.updateAll.cancel(), all()));
 
 		// Pi, the engine's packages: the release here, the newest one, and an update tried in a test copy first.
 		const piView = () => {

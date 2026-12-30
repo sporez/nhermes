@@ -26,6 +26,7 @@ import { JevReviewer, ReviewLog } from "./core/review.ts";
 import { Secrets } from "./core/secrets.ts";
 import { PiUpdates, type PiUpdatesOptions } from "./core/pi-updates.ts";
 import { Updates, type UpdatesOptions } from "./core/updates.ts";
+import { UpdateAll, type UpdateAllOptions } from "./federation/update-all.ts";
 import { WakeUps } from "./core/wakeups.ts";
 import { Settings } from "./core/settings.ts";
 import { Members, type MembersOptions } from "./federation/members.ts";
@@ -148,6 +149,8 @@ export type Core = {
 	reviewer: JevReviewer;
 	reviewLog: ReviewLog;
 	updates: Updates;
+	/** Updating every machine of the network from this one (src/federation/update-all.ts). */
+	updateAll: UpdateAll;
 	/** Updates of Pi's packages on this machine, tried in a test copy first. */
 	piUpdates: PiUpdates;
 	/** MCP servers: connections, availability, tool snapshots. */
@@ -195,6 +198,8 @@ export type CoreOptions = {
 	browserExecutable?: string;
 	/** Software updates: the checkout, package install and restart (the CLI passes restart; tests replace the rest). */
 	updates?: UpdatesOptions;
+	/** How patiently every machine is updated (tests hurry it). */
+	updateAll?: UpdateAllOptions;
 	/** Pi updates: npm, the commands they run (tests replace both). Restart comes from `updates`. */
 	piUpdates?: Pick<PiUpdatesOptions, "fetchJson" | "run" | "codeDir">;
 	/** Replaces the HTTP call to Jev (tests). */
@@ -596,7 +601,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	// Also in the background: sweeps leftovers from an earlier run.
 	spaces.start();
 
-	return {
+	const updateAll = new UpdateAll(() => core, (n) => notifier.send(n), options.updateAll);
+	const core: Core = {
 		config,
 		db,
 		projects,
@@ -643,6 +649,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		reviewer,
 		reviewLog,
 		updates,
+		updateAll,
 		piUpdates,
 		mcp,
 		mcpSignIns,
@@ -656,6 +663,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			jobNudges.close();
 			logins.close();
 			mcpSignIns.close();
+			updateAll.close();
 			updates.stop();
 			piUpdates.stop();
 			catalogs.stop();
@@ -679,6 +687,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			db.close();
 		},
 	};
+	return core;
 }
 
 /**

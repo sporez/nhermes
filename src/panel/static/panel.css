@@ -15,6 +15,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); }
 [hidden] { display: none !important; }
+.machine { margin: 10px 0; }
 header { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
 .brand { display: flex; align-items: baseline; gap: .6rem; padding: .7rem 1rem 0; }
 .logo { font-weight: 650; letter-spacing: .02em; }

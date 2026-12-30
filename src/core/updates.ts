@@ -57,6 +57,8 @@ export class Updates {
 	private readonly restartFn: (() => void) | undefined;
 	private readonly managed: boolean;
 	private timer: ReturnType<typeof setInterval> | undefined;
+	/** An update with a backup is going (core/safe-update.ts); it ends with this process. */
+	changing = false;
 
 	constructor(db: AppDb, opts: UpdatesOptions = {}) {
 		this.db = db;
@@ -166,6 +168,22 @@ export class Updates {
 		return this.finish(fromFull, from);
 	}
 
+	/** Checks what is new and says whether it can be installed here: nothing to do, a reason why not, or ready. */
+	prepare(): { ready: true; from: Commit } | { ready: false; current: boolean; reason: string } {
+		const no = (reason: string) => ({ ready: false as const, current: false, reason });
+		const reason = this.blocker();
+		if (reason) return no(reason);
+		if (!this.canRestart) return no("it is not run by systemd or launchd, so it cannot restart itself; update it on its machine");
+		try {
+			if (this.check().available.length === 0) return { ready: false, current: true, reason: "already up to date" };
+			this.ensureNodeFits("@{u}");
+		} catch (error) {
+			if (error instanceof UpdateError) return no(error.message);
+			throw error;
+		}
+		return { ready: true, from: this.commit("HEAD")! };
+	}
+
 	/** Goes back to the version before the last update. */
 	rollback(): { from: Commit; to: Commit; packagesReinstalled: boolean; restarting: boolean } {
 		const prev = this.setting("updates.previous");
@@ -182,7 +200,21 @@ export class Updates {
 	private finish(fromFull: string, from: Commit): { from: Commit; to: Commit; packagesReinstalled: boolean; restarting: boolean } {
 		const changed = this.git(["diff", "--name-only", fromFull, "HEAD"]).split("\n");
 		const packagesReinstalled = changed.includes("package-lock.json") || changed.includes("package.json");
-		if (packagesReinstalled) this.installPackages(this.codeDir);
+		if (packagesReinstalled) {
+			try {
+				this.installPackages(this.codeDir);
+			} catch (error) {
+				// Not left half changed: the next restart, for whatever reason, would start code without its packages.
+				this.git(["reset", "--keep", fromFull]);
+				const why = error instanceof Error ? error.message.split("\n")[0] : String(error);
+				try {
+					this.installPackages(this.codeDir);
+				} catch {
+					throw new UpdateError(500, `the packages could not be installed, for the other version or for this one again (${why}); run npm ci in ${this.codeDir} before restarting the gateway`);
+				}
+				throw new UpdateError(500, `the other version's packages could not be installed, so this one stays (${why})`);
+			}
+		}
 		this.setSetting("updates.previous", fromFull);
 		const to = this.commit("HEAD")!;
 		log.info("software changed", { from: from.hash, to: to.hash, packagesReinstalled });

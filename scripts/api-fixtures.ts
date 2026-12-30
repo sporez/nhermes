@@ -53,6 +53,7 @@
 // `memory-item.json` (one added), `memory-shared.json` (a shared space's) and `memory-delete.json`; `memory-bot.json` (a bot's
 // own), `memory-from-bot.json` (its profile's, with one the bot saved there) and `memory-moved.json` (that one moved to the bot).
 // Network, from alpha with beta: `network.json`, `network-update.json` (a switch turned on),
+// `network-software-update.json` (every machine being updated), `-none`, `-waiting` (for one that is off) and `-stopped` (one failed),
 // `network-invite.json` (its code replaced by a stand-in), `network-preview.json` (gamma looking at alpha's
 // code) and `network-offline.json` (beta switched off). Keys: `keys.json`, `key-set.json` (set here and on
 // beta), `key-send-refused.json` (beta not accepting keys), `key-send.json` (one machine unknown),
@@ -75,7 +76,9 @@ import { DEFAULT_TOOL_GROUPS } from "../src/core/profiles.ts";
 import { cardableLine, cardHandle, pictureLine } from "../src/core/cards.ts";
 import { loadConfig } from "../src/config.ts";
 import { checkSecretAsk, SPACE_NOTICE } from "../src/core/secret-requests.ts";
+import { updateAllJson } from "../src/api/shapes/network.ts";
 import { encodeInvite } from "../src/federation/members.ts";
+import type { MachineState } from "../src/federation/update-all.ts";
 import { setLogLevel } from "../src/log.ts";
 import { startServer } from "../src/server.ts";
 import type { CuaRun } from "../src/spaces/cua.ts";
@@ -572,6 +575,14 @@ try {
 	// The network.
 	save("network.json", await a.api("POST /network/refresh"));
 	save("network-update.json", await a.api("PATCH /network", { managed: true }));
+	// Updating every machine: shapes only, nothing here is a checkout to update.
+	save("network-software-update-none.json", await a.api("GET /network/software-update"));
+	const step = (name: string, state: MachineState, detail: string | null = null, to: string | null = null, self = false) => ({ id: `fixture-${name}`, name, self, state, detail, from: state === "done" || state === "updating" ? "02e23eb" : null, to });
+	const update = { id: "7c1e0000-0000-4000-8000-000000000001", startedAt: 1798654854, finishedAt: null };
+	const off = step("laptop", "offline", "It can't be reached. It is updated once it is back.");
+	save("network-software-update.json", updateAllJson({ ...update, state: "running", machines: [step("nas", "done", null, "956b28f"), off, step("attic", "busy", "Waiting: 1 chat is running."), step("studio", "updating", "Making a backup…", null, true)] }));
+	save("network-software-update-waiting.json", updateAllJson({ ...update, state: "running", machines: [off, step("shed", "current"), step("studio", "done", null, "956b28f", true)] }));
+	save("network-software-update-stopped.json", updateAllJson({ ...update, finishedAt: 1798655754, state: "stopped", machines: [step("nas", "failed", "It did not come back after the update. See its log on that machine."), step("old", "skipped", "Its nHermes is too old to be updated from here. Update it once on that machine."), step("studio", "skipped", "Not updated, because nas failed.", null, true)] }));
 	const joinCode = await a.api<{ code: string; expiresAt: number }>("POST /network/invite");
 	save("network-preview.json", await c.api("POST /network/preview", { code: joinCode.code }));
 	// A real code carries a (throwaway) secret; the fixture has the shape of one for a documentation address.

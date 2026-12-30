@@ -23,6 +23,7 @@ async function networkScreen() {
 			"change its gateway settings: default model, reasoning and approvals, automatic chat titles, suggested replies, how long approvals and questions wait, time zone, hidden model providers, the permission review, and the rules added for every profile",
 			"start and answer sign-ins to model providers here (Logins tab); the sign-in is saved on this machine and no tokens are sent to them",
 			"set keys in this machine's secrets.env (the values travel encrypted; they are never sent back)",
+			"update nHermes here and restart it, after a backup and only while no chat runs; what is installed is what this machine itself follows",
 			"in work they start here, ask you to change this machine's settings (each change is a card you answer)",
 		], "Only this machine can change its profiles' hosts, workspaces, SOUL files and key names, and its address and port; the built-in ground rules come with nHermes. Without this switch, other machines can still chat with its shared profiles, read their skills, system prompts and scheduled tasks, and list and test its MCP servers."));
 	const act = (fn) => () => run(async () => { await fn(); await reload(); });

@@ -5,7 +5,7 @@
 import { ApiError } from "../errors.ts";
 import type { Op, OpContext } from "../ops.ts";
 import type { Params } from "../params.ts";
-import { networkJson } from "../shapes/network.ts";
+import { networkJson, updateAllJson } from "../shapes/network.ts";
 
 function update(p: Params, cx: OpContext) {
 	const managed = p.optBool("managed");
@@ -23,6 +23,10 @@ function inviteUrl(p: Params): string | undefined {
 }
 
 export const networkOps: Op[] = [
+	// Every machine's software, from this one (src/federation/update-all.ts).
+	{ name: "network.updateStatus", http: "GET /network/software-update", handle: (_p, cx) => updateAllJson(cx.core.updateAll.status()) },
+	{ name: "network.startUpdate", http: "POST /network/software-update", handle: (_p, cx) => updateAllJson(cx.core.updateAll.start()) },
+	{ name: "network.cancelUpdate", http: "DELETE /network/software-update", handle: (_p, cx) => updateAllJson(cx.core.updateAll.cancel()) },
 	{ name: "network.get", http: "GET /network", handle: (_p, cx) => networkJson(cx.core) },
 	{ name: "network.update", http: "PATCH /network", handle: update },
 	{

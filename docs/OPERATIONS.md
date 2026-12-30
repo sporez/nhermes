@@ -467,7 +467,8 @@ Every machine runs the same gateway; together they form one network of equals (`
   prompt; add, edit, remove and test its MCP servers (key values stay here, see `docs/MCP.md`); change its
   gateway settings (defaults, time zone, hidden model providers, permission review, added rules); start,
   answer and cancel provider sign-ins here, and sign this machine out, also with `nhermes auth --machine`
-  (`docs/LOGINS.md`; the sign-in is saved here and no token is sent to them); set keys in its secrets.env;
+  (`docs/LOGINS.md`; the sign-in is saved here and no token is sent to them); set keys in its secrets.env; update nHermes
+  here and restart it, after a backup ("Update all machines" below);
   and, in work another machine started here, ask you to change its settings (each change a card). It replaced
   three switches; it starts on only on a machine that had all three on. The panel lists
   exactly these under the switch. Hosts, workspaces, SOUL files, key names, the address and port stay
@@ -484,6 +485,7 @@ Every machine runs the same gateway; together they form one network of equals (`
 | `workspaces/<profile>/` | each local profile's working directory; `uploads/` in it holds what was sent from a client, each upload with its id (kept until removed by hand) |
 | `browser/<profile>/` | browser profile (cookies, logins) and screenshots — treat as sensitive |
 | `ssh/known_hosts` | pinned host keys for remote profiles |
+| `update-backups/` | the backups made before "Update all machines" updated this one, secrets included (the last three; restore one with `nhermes restore`) |
 | `pi-update/` | Pi updates: the Pi installed here ahead of the code (`override.json`), an update between its install and its first start (`upgrade.json`), the store as it was before that start (`durable-before/`), the last try's output (`last-try.log`) and, while one is tried, the test copy |
 
 ## Persistent bots
@@ -513,7 +515,12 @@ extracted document text live in `app.sqlite`. Keep the original files separately
   The OAuth sign-ins of MCP servers (`data/mcp-auth.json`, owner-only, rewritten at every token renewal) are
   included; a restored copy whose refresh token was renewed since asks that server to sign in again.
 - Restore: `systemctl --user stop nhermes && nhermes restore file && systemctl --user start nhermes`.
-- Upgrade: the panel's Gateway tab → Software → "Update now", or `nhermes update` (`--check` lists what
+- **Update all machines** from one of them: the panel's Gateway tab → "Update all machines", or `nhermes update --all`. The other machines go
+  first, one at a time, then the one you started it from. Each waits until no chat runs and no space is open, makes a backup, updates, restarts and is
+  checked. One that is off is updated once it is back, for up to a week. If one fails, the rest are left as they are and you get a notification.
+  The others need "Let my other machines manage this one" on, and a version that has this (2026-12-30): update older ones once by themselves.
+  The command prints each step and exits with 1 when one failed.
+- Upgrade one machine: the panel's Gateway tab → Software → "Update now", or `nhermes update` (`--check` lists what
   is new; `nhermes update rollback` goes back to the version before). It fast-forwards the git checkout,
   reinstalls packages when the lockfile changed, and restarts through systemd/launchd; it refuses local
   changes or a version that needs a newer Node (then rerun the install script). By hand:

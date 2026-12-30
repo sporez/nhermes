@@ -78,6 +78,9 @@ Status per phase: see `docs/STATUS.md`.
 - [ ] **Passwords a profile asks for without seeing them** (`docs/API.md` "Secret requests"): the gateway side is done (2026-12-30). Left: a
   live check with a real model, and the card for a login in a space (`use.type` `space`) in the app.
 
+- [ ] **Updating every machine from one** (`docs/API.md` "Updating every machine"): gateway, panel and `nhermes update --all` done (2026-12-30). Left:
+  the button in the app, and the first run on the live gateways. Later, if wanted: a switch for updating by itself overnight.
+
 ## Future
 
 - **Provider logins from the panel, on any machine.** Sign a gateway into xAI, Codex, ChatGPT, Copilot,
