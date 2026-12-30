@@ -11,6 +11,8 @@ import type { Feature, LateServices } from "../app.ts";
 import type { BrowserSession, Browsers } from "../computer/browser.ts";
 import { pictureLine } from "../core/cards.ts";
 import { gatewayFilesPattern } from "../core/policy.ts";
+import { siteOf } from "../core/profile-keys.ts";
+import { privateNames, privateRef } from "../core/secret-requests.ts";
 import { FILE_REFUSED, isGatewayFileUrl, isOwnPanel, maybePanelUrl, PANEL_REFUSED } from "./own-gateway.ts";
 
 const SNAPSHOT_LIMIT = 15_000;
@@ -29,6 +31,30 @@ function target(page: Page, args: { ref?: string; selector?: string; text?: stri
 	if (args.selector) return page.locator(args.selector).first();
 	if (args.text) return page.getByText(args.text, { exact: false }).first();
 	throw new Error("give ref (from a snapshot), selector, or text");
+}
+
+/** Types a value the owner filled in into an element, if the frame it is in is the site it was filled in for. */
+async function typePrivate(loc: Locator, append: boolean, valueFor: (site: string | undefined) => string): Promise<void> {
+	// The element itself, not the locator: it is gone when its frame goes to another page after the check.
+	const element = await loc.elementHandle({ timeout: 10_000 });
+	if (!element) throw new Error("there is no such element on the page");
+	const value = valueFor(siteOf((await element.ownerFrame())?.url() ?? ""));
+	// Playwright's own error quotes what it was typing.
+	await (append ? element.type(value) : element.fill(value)).catch(() => {
+		throw new Error("the value could not be typed into that element; is it a text field, and still on the page?");
+	});
+}
+
+/** The fields on the page that show a hidden value, to cover in a screenshot. `clean`: the text without such values. */
+async function showingPrivate(page: Page, clean: (text: string) => string): Promise<Locator[]> {
+	const found = await Promise.all(
+		page.frames().map(async (frame) => {
+			const fields = frame.locator("input, textarea");
+			const values = await fields.evaluateAll((els) => els.map((e) => (e as unknown as { value: string }).value));
+			return values.flatMap((v, i) => (clean(v) === v ? [] : [fields.nth(i)]));
+		}),
+	);
+	return found.flat();
 }
 
 const Target = {
@@ -129,12 +155,17 @@ export function browserFeature(late: LateServices, browsers: () => Browsers): Fe
 		}),
 		defineTool({
 			name: "browser_type",
-			description: "Type into a field (replacing what is there unless append). submit presses Enter afterwards.",
+			description: "Type into a field (replacing what is there unless append). submit presses Enter afterwards. A value from request_secret is typed by its name, as the whole value: {{private:NAME}}.",
 			parameters: Type.Object({ ...Target, value: Type.String(), submit: Type.Optional(Type.Boolean()), append: Type.Optional(Type.Boolean()) }),
 			execute: async (args, api, ctx) =>
 				withPage(api.conversationId as number, ctx, async (_s, page) => {
 					const loc = target(page, args);
-					if (args.append) await loc.pressSequentially(args.value);
+					const [name] = privateNames(args.value);
+					if (name !== undefined) {
+						if (args.value.trim() !== privateRef(name)) throw new Error(`${privateRef(name)} must be the whole value: type anything else in a call of its own`);
+						const chat = late.sessions().byConversation(api.conversationId as number);
+						await typePrivate(loc, args.append === true, (site) => late.privateValues().value(chat?.id ?? "", name, site));
+					} else if (args.append) await loc.pressSequentially(args.value);
 					else await loc.fill(args.value);
 					if (args.submit) {
 						await loc.press("Enter");
@@ -206,7 +237,10 @@ export function browserFeature(late: LateServices, browsers: () => Browsers): Fe
 			replay: "safe",
 			execute: async (args, api, ctx) =>
 				withPage(api.conversationId as number, ctx, async (s, page) => {
-					const png = await page.screenshot({ fullPage: args.full_page === true, type: "png" });
+					const values = late.privateValues();
+					const profile = late.sessions().profileOf(api.conversationId as number)?.name ?? "";
+					const mask = values.any(profile) ? await showingPrivate(page, (text) => values.scrub(profile, text)) : [];
+					const png = await page.screenshot({ fullPage: args.full_page === true, type: "png", mask });
 					const file = join(s.dir, "shots", `${Date.now()}.png`);
 					writeFileSync(file, png, { mode: 0o600 });
 					return {

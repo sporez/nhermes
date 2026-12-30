@@ -3,6 +3,7 @@
 // produce agent state of their own.
 import type { Choice } from "./policy.ts";
 import type { Question } from "./questions.ts";
+import type { SecretAsk } from "./secret-requests.ts";
 import type { SpaceInfo } from "../spaces/spaces.ts";
 import type { RoomEvent } from "./room-plan.ts";
 import type { Turn, TurnItem, TurnUsage } from "./turns.ts";
@@ -50,8 +51,11 @@ export type CommandApproval = RequestBase & {
 /** A profile's `ask` waiting for the owner's answer (src/core/questions.ts). */
 export type QuestionRequest = RequestBase & { kind: "question"; caption: string; questions: Question[]; choices: ("answer" | "dismiss")[] };
 
-/** What waits on the approvals broker: an approval or a question. */
-export type ApprovalRequest = CommandApproval | QuestionRequest;
+/** A profile's request for passwords, codes or keys the owner fills in (src/core/secret-requests.ts). Never holds a value. */
+export type SecretRequest = RequestBase & SecretAsk & { kind: "secret"; choices: ("answer" | "dismiss")[] };
+
+/** What waits on the approvals broker: an approval, a question or a secret request. */
+export type ApprovalRequest = CommandApproval | QuestionRequest | SecretRequest;
 
 export type RunStatus = "complete" | "error" | "interrupted";
 

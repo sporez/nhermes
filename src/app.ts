@@ -8,6 +8,7 @@ import { type AgentDeps, fastExtension, fullGroundRules, guardExtension, persona
 import { type Config, scrubbedShellEnv } from "./config.ts";
 import { Approvals } from "./core/approvals.ts";
 import { Attachments, type PdfRenderer } from "./core/attachments.ts";
+import { PrivateValues } from "./core/private-values.ts";
 import { ProfileKeys } from "./core/profile-keys.ts";
 import { type Profile, Profiles } from "./core/profiles.ts";
 import { Hub } from "./core/events.ts";
@@ -62,9 +63,10 @@ import { Skills } from "./skills/skills.ts";
 import { type Delegation, delegateExtension } from "./tools/delegate.ts";
 import { memoryFeature, memoryToolsLeftOut } from "./tools/memory.ts";
 import { projectTools } from "./tools/projects.ts";
-import { askFeature } from "./tools/ask.ts";
+import { type AskDeps, askFeature } from "./tools/ask.ts";
 import { cardsFeature } from "./tools/cards.ts";
 import { scheduleFeature } from "./tools/schedule.ts";
+import { secretsFeature } from "./tools/secrets.ts";
 import { webFeature } from "./tools/web.ts";
 import { restoreWakeUps, wakeFeature } from "./tools/wake.ts";
 import { Bots } from "./bots/bots.ts";
@@ -216,7 +218,7 @@ export type CoreOptions = {
 };
 
 /** Services features may reach at call time (they are created after the engine opens). */
-export type LateServices = { sessions: () => Sessions; chatIndex: () => ChatIndex; profiles: () => Profiles; attachments: () => Attachments; agentFor: (profile: Profile, scope?: ChatScope) => AgentChange; bots: () => Bots; /** An MCP tool by its tool name. */ mcpTool: (name: string) => McpToolInfo | undefined; memory: () => MemoryStore; config: Config; db: AppDb; hub: Hub; spaces: () => Spaces; profileKeys: () => ProfileKeys; /** Ports this gateway's web server answers on (its panel is on them). */ ownPorts: () => number[] };
+export type LateServices = { sessions: () => Sessions; chatIndex: () => ChatIndex; profiles: () => Profiles; attachments: () => Attachments; agentFor: (profile: Profile, scope?: ChatScope) => AgentChange; bots: () => Bots; /** An MCP tool by its tool name. */ mcpTool: (name: string) => McpToolInfo | undefined; memory: () => MemoryStore; config: Config; db: AppDb; hub: Hub; spaces: () => Spaces; profileKeys: () => ProfileKeys; privateValues: () => PrivateValues; /** Ports this gateway's web server answers on (its panel is on them). */ ownPorts: () => number[] };
 
 export async function loadModels(config: Config): Promise<Models> {
 	const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
@@ -359,7 +361,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	const mcpEvents: McpEventSource = mcpEventSource({ servers: mcp, configs: () => config.mcp.servers, roster: mcpRoster, members });
 	mcpRoster.onChange(() => mcpTools?.republish());
 	mcp.onToolsChanged(() => mcpTools?.republish());
-	const late: LateServices = { sessions: () => sessions!, chatIndex: () => chatIndex, profiles: () => profiles, attachments: () => attachments, agentFor, bots: () => bots!, mcpTool: (name) => mcpTools?.lookup(name), memory: () => memory, config, db, hub, spaces: () => spaces, profileKeys: () => profileKeys, ownPorts };
+	const late: LateServices = { sessions: () => sessions!, chatIndex: () => chatIndex, profiles: () => profiles, attachments: () => attachments, agentFor, bots: () => bots!, mcpTool: (name) => mcpTools?.lookup(name), memory: () => memory, config, db, hub, spaces: () => spaces, profileKeys: () => profileKeys, privateValues: () => privateValues, ownPorts };
 
 	const delegation = delegateExtension({
 		engine: () => engine,
@@ -420,17 +422,24 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		},
 	});
 	const desktop = desktopFeature(late);
+	const privateValues = new PrivateValues();
+	const asking: AskDeps = {
+		approvals: () => approvals,
+		attentionSession: (id) => rootSession(sessions!, id, bots),
+		deadline: (row, attention) => (row.kind === "bot-work" ? bots?.lookDeadline(row) : scheduler?.questionDeadline(attention)),
+	};
 	const botFeature = botsFeature(late);
 	const features = [
 		memoryFeature(late, memory, projectContext),
 		skillsFeature(late, skills),
 		selfFeature(late, selfServices),
 		cardsFeature(late),
-		askFeature(late, { approvals: () => approvals, attentionSession: (id) => rootSession(sessions!, id, bots), deadline: (id) => scheduler?.questionDeadline(id) }),
+		askFeature(late, asking),
 		scheduleFeature(late, () => scheduler!, () => notifier, (id) => workMode(deps, id)),
 		wakeFeature(late, { wakeUps: () => wakeUps, events: mcpEvents, now: options.wakeClock, pollMs: options.wakePollMs }),
 		webFeature(late),
 		browserFeature(late, () => browsers),
+		secretsFeature(late, { ...asking, machine: () => members.self().name }),
 		desktop,
 		botFeature,
 		spacesFeature(late, desktop.groups!.get("desktop")!),
@@ -487,6 +496,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 		roomOwnerMessages: (id) => rooms?.ownerMessages(id),
 		mcpTool: (name) => mcpTools?.lookup(name),
 		profileKeys: () => profileKeys,
+		privateValues: () => privateValues,
 		bots: () => bots!,
 	};
 	// MCP tools live in their own extension, which is re-installed when a server's tool list changes.

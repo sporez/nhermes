@@ -83,6 +83,27 @@ by name (`{{secret:NAME}}`) and never see the value. A key goes only to the site
 - nHermes's own keys (the gateway token, the notification, push and review keys, and every model provider's key)
   are never given to a profile, and no card offers them. A name that isn't in Keys isn't offered either.
 
+## Passwords and codes you fill in
+
+Some things only you have: the password for a site, a one-time code, your password for `sudo`. A profile asks for them on a private card in
+the app, never in the chat. What you fill in goes to the gateway. The profile never sees it, and it is not in the chat, the logs, the
+databases or a notification. The card says what it is for, and it works for nothing else:
+
+- **A site.** The gateway types it into that site's pages, or puts it in a web request there, for this chat and for 30 minutes. It
+  checks the page it is really about to type into: another site, or another site's frame inside the page, is refused. It is kept in
+  memory only, so a restart forgets it.
+- **One command.** The card shows the whole command and where it runs. Filling it in runs it, once, in every mode: that is your
+  approval, so no second card comes. Nothing is kept. The gateway's own files are still off limits.
+
+What comes back is cleaned: the value is taken out of the page's text, the site's answer and the command's output, and a field that shows it is
+covered in screenshots. This guards against a profile reading it, not against what you send it to. **A command gets the real value** and
+can do anything with it, such as store it or print it changed, and it runs as the same user as the profile's other commands. So read it as you
+would before typing your password into it, and decline what you don't understand. The same goes for the site: check its address.
+
+Writing in the chat while a card waits sets it aside; nothing you type in the chat is taken as the password. If you do put one in the
+chat, it stays there, and the model has read it: change it. A bot can ask only where you let it make changes. A key you will need
+again belongs in Keys (above).
+
 ## Answering a card
 
 A card names the profile, the command, and why it asked. You can choose:
@@ -218,7 +239,7 @@ used another gateway's master token, are removed.
 - **Scrubbed shells:** profile shells get a cleaned environment.
 - **Redaction:** known secret values are removed from tool output, transcripts, events and anything sent
   to Jev.
-- **Write-only secrets:** keys and tokens can be set in the panel and CLI but never read back.
+- **Write-only secrets:** keys and tokens can be set in the panel and CLI but never read back; what you fill in on a private card can't be either.
 - **Logged answers:** every card and answer is recorded in the audit log, and every Jev review in the
   panel's review list.
 

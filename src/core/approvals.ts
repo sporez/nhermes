@@ -1,24 +1,28 @@
 // Approval broker: holds what needs the owner's answer until a client answers, the turn is interrupted, or the
 // timeout passes. A request is a tool call waiting for approval (asked from the Durable `beforeTool` hook,
-// before the call's intent is recorded) or a profile's question (asked from its `ask` tool, src/tools/ask.ts, which
-// is replay-safe). Either way, if the process dies while it waits, Durable runs the step again after restart and
-// it is asked again. An approval nobody answers is denied (fails closed); a question nobody answers ends unanswered.
+// before the call's intent is recorded), a profile's question (asked from its `ask` tool, src/tools/ask.ts, which
+// is replay-safe) or its request for a secret (src/tools/secrets.ts, replay-safe too). Either way, if the process dies
+// while it waits, Durable runs the step again after restart and it is asked again. An approval nobody answers is denied
+// (fails closed); a question nobody answers ends unanswered.
+// What the owner fills in for a secret request goes only to whoever waits for it: not into events, the audit log or errors.
 import { randomUUID } from "node:crypto";
 import type { AppDb } from "../store/db.ts";
-import { redact } from "../log.ts";
-import type { ApprovalRequest, CommandApproval, Hub, QuestionRequest } from "./events.ts";
+import { redact, registerSecret } from "../log.ts";
+import type { ApprovalRequest, CommandApproval, Hub, QuestionRequest, SecretRequest } from "./events.ts";
 import type { Choice } from "./policy.ts";
 import { type Answers, checkAnswers, checkQuestions, type Question, type QuestionOutcome, replyAnswers } from "./questions.ts";
+import { checkSecretAsk, checkSecretValues, type SecretAsk, type SecretField, type SecretOutcome, type SecretUse, type SecretValues } from "./secret-requests.ts";
 
 /** A request another machine raised (docs/API.md "Approvals"), as this gateway asks it again with the choices it offered. */
-export type ForwardedRequest = { toolName: string; command: string; description: string; choices: Choice[]; chatLabel?: string; allowLabel?: string; question?: { caption: string; questions: Question[] } };
+export type ForwardedRequest = { toolName: string; command: string; description: string; choices: Choice[]; chatLabel?: string; allowLabel?: string; question?: { caption: string; questions: Question[] }; secret?: SecretAsk };
 /** What goes back to `approvals.answer` there. */
-export type ForwardedAnswer = { choice: string; values?: Answers };
+export type ForwardedAnswer = { choice: string; values?: Answers | SecretValues };
 
 /** A request from another machine's `approval.requested` event. */
 export function forwardedRequest(a: Record<string, unknown>): ForwardedRequest {
 	const str = (v: unknown, d: string) => (typeof v === "string" ? v : d);
 	const question = a.kind === "question" && Array.isArray(a.questions) ? { caption: str(a.caption, str(a.description, "A question")), questions: a.questions as Question[] } : undefined;
+	const secret = a.kind === "secret" && Array.isArray(a.fields) && typeof a.use === "object" && a.use !== null ? { caption: str(a.caption, ""), reason: str(a.reason, ""), fields: a.fields as SecretField[], use: a.use as SecretUse } : undefined;
 	const offered = Array.isArray(a.choices) ? a.choices.filter((c): c is string => typeof c === "string") : [];
 	const choices = CHOICES.filter((c) => offered.includes(c));
 	return {
@@ -30,12 +34,14 @@ export function forwardedRequest(a: Record<string, unknown>): ForwardedRequest {
 		...(typeof a.chatLabel === "string" ? { chatLabel: a.chatLabel } : {}),
 		...(typeof a.allowLabel === "string" ? { allowLabel: a.allowLabel } : {}),
 		...(question ? { question } : {}),
+		...(secret ? { secret } : {}),
 	};
 }
 const CHOICES: readonly Choice[] = ["once", "chat", "deny"];
 
 type Reason = "answered" | "timeout" | "cancelled";
-type Resolution = { choice: string; reason: Reason; values?: Answers };
+/** `replied`: a secret request the owner set aside by writing in the chat. */
+type Resolution = { choice: string; reason: Reason; values?: Answers | SecretValues; replied?: true };
 type Pending = { request: ApprovalRequest; finish: (r: Resolution) => void; timer: NodeJS.Timeout };
 
 type ApprovalInput = Omit<CommandApproval, "kind" | "requestId" | "createdAt"> & {
@@ -48,6 +54,8 @@ type QuestionInput = Omit<QuestionRequest, "kind" | "requestId" | "createdAt" | 
 	/** How long it waits; the gateway's question timeout when absent. */
 	timeoutMs?: number;
 };
+
+type SecretInput = Omit<SecretRequest, "kind" | "requestId" | "createdAt" | "choices"> & { timeoutMs?: number };
 
 export class Approvals {
 	private readonly pending = new Map<string, Pending>();
@@ -107,6 +115,16 @@ export class Approvals {
 		});
 	}
 
+	/** Waits for the owner to fill in what a profile asks for. Rejects never; aborting ends it without values. */
+	secret(input: SecretInput, signal: AbortSignal): Promise<SecretOutcome> {
+		const { timeoutMs, ...rest } = input;
+		const request: SecretRequest = { ...rest, kind: "secret", requestId: newId(), createdAt: Date.now() / 1000, choices: ["answer", "dismiss"] };
+		return this.hold(request, timeoutMs ?? this.questionTimeoutMs(), signal, "dismiss", (r): SecretOutcome => {
+			if (r.choice === "answer" && r.values) return { answered: true, values: r.values as SecretValues };
+			return { answered: false, reason: r.replied ? "replied" : r.reason === "answered" ? "dismissed" : r.reason };
+		});
+	}
+
 	private hold<T>(request: ApprovalRequest, timeoutMs: number, signal: AbortSignal, fallback: string, settle: (r: Resolution) => T): Promise<T> {
 		this.audit(request, "asked");
 		return new Promise<T>((resolve) => {
@@ -131,8 +149,8 @@ export class Approvals {
 	}
 
 	/**
-	 * Answer one request; returns false when it is no longer waiting. A question takes `answer` with its values
-	 * (checked against its questions; a wrong shape throws a plain error) or `dismiss`; an approval takes a choice.
+	 * Answer one request; returns false when it is no longer waiting. A question or a secret request takes `answer` with
+	 * its values (checked against what it asked; a wrong shape throws a plain error) or `dismiss`; an approval takes a choice.
 	 */
 	answer(requestId: string, choice: string, values?: unknown): boolean {
 		const p = this.pending.get(requestId);
@@ -142,6 +160,16 @@ export class Approvals {
 			if (choice === "dismiss" || choice === "deny") p.finish({ choice: "dismiss", reason: "answered" });
 			else if (choice === "answer") p.finish({ choice: "answer", reason: "answered", values: checkAnswers(r.questions, values) });
 			else throw new Error(`A question is answered with "answer" and its values, or "dismiss".`);
+			return true;
+		}
+		if (r.kind === "secret") {
+			if (choice === "dismiss" || choice === "deny") p.finish({ choice: "dismiss", reason: "answered" });
+			else if (choice === "answer") {
+				const filled = checkSecretValues(r.fields, values);
+				// Before anyone gets them, so nothing that is written from here on can carry one.
+				for (const f of r.fields) if (f.hidden) registerSecret(filled[f.name]);
+				p.finish({ choice: "answer", reason: "answered", values: filled });
+			} else throw new Error(`This request is answered with "answer" and what was filled in, or "dismiss".`);
 			return true;
 		}
 		// An answer the card did not offer ("chat" for a deadly command) is no answer: the request goes on waiting.
@@ -159,13 +187,24 @@ export class Approvals {
 	}
 
 	/**
-	 * Asks here what another machine asked its owner (an approval, or a profile's question, checked again here) and
+	 * A message typed in a chat never fills in a secret request there: it sets it aside, so the profile gets to the message.
+	 */
+	setAsideForReply(sessionId: string): void {
+		for (const r of this.pendingFor(sessionId)) if (r.kind === "secret") this.pending.get(r.requestId)?.finish({ choice: "dismiss", reason: "answered", replied: true });
+	}
+
+	/**
+	 * Asks here what another machine asked its owner (an approval, or a profile's question or secret request, checked again here) and
 	 * answers what to send back there. `here`: the chat it is asked in and how it reads.
 	 */
 	async relay(r: ForwardedRequest, here: { sessionId: string; profile: string; description: string }, signal: AbortSignal): Promise<ForwardedAnswer> {
 		if (r.question) {
 			const { caption, questions } = checkQuestions(r.question.caption, r.question.questions);
 			const o = await this.question({ sessionId: here.sessionId, profile: here.profile, toolName: r.toolName, caption, questions, description: here.description }, signal);
+			return o.answered ? { choice: "answer", values: o.values } : { choice: "dismiss" };
+		}
+		if (r.secret) {
+			const o = await this.secret({ ...checkSecretAsk(r.secret), sessionId: here.sessionId, profile: here.profile, toolName: r.toolName, description: here.description }, signal);
 			return o.answered ? { choice: "answer", values: o.values } : { choice: "dismiss" };
 		}
 		// "Allow for this chat" is kept by the machine that asked, so nothing is stored here.
@@ -185,13 +224,13 @@ export class Approvals {
 
 	/** Withdraw everything waiting in a session (interrupt): approvals are denied, questions end unanswered. */
 	cancelSession(sessionId: string): void {
-		for (const p of [...this.pending.values()]) if (p.request.sessionId === sessionId) p.finish({ choice: p.request.kind === "question" ? "dismiss" : "deny", reason: "cancelled" });
+		for (const p of [...this.pending.values()]) if (p.request.sessionId === sessionId) p.finish({ choice: p.request.kind === "approval" ? "deny" : "dismiss", reason: "cancelled" });
 	}
 
-	/** A question's audit entry keeps its caption, never the answers. */
+	/** A question's or secret request's audit entry keeps what was asked, never the answers. */
 	private audit(r: ApprovalRequest, what: string): void {
-		const detail = r.kind === "question" ? { tool: r.toolName, caption: redact(r.caption).slice(0, 200), questions: r.questions.length } : { tool: r.toolName, command: redact(r.command).slice(0, 500), keys: r.keys };
-		this.db.run("INSERT INTO audit (at, profile, session_id, kind, detail) VALUES (?, ?, ?, ?, ?)", Date.now() / 1000, r.profile, r.sessionId, `${r.kind === "question" ? "question" : "approval"}.${what}`, JSON.stringify(detail));
+		const detail = r.kind === "question" ? { tool: r.toolName, caption: redact(r.caption).slice(0, 200), questions: r.questions.length } : r.kind === "secret" ? { tool: r.toolName, caption: redact(r.caption), fields: r.fields.map((f) => f.name), for: redact(r.use.type === "site" ? r.use.site : r.use.command).slice(0, 500) } : { tool: r.toolName, command: redact(r.command).slice(0, 500), keys: r.keys };
+		this.db.run("INSERT INTO audit (at, profile, session_id, kind, detail) VALUES (?, ?, ?, ?, ?)", Date.now() / 1000, r.profile, r.sessionId, `${r.kind}.${what}`, JSON.stringify(detail));
 	}
 }
 

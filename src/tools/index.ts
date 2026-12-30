@@ -29,8 +29,8 @@ export function toolsFor(groups: ToolGroups, names: readonly string[]): ToolRegi
 
 export const GROUP_LABELS: Record<string, { label: string; description: string }> = {
 	files: { label: "File Operations", description: "read, write, edit" },
-	shell: { label: "Shell", description: "bash (local or on the profile's host)" },
-	web: { label: "Web & HTTP", description: "web_fetch, http_request" },
+	shell: { label: "Shell", description: "bash (local or on the profile's host), run_with_secret (a command with a password you fill in)" },
+	web: { label: "Web & HTTP", description: "web_fetch, http_request, request_secret (a password or code you fill in for a site)" },
 	memory: { label: "Memory", description: "its memories and shared spaces: recall, memory_list, remember, memory_update, forget; its past chats: chat_search, chat_read" },
 	skills: { label: "Skills", description: "skill (load a SKILL.md by name)" },
 	self: { label: "Self-management", description: "self_info, self_models, nhermes_docs, change own setup" },
@@ -38,7 +38,7 @@ export const GROUP_LABELS: Record<string, { label: string; description: string }
 	schedule: { label: "Scheduled Tasks", description: "schedule_create, schedule_list, …, wake_me (be woken later in the same chat)" },
 	delegate: { label: "Delegation", description: "delegate to another profile" },
 	notify: { label: "Notifications", description: "notify (push notifications to the owner)" },
-	browser: { label: "Browser Automation", description: "Playwright: open, snapshot, click, type, screenshot" },
+	browser: { label: "Browser Automation", description: "Playwright: open, snapshot, click, type, screenshot; request_secret (a password or code you fill in for a site)" },
 	desktop: { label: "Desktop Automation", description: "X11 desktop: screenshot, click, type, windows" },
 	spaces: { label: "Spaces", description: "disposable desktops: space_open, space_close, space_list, space_shell, space_copy, plus the desktop tools inside a space" },
 };

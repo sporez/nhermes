@@ -63,7 +63,8 @@ export type PushOptions = {
 	settleDelayMs?: number;
 };
 
-type Open = { sessionId: string; profileId: string; reached: Map<PushTransport, Set<string>>; question: boolean };
+type Open = { sessionId: string; profileId: string; reached: Map<PushTransport, Set<string>>; name: string };
+const NAMES = { approval: "Approval", question: "Question", secret: "Private request" } as const;
 
 // Keep the chat on the same line as the profile. An automatic title can still be the opening prompt.
 const characters = new Intl.Segmenter();
@@ -155,21 +156,23 @@ export class Push implements OptionalNotifier {
 		const { row, profileId, profile, title } = this.about(r.sessionId, r.profile);
 		if (drivenElsewhere(row)) return;
 		// Lead with the actual question. Keep raw commands in the chat, even when the rule has no description.
-		const what = plainText(redact(r.kind === "question"
+		// A secret request is opened and filled in like a question: no buttons on the banner.
+		const asks = r.kind !== "approval";
+		const what = plainText(redact(r.kind === "secret" ? r.description : r.kind === "question"
 			? r.questions.map((q) => q.prompt.trim()).filter(Boolean).join("\n") || r.caption || r.description
 			: r.description.trim() || "A command is waiting for your decision."));
 		const reached = await this.pushAll({
-			kind: r.kind,
-			title: heading(profile, title, r.kind === "question" ? "Question" : "Approval"),
+			kind: asks ? "question" : "approval",
+			title: heading(profile, title, NAMES[r.kind]),
 			body: what.slice(0, 180),
-			...(r.kind === "question" ? { text: what.slice(0, 1200) } : {}),
+			...(asks ? { text: what.slice(0, 1200) } : {}),
 			sessionId: r.sessionId,
 			profileId,
 			approvalId: r.requestId,
 			...(r.kind === "approval" && r.allowLabel ? { answerInChat: true as const } : {}),
 			collapse: `approval-${r.requestId}`,
 		});
-		this.open.set(r.requestId, { sessionId: r.sessionId, profileId, reached, question: r.kind === "question" });
+		this.open.set(r.requestId, { sessionId: r.sessionId, profileId, reached, name: NAMES[r.kind] });
 	}
 
 	/** The approval is no longer waiting: its banner is replaced, quietly, on every device it reached. */
@@ -178,11 +181,10 @@ export class Push implements OptionalNotifier {
 		if (!o) return;
 		this.open.delete(requestId);
 		const { profile, profileId, title } = this.about(o.sessionId, o.profileId);
-		const request = o.question ? "Question" : "Approval";
 		const m: PushMessage = {
 			kind: "settled",
 			title: heading(profile, title),
-			body: reason === "answered" ? `${request} answered.` : `${request} no longer pending.`,
+			body: reason === "answered" ? `${o.name} answered.` : `${o.name} no longer pending.`,
 			sessionId: o.sessionId,
 			profileId,
 			approvalId: requestId,

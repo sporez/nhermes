@@ -10,7 +10,10 @@
 // card the profile built;
 // `events-question.jsonl` and `turns-question.json` a turn that asks the owner a question and carries on with
 // the answer (`approvals-question.json`, `subscribe-question.json` while it waits), and `submit-answered.json` a
-// typed reply taken as a question's answer. Wake-ups: `turns-wake.json` (a turn a wake-up started, `user.from`
+// typed reply taken as a question's answer. Secret requests: `approvals-secret-site.json` (a login for a site) and
+// `approvals-secret-command.json` (a command, with a warning) while they wait, `subscribe-secret.json` the chat's snapshot with one,
+// `secret-incomplete.json` an answer with a field missing, `events-secret.jsonl` and `turns-secret.json` the turn: the first filled
+// in, the second declined. Wake-ups: `turns-wake.json` (a turn a wake-up started, `user.from`
 // `wake`), `session-wakeup.json` and `event-session-wakeup.json` (a chat with one pending) and `wakeup-cancel.json`; one that
 // waits for an MCP server's event, pending in `session-wakeup-event.json` and fired by it in `turns-wake-event.json`. Compaction:
 // `events-compact.jsonl` (`/compact` on an idle chat: begun, its turn, over) and `turns-compact.json` (the last turn).
@@ -393,6 +396,29 @@ try {
 	await app.waitEvent((e) => e.event === "turn.finished" && e.sessionId === askChat.id, 15000);
 	writeFileSync(join(out, "events-question.jsonl"), `${app.events.slice(beforeAsk).filter((e) => e.sessionId === askChat.id || (e.event.startsWith("approval.") && (e.data.sessionId ?? (e.data.approval as { sessionId?: string } | undefined)?.sessionId) === askChat.id)).map((e) => JSON.stringify(e)).join("\n")}\n`);
 	save("turns-question.json", await a.api(`GET /sessions/${askChat.id}/turns`));
+	// What only the owner can fill in: a login for a site, and a command that needs a password. The values are in no file.
+	const { session: secretChat } = await app.call<{ session: { id: string } }>("sessions.create", { profileId: "main" });
+	await app.call("sessions.subscribe", { id: secretChat.id });
+	a.faux.setResponses([
+		fauxAssistantMessage([fauxToolCall("request_secret", { caption: "Sign in to Example", reason: "To download your December invoice.", site: "https://example.com/login", fields: [{ name: "username", label: "Email or username", hidden: false }, { name: "password", label: "Password" }, { name: "code", label: "One-time code", placeholder: "6 digits" }] } as never, { id: "call_secret" })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxToolCall("run_with_secret", { caption: "Restart the web server", reason: "To load the new certificate.", command: "printf '%s\\n' \"$SUDO_PASSWORD\" | sudo -S reboot", fields: [{ name: "SUDO_PASSWORD", label: "Your password on this machine" }] } as never, { id: "call_run_secret" })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxText("I left the server as it is.")]),
+	]);
+	const beforeSecret = app.events.length;
+	await app.call("sessions.submit", { id: secretChat.id, text: "Get my invoice", requestId: "fixture-secret" });
+	const secretAsked = async (call: string) => (await app.waitEvent((e) => e.event === "approval.requested" && (e.data.approval as { toolCallId?: string }).toolCallId === call, 10000)).data.approval as { id: string };
+	const login = await secretAsked("call_secret");
+	save("approvals-secret-site.json", await a.api("GET /approvals"));
+	save("subscribe-secret.json", await app.call("sessions.subscribe", { id: secretChat.id }));
+	save("secret-incomplete.json", await app.call("approvals.answer", { id: login.id, values: { username: "sam@example.com" } }).catch((e: { code: string; message: string }) => ({ error: { code: e.code, message: e.message } })));
+	await app.call("approvals.answer", { id: login.id, values: { username: "sam@example.com", password: "fixture-password", code: "123456" } });
+	const command = await secretAsked("call_run_secret");
+	save("approvals-secret-command.json", await a.api("GET /approvals"));
+	// Never answered: the command must not run.
+	await app.call("approvals.answer", { id: command.id, choice: "dismiss" });
+	await app.waitEvent((e) => e.event === "turn.finished" && e.sessionId === secretChat.id, 15000);
+	writeFileSync(join(out, "events-secret.jsonl"), `${app.events.slice(beforeSecret).filter((e) => e.sessionId === secretChat.id || (e.event.startsWith("approval.") && (e.data.sessionId ?? (e.data.approval as { sessionId?: string } | undefined)?.sessionId) === secretChat.id)).map((e) => JSON.stringify(e)).join("\n")}\n`);
+	save("turns-secret.json", await a.api(`GET /sessions/${secretChat.id}/turns`));
 	// A reply typed while a question waits is its answer.
 	a.faux.setResponses([
 		fauxAssistantMessage([fauxToolCall("ask", { caption: "Dessert", questions: [{ id: "what", prompt: "Anything for dessert?", kind: "text" }] } as never, { id: "call_ask2" })], { stopReason: "toolUse" }),

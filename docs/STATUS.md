@@ -436,6 +436,18 @@ question asked on the gateway the app is connected to and answered back; the pus
 `scripts/api-fixtures.ts` writes a question asked and answered (`events-question.jsonl`, `turns-question.json`,
 `approvals-question.json`) and a typed reply's answer (`submit-answered.json`). Not verified: with a real model.
 
+## Secret requests
+
+Automated (`test/tools/secrets.test.ts`, 2026-12-30, faux model, a local site): a login filled in through the client API reaches the site, encoded
+for a JSON and a form body, and is then searched for in every file the gateway wrote, Durable's entries, the turns, the events, the log,
+the audit and what the model was told; another site, the address of a request and another chat are refused; wrong answers are refused without quoting
+them; a short code is removed where it stands by itself; a command runs once with its values in an Ask profile with one card, its output has them removed and the
+next command's environment lacks them; the always-ask list warns on the card and the gateway's own files are refused without one; declined,
+set aside by a message, withdrawn by a stop, asked again after a restart, and a command cut off by a restart not run twice; a member's
+profile's request filled in on the other gateway; a command on a profile's host, through a local pi-env daemon (`test/remote/hosts.test.ts`). In a real headless Chromium (`test/computer/browser.test.ts`): a password is typed on its own site, refused in
+another site's frame inside that page and on another site, removed from the page's snapshot (which shows a password field's value), and covered in a
+screenshot. `scripts/api-fixtures.ts` records both kinds. Not verified: with a real model, on a real SSH host, or in the app, which has no card for it yet.
+
 ## MCP servers
 
 MCP servers as tool groups (`src/mcp/`, `docs/MCP.md`):

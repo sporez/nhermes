@@ -87,3 +87,30 @@ test("high-impact commands on a trusted host profile still ask; routine ones do 
 		await cleanup();
 	}
 });
+
+test("a command with a password the owner fills in runs on the profile's host, which the card names", async () => {
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const config = testConfig(dir, [{ name: "nas", default: true, instructions: "nas", host: { ssh: { host: "nas.invalid", cwd: dir } } }]);
+	const core = await testCore(dir, { models, config, connectHost: () => new Connection({ command: [localDaemon()] }) });
+	try {
+		const s = await core.sessions.create("nas");
+		const c = collect(core.hub, s.id);
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("run_with_secret", { caption: "Mount the backup disk", reason: "To copy last night's backup.", command: 'printf "%s" "$PASSPHRASE" | grep -c "over there"; echo "got $PASSPHRASE"', fields: [{ name: "PASSPHRASE", label: "Passphrase" }] })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxText("ok")]),
+		]);
+		await core.sessions.submit(s.id, "mount it");
+		const asked = await c.until((e) => e.type === "approval.requested");
+		assert.ok(asked.type === "approval.requested" && asked.request.kind === "secret" && asked.request.use.type === "command");
+		assert.equal(asked.request.use.machine, "nas.invalid");
+		core.approvals.answer(asked.request.requestId, "answer", { PASSPHRASE: "it's over there" });
+		await c.until((e) => e.type === "run.finished");
+		const done = c.events.find((e) => e.type === "tool.finished");
+		assert.ok(done?.type === "tool.finished" && !done.isError);
+		assert.equal(done.resultText, "1\ngot [PASSPHRASE]");
+	} finally {
+		await core.close();
+		await cleanup();
+	}
+});

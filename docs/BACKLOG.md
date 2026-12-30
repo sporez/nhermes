@@ -75,6 +75,9 @@ Status per phase: see `docs/STATUS.md`.
   share instructions, files and notes, and let profiles find and cite related conversations. See
   `docs/API.md` and `docs/SECURITY.md`.
 
+- [ ] **Passwords a profile asks for without seeing them** (`docs/API.md` "Secret requests"): the gateway side is done (2026-12-30). Left: the
+  card in the app, then a live check with a real model.
+
 ## Future
 
 - **Provider logins from the panel, on any machine.** Sign a gateway into xAI, Codex, ChatGPT, Copilot,

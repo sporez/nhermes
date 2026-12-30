@@ -373,7 +373,7 @@ export class Rooms {
 			this.d.db.run("UPDATE sessions SET last_active = ? WHERE id = ?", Date.now() / 1000, session.id);
 			this.d.hub.publishGlobal({ type: "sessions.changed", profile: session.profile, sessionId: session.id });
 			const who = member.display_name || member.handle;
-			const status = e.request.kind === "question" ? `${who} has a question for you: open "${session.title}" in Chats` : `${who} is waiting for your approval: open "${session.title}" in Chats`;
+			const status = e.request.kind === "question" ? `${who} has a question for you: open "${session.title}" in Chats` : e.request.kind === "secret" ? `${who} needs something only you can fill in: open "${session.title}" in Chats` : `${who} is waiting for your approval: open "${session.title}" in Chats`;
 			this.append(room.room_id, [{ kind: "room.activity", actor: GATEWAY, payload: { status, member_id: member.member_id, thread_id: coords.thread_id, discussion_event_id: coords.discussion_event_id } }]);
 		});
 	}

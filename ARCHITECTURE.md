@@ -176,6 +176,15 @@ between machines. It has its own timeout (`questionTimeoutS`, capped at a schedu
 ends unanswered rather than denied, and its answer is the call's result. The tool is replay-safe, so a
 restart asks it again. A message typed in the chat while it waits is taken as its answer.
 
+A secret only the owner has (`src/tools/secrets.ts`, `docs/API.md` "Secret requests") is the third kind. The rule is that a
+value goes to its use and never to the model: the broker hands it to the waiting call and nothing else (no event, audit row or
+error has it), and the call's result names fields only. `request_secret` binds the values to a site: `core/private-values.ts` holds them in memory by chat,
+and `browser_type` and `http_request` put in `{{private:NAME}}` after checking the site of the frame or address itself. `run_with_secret` binds them to one
+command, passed as environment variables through the profile's env (local or SSH) and kept nowhere; its card shows the command, so
+the guard asks for no other approval, and still refuses the gateway's files. The guard removes the values from what pages and sites return, short ones too.
+There is no way to read a value back and no file holding one: a file the shell can read is a value the model can read. The idea follows
+OpenChamber's `secret.run` and T3 Code's `request_secret`. A message typed in the chat sets a request aside rather than answering it.
+
 Every profile's prompt carries fixed ground rules (`groundRules` in `src/agent/extensions.ts`): do ordinary
 work on the owner's machine and apps with the tools it has, but say so rather than fake a missing reach
 (another profile, gateway or machine), reach other profiles only through `delegate`, and leave the gateway's own
@@ -201,14 +210,14 @@ work to such a profile gains nothing a card would not show. Work another machine
 
 | Group | Tools | Notes |
 |---|---|---|
-| `files`, `shell` | `read`, `write`, `edit`, `bash` | Pi Durable's own, run in the profile's env (local or SSH) |
-| `web` | `web_fetch`, `http_request` | `fetch` with size/time limits; credentials as `{{secret:NAME}}`, scrubbed from results. `core/profile-keys.ts` owns who has which key (a profile's `secrets:` list, a bot's `bots.keys`) and the sites each key may go to (`key.sites.<NAME>` in `app.settings`): the owner gives keys from Keys or a profile's settings, or allows the guard's card for a key or a site that is new; the tool checks the final address again before sending. nHermes's own keys are never given |
+| `files`, `shell` | `read`, `write`, `edit`, `bash`, `run_with_secret` | Pi Durable's own, run in the profile's env (local or SSH); `run_with_secret` is ours (see Approvals and permissions) |
+| `web` | `web_fetch`, `http_request`, `request_secret` | `fetch` with size/time limits; credentials as `{{secret:NAME}}`, scrubbed from results. `core/profile-keys.ts` owns who has which key (a profile's `secrets:` list, a bot's `bots.keys`) and the sites each key may go to (`key.sites.<NAME>` in `app.settings`): the owner gives keys from Keys or a profile's settings, or allows the guard's card for a key or a site that is new; the tool checks the final address again before sending. nHermes's own keys are never given |
 | `memory` | `remember`, `recall`, `forget`, `memory_list`, `memory_update`, `chat_search`, `chat_read` | Scoped to the profile; shared spaces only when granted; chats are the profile's own with the owner, or for a bot those the owner lets it read |
 | `skills` | `skill` (load a SKILL.md by name) | The prompt lists names + descriptions only |
 | `schedule` | `schedule_create/list/update/delete/run/history`, `wake_me`, `wake_cancel` | Same service the app's Scheduled section uses. `wake_me` (`src/tools/wake.ts`) wakes the profile later in the same chat: a background `nh.wake` task owned by the chat's conversation sleeps (Durable's task `sleep`), then posts the profile's note as a follow-up. The task is the only record; `core/wakeups.ts` lists the ones sleeping for clients, so a restart refills it as Durable resumes them, and Stop aborts them with the chat's other background work. With `on` it also waits for an MCP server's event (`src/tools/wake-watch.ts`), whichever comes first |
 | `delegate` | `delegate` (ask another profile, wait or not) | Durable child conversations / peer HTTP |
 | `notify` | `notify` (push to the owner's devices, and/or Pushover) | |
-| `browser` | `browser_open/snapshot/click/type/select/press/scroll/back/wait/screenshot/tabs` | Playwright, persistent isolated profile per profile |
+| `browser` | `browser_open/snapshot/click/type/select/press/scroll/back/wait/screenshot/tabs`, `request_secret` | Playwright, persistent isolated profile per profile |
 | `desktop` | `desktop_screenshot/click/type/key/scroll/windows/focus/launch/accessibility` | X11 on the profile's host (gateway or SSH): `import`, `xdotool`, `wmctrl`, AT-SPI |
 | `mcp:<server>` | `mcp__<server>__<tool>` for each tool the server lists (narrowed by its include/exclude) | One group per configured MCP server (`src/tools/mcp.ts`). The server's last known list, kept while it is offline; re-installed as Durable's `mcp` extension when a list or the config changes. `exposure: deferred` leaves them out of the request until `tool_search` loads them. Not read-only (by the owner's `tools.readOnly`) → asks; read-only → `replay: "safe"` |
 | `self` | `self_info`, `self_models` (the pickers' model list), `nhermes_docs`, `self_update`, `self_skill_write/delete`; with the `gateway` group ("Manage nHermes") also `gateway_profile_update/add/remove`, `gateway_update`, `gateway_reload`, `gateway_skill_write/delete`, `gateway_software` | Adds the `about` prompt section (what nHermes is, the profile's live settings, a docs map). Edits go through `Settings`; every change asks the owner with a diff (never Jev, no "always"); refused in work another machine started unless this machine lets the others manage it. `src/tools/self.ts` |

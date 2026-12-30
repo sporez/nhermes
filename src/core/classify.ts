@@ -4,6 +4,8 @@
 // `ssh <host> '…'`, `sh -c '…'` and similar wrappers; a line reads only if every command in it reads.
 // Patterns match the command being run, never a word in an argument (`grep reboot syslog` reads).
 
+import { REQUEST_SECRET, RUN_WITH_SECRET } from "./secret-requests.ts";
+
 export type CallKind = "read" | "change" | "owner" | "blocked";
 
 export type CallClass = {
@@ -17,7 +19,7 @@ export type CallClass = {
 /** Tools that only look, or only touch the profile's own memory, wake-ups and conversation. */
 const READ_TOOLS = new Set([
 	"read", "web_fetch", "chat_read", "chat_search", "project_read", "project_search", "recall", "remember", "forget", "memory_list", "memory_update", "nhermes_docs",
-	"schedule_list", "schedule_history", "self_info", "self_models", "skill", "space_list", "wake_me", "wake_cancel", "wake", "ask", "delegate", "show",
+	"schedule_list", "schedule_history", "self_info", "self_models", "skill", "space_list", "wake_me", "wake_cancel", "wake", "ask", REQUEST_SECRET, "delegate", "show",
 	"tool_search",
 	"browser_open", "browser_back", "browser_snapshot", "browser_screenshot", "browser_scroll", "browser_tabs", "browser_wait",
 	"desktop_screenshot", "desktop_accessibility", "desktop_windows",
@@ -39,6 +41,9 @@ export function managesGateway(name: string, args: Record<string, unknown>, prof
 	return GATEWAY_TOOLS.has(name) || (name === "self_info" && (args.gateway === true || (typeof args.profile === "string" && args.profile !== profileName)));
 }
 
+/** A tool that runs a shell line, its `command`. */
+export const isShell = (name: string): boolean => name === "bash" || name === RUN_WITH_SECRET;
+
 export type ClassifyOptions = {
 	/** The gateway's own config, secrets and databases (policy.ts gatewayFilesPattern). */
 	gatewayFiles?: RegExp;
@@ -47,7 +52,7 @@ export type ClassifyOptions = {
 };
 
 export function classifyCall(name: string, args: Record<string, unknown>, opts: ClassifyOptions = {}): CallClass {
-	if (name === "bash" && typeof args.command === "string") return classifyShell(args.command, opts);
+	if (isShell(name) && typeof args.command === "string") return classifyShell(args.command, opts);
 	// space_copy touches a file on this machine like read (to_space) or write (from_space) does.
 	const local = name === "space_copy" ? (args.direction === "from_space" ? args.to : args.from) : args.path;
 	const path = typeof local === "string" ? local : undefined;
@@ -61,8 +66,11 @@ export function classifyCall(name: string, args: Record<string, unknown>, opts: 
 	return { kind: "change", keys: [`tool:${name}`], reasons: [] };
 }
 
-/** Calls that never ask a profile, yet change something: its memory, or whatever another profile does with a task. */
-const QUIET_CHANGES = new Set(["remember", "forget", "memory_update", "delegate"]);
+/**
+ * Calls that never ask a profile, yet change something: its memory, or whatever another profile does with a task. Using the
+ * owner's secrets counts too: only a bot that may make changes there can ask for them.
+ */
+const QUIET_CHANGES = new Set(["remember", "forget", "memory_update", "delegate", REQUEST_SECRET, RUN_WITH_SECRET]);
 
 /**
  * Whether a call changes anything, for a bot that may only read somewhere (src/bots/access.ts). A call on the gateway's own

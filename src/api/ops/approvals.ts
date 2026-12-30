@@ -1,4 +1,4 @@
-// Approvals (docs/API.md "Approvals"): the requests waiting for the owner (approvals and profiles' questions), and
+// Approvals (docs/API.md "Approvals"): the requests waiting for the owner (approvals, profiles' questions and secret requests), and
 // answering one from any device.
 // The rules themselves are the server's (core/approvals.ts, core/policy.ts); a client only answers what the
 // gateway asked. Every owner socket hears each request and each answer, whoever gave it.
@@ -29,9 +29,9 @@ export const approvalOps: Op[] = [
 			const request = cx.core.approvals.allPending().find((r) => r.requestId === id);
 			if (!request || !mayUse(cx.core, cx.core.sessions.get(request.sessionId), cx.caller)) throw new ApiError("approval_not_found", GONE);
 			const values = p.raw.values;
-			// A question is answered with its values (choice "answer", which may be left out) or dismissed.
-			const choice = request.kind === "question" ? (p.optEnum("choice", ["answer", "dismiss"] as const) ?? (values === undefined ? undefined : "answer")) : p.optEnum("choice", CHOICES);
-			if (!choice) throw new ApiError("invalid_params", request.kind === "question" ? "A question is answered with values, or choice \"dismiss\"." : `choice is required: ${request.choices.join(", ")}.`);
+			// A question or a secret request is answered with its values (choice "answer", which may be left out) or dismissed.
+			const choice = request.kind !== "approval" ? (p.optEnum("choice", ["answer", "dismiss"] as const) ?? (values === undefined ? undefined : "answer")) : p.optEnum("choice", CHOICES);
+			if (!choice) throw new ApiError("invalid_params", request.kind !== "approval" ? "This request is answered with values, or choice \"dismiss\"." : `choice is required: ${request.choices.join(", ")}.`);
 			let answered: boolean;
 			try {
 				answered = cx.core.approvals.answer(id, choice, values);

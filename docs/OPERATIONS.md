@@ -188,7 +188,11 @@ and as a notification; the profile waits, and carries on in the same turn once y
 chat answers it too. A question waits a day unless you answer, dismiss it or stop the run (`defaults:
 questionTimeoutS` in `config.yaml`, in seconds; it applies at once), and in a scheduled task's run no longer
 than the task's next occurrence. A profile on another machine asks through the machine your app is connected to,
-like its approvals. Profiles are told never to ask for passwords or keys; those are secrets (`nhermes secret set`).
+like its approvals. Profiles are told never to ask for passwords or keys this way.
+
+When a profile needs a password, a one-time code or a token only you have, it shows a private card in the app. What you fill in goes to
+the gateway, never to the profile, for the site or the one command the card names (`docs/SECURITY.md` "Passwords and codes you fill in"). Profiles with
+the Web, Browser or Shell tools can ask. A key you will need again belongs in Keys (`nhermes secret set`).
 
 ### Group chats
 

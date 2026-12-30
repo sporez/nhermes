@@ -79,6 +79,7 @@ async function submit(p: Params, cx: OpContext) {
 	if (answered) return { status: "answered", approvalId: answered };
 	const requestId = p.optStr("requestId");
 	const steer = p.optBool("steer") ?? false;
+	cx.core.approvals.setAsideForReply(row.id);
 	const r = await cx.core.attachments.submitWith(row.id, text, ids, (content) => cx.core.sessions.submit(row.id, content, { requestId, whenBusy: steer ? "steer" : "followUp" }));
 	// `submission`: whether Durable placed it, queued it, or (a retry with the same requestId) already answered it.
 	return { status: r.status === "queued" ? "queued" : r.status === "steered" ? "steered" : "started", submission: r.submission };

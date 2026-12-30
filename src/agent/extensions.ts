@@ -8,8 +8,10 @@ import type { Approvals } from "../core/approvals.ts";
 import { type ProfileKeys, listOf, siteName } from "../core/profile-keys.ts";
 import type { Profile } from "../core/profiles.ts";
 import { isConfigCall, managesGateway } from "../core/classify.ts";
+import type { PrivateValues } from "../core/private-values.ts";
 import { type Choice, decide, describeCall, NOT_APPROVED, strictest } from "../core/policy.ts";
 import type { JevReviewer, ReviewLog, ReviewRequest } from "../core/review.ts";
+import { RUN_WITH_SECRET } from "../core/secret-requests.ts";
 import type { SessionRow, Sessions } from "../core/sessions.ts";
 import type { TranscriptRow } from "../core/transcript.ts";
 import { logger, redact } from "../log.ts";
@@ -52,6 +54,8 @@ export type AgentDeps = {
 	mcpTool?: (name: string) => { server: string; tool: string; readOnly: boolean } | undefined;
 	/** Who may use which keys, and with which sites: a web request with a key or a site that is new asks the owner (src/core/profile-keys.ts). */
 	profileKeys?: () => ProfileKeys;
+	/** What the owner filled in for a site, removed from what that site's pages return (src/core/private-values.ts). */
+	privateValues?: () => PrivateValues;
 	/** Persistent bots' conversations: who they are told to be, why they may not make a call, and which calls are their own (src/bots/bots.ts). */
 	bots?: () => {
 		identity(row: SessionRow, today: string): string | undefined;
@@ -65,6 +69,8 @@ export type AgentDeps = {
 /** Messages in a chat that the gateway wrote, not the owner (delegation reports, scheduled prompts, wake-ups). */
 export const NOT_THE_OWNER = /^\[(Result from (?:profile|bot)|[\w-]+ could not finish|Scheduled task|Wake-up you set|From your background work)/;
 const SCHEDULED = /^\[Scheduled task /;
+/** Tools that return what a site says. */
+const SHOWS_SITES = /^(browser_|http_request$)/;
 
 /** A short answer's meaning is usually near the end of the reply it answers. */
 const REPLY_FOR_REVIEW_CHARS = 4000;
@@ -226,12 +232,15 @@ export function guardExtension(deps: AgentDeps): Extension {
 		hooks: [
 			hook(ToolTask, {
 				// Defence in depth: a known secret value never reaches the model or the transcript.
-				afterTool: (_call, result) => {
+				afterTool: (call, result, api) => {
 					if (!result.output) return undefined;
+					// Values the owner filled in for a site can come back from it, short ones too, which `redact` leaves alone.
+					const values = SHOWS_SITES.test(call.name) ? deps.privateValues?.() : undefined;
+					const profile = values && deps.sessions().profileOf(api.conversationId as number)?.name;
 					let changed = false;
 					const output = result.output.map((block) => {
 						if (block.type !== "text") return block;
-						const clean = redact(block.text);
+						const clean = redact(values && profile ? values.scrub(profile, block.text) : block.text);
 						if (clean !== block.text) changed = true;
 						return clean === block.text ? block : { ...block, text: clean };
 					});
@@ -315,6 +324,8 @@ export function guardExtension(deps: AgentDeps): Extension {
 					);
 					if (decision.action === "allow") return undefined;
 					if (decision.action === "deny") return { block: decision.description };
+					// Its own card shows the owner this exact command, with why it would ask, and only the owner can fill it in.
+					if (call.name === RUN_WITH_SECRET) return undefined;
 					const signal = cancelled();
 					// In Smart mode Jev answers ordinary changes, a scheduled run's too (judged against the task the
 					// owner wrote); the owner still gets the always-ask list, Ask mode, and work another machine's profile

@@ -121,7 +121,7 @@ export function turnJson(turn: Turn) {
 	return { ...turn, user: turn.user ? { ...turn.user, content: contentJson(turn.user.content) } : null, items: turn.items.map(itemJson) };
 }
 
-/** A request waiting for the owner: an approval (`kind: "approval"`) or a profile's question (`kind: "question"`). */
+/** A request waiting for the owner: an approval (`kind: "approval"`) a profile's question (`kind: "question"`) or its request for a secret (`kind: "secret"`). */
 export function approvalJson(r: ApprovalRequest) {
 	const common = {
 		id: r.requestId,
@@ -136,6 +136,7 @@ export function approvalJson(r: ApprovalRequest) {
 		callSessionId: r.callSessionId ?? null,
 	};
 	if (r.kind === "question") return { ...common, caption: redact(r.caption), questions: redactJson(r.questions) };
+	if (r.kind === "secret") return { ...common, caption: redact(r.caption), reason: redact(r.reason), fields: redactJson(r.fields), use: redactJson(r.use) };
 	return { ...common, command: redact(r.command), keys: r.keys, chatLabel: r.chatLabel ?? null, allowLabel: r.allowLabel ?? null };
 }
 

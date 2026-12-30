@@ -160,3 +160,84 @@ test("the browser cannot open the own panel or the gateway's files, by address o
 		await cleanup();
 	}
 });
+
+test("a password the owner filled in is typed only on its site, and neither the page nor a screenshot shows it to the profile", async () => {
+	const { dir, cleanup } = await tempDir();
+	const got: string[] = [];
+	const serve = (page: (path: string) => string) => {
+		const server = createServer((req, res) => {
+			let body = "";
+			req.on("data", (d) => (body += d));
+			req.on("end", () => {
+				if (body) got.push(body);
+				res.setHeader("content-type", "text/html");
+				res.end(page(req.url ?? "/"));
+			});
+		});
+		return new Promise<{ base: string; close: () => void }>((r) => server.listen(0, "127.0.0.1", () => r({ base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => server.close() })));
+	};
+	const evil = await serve(() => `<label>Password <input id="pw" type="text"></label>`);
+	// The code field shows what is typed, as a one-time-code field or a "show password" switch does.
+	const real = await serve((path) => (path === "/in" ? "<h1>Signed in</h1>" : `<title>Login</title><form method="post" action="/in"><label>Code <input id="code" type="text" name="code"></label><label>Password <input id="pw" type="password" name="pw"></label><button>Sign in</button></form><iframe src="${evil.base}/"></iframe>`));
+	const { models, faux } = fauxModels();
+	const core = await testCore(dir, { models, config: testConfig(dir, [{ name: "web", default: true, instructions: "You browse.", tools: ["browser"] }]) });
+	try {
+		const s = await core.sessions.create("web");
+		const c = collect(core.hub, s.id);
+		const use = (name: string, args: unknown) => fauxAssistantMessage([fauxToolCall(name, args as never)], { stopReason: "toolUse" });
+		faux.setResponses([
+			use("browser_open", { url: real.base }),
+			use("request_secret", { caption: "Sign in", reason: "To test.", site: real.base, fields: [{ name: "code", label: "Code" }, { name: "pw", label: "Password" }] }),
+			(context) => {
+				const text = JSON.stringify(context.messages);
+				const framed = [...text.matchAll(/textbox \\+"Password\\+" \[ref=(f\d+e\d+)\]/g)].at(-1)?.[1];
+				return use("browser_type", { ref: framed ?? "no frame in the snapshot", value: "{{private:pw}}" });
+			},
+			use("browser_type", { selector: "#code", value: "{{private:code}}" }),
+			use("browser_type", { selector: "#code", value: "my {{private:pw}}" }),
+			use("browser_type", { selector: "form", value: "{{private:pw}}" }),
+			use("browser_screenshot", {}),
+			use("browser_type", { selector: "#pw", value: "{{private:pw}}", submit: true }),
+			use("browser_open", { url: evil.base }),
+			use("browser_type", { selector: "#pw", value: "{{private:pw}}" }),
+			fauxAssistantMessage([fauxText("Signed in.")]),
+		]);
+		await core.sessions.submit(s.id, "sign in");
+		const asked = await c.until((e) => e.type === "approval.requested", 30000);
+		assert.ok(asked.type === "approval.requested");
+		core.approvals.answer(asked.request.requestId, "answer", { code: "4821", pw: "hunter2-and-more" });
+		await c.until((e) => e.type === "run.finished", 60000);
+		const results = (c.events.filter((e) => e.type === "tool.finished") as { name: string; resultText: string; isError: boolean }[]).slice(2);
+		const refused = /filled in "pw" for http:\/\/127\.0\.0\.1:\d+, and this would send it to http:\/\/127\.0\.0\.1:\d+\. Nothing was sent/;
+		assert.match(results[0]!.resultText, refused, "a frame of another site inside the page is that other site");
+		assert.match(results[1]!.resultText, /textbox "Code" [^\n]*"\[code\]"/, "the page's own text shows the value; the profile does not get it");
+		assert.match(results[2]!.resultText, /must be the whole value/);
+		assert.match(results[3]!.resultText, /could not be typed into that element/);
+		assert.match(results[5]!.resultText, /Signed in/);
+		assert.match(results[7]!.resultText, refused);
+		assert.deepEqual(got.map((b) => Object.fromEntries(new URLSearchParams(b))), [{ code: "4821", pw: "hunter2-and-more" }]);
+		const entries = JSON.stringify(await core.engine.entries(s.conversation_id));
+		assert.ok(!entries.includes("hunter2") && !/\b4821\b/.test(entries));
+
+		// The field that showed the code is covered in the screenshot (Playwright paints it magenta).
+		const shot = /"data":"(iVBOR[^"]+)"/.exec(entries)?.[1];
+		assert.ok(shot);
+		const page = await (await core.browsers.session(core.profiles.get("web")!)).page();
+		const covered = await page.evaluate(async (data) => {
+			const g = globalThis as unknown as { createImageBitmap(b: Blob): Promise<{ width: number; height: number }>; OffscreenCanvas: new (w: number, h: number) => { getContext(k: "2d"): { drawImage(i: unknown, x: number, y: number): void; getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray } } } };
+			const image = await g.createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+			const canvas = new g.OffscreenCanvas(image.width, image.height).getContext("2d");
+			canvas.drawImage(image, 0, 0);
+			const px = canvas.getImageData(0, 0, image.width, image.height).data;
+			let n = 0;
+			for (let i = 0; i < px.length; i += 4) if (px[i] === 255 && px[i + 1] === 0 && px[i + 2] === 255) n++;
+			return n;
+		}, shot);
+		assert.ok(covered > 1000, `${covered} covered pixels`);
+	} finally {
+		real.close();
+		evil.close();
+		await core.close();
+		await cleanup();
+	}
+});

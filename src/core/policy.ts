@@ -3,8 +3,9 @@
 // answers. Reading never asks; the deadly commands and changes to nHermes ask the owner in every mode; the
 // gateway's own files are refused. Keyed on what the call does, never on what tool output said.
 import type { ApprovalMode } from "../config.ts";
-import { classifyCall } from "./classify.ts";
+import { classifyCall, isShell } from "./classify.ts";
 import { listOf, requestKeys } from "./profile-keys.ts";
+import { privateNames } from "./secret-requests.ts";
 
 /** The start of what a profile is told when the owner denies a call or does not answer in time. */
 export const NOT_APPROVED = "the owner did not approve this";
@@ -84,7 +85,7 @@ export function chatLabel(keys: string[], of: Pick<PolicyContext, "handedTo" | "
 }
 
 export function shellCommandOf(name: string, args: Record<string, unknown>): string | undefined {
-	if (name === "bash" && typeof args.command === "string") return args.command;
+	if (isShell(name) && typeof args.command === "string") return args.command;
 	return undefined;
 }
 
@@ -93,7 +94,7 @@ export function describeCall(name: string, args: Record<string, unknown>): strin
 	if (cmd !== undefined) return cmd;
 	if (typeof args.path === "string") return `${name} ${args.path}`;
 	if (typeof args.url === "string") {
-		const keys = name === "http_request" ? requestKeys(args) : [];
+		const keys = name === "http_request" ? [...requestKeys(args), ...privateNames(JSON.stringify(args))] : [];
 		return `${name} ${(args.method as string | undefined) ?? ""} ${args.url}${keys.length > 0 ? ` with ${listOf(keys)}` : ""}`.replace(/\s+/g, " ");
 	}
 	// Short arguments first: a long prompt must not push which profile it is for off the card.

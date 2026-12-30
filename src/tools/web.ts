@@ -1,12 +1,14 @@
 // Web and HTTP tools. Credentials never pass through the model: a request names `{{secret:NAME}}` and
 // the gateway substitutes the value of environment variable NAME if the profile or bot was given it and the request goes to
 // a site the owner allowed it for (src/core/profile-keys.ts; the guard asks the owner first about a key or site that is new).
+// A value the owner filled in for one site (`{{private:NAME}}`, src/tools/secrets.ts) is put in the same way, for that site only.
 // Known secret values are scrubbed from what the tool returns.
 import { Type } from "typebox";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Feature, LateServices } from "../app.ts";
 import { requestKeys, SECRET_REF, siteName, siteOf } from "../core/profile-keys.ts";
 import { cardableResult } from "../core/cards.ts";
+import { PRIVATE_REF, privateNames } from "../core/secret-requests.ts";
 import { htmlToText } from "../core/html-text.ts";
 import { pageMeta } from "../core/page-meta.ts";
 import { redact, registerSecret } from "../log.ts";
@@ -95,7 +97,7 @@ export function webFeature(late: LateServices): Feature {
 		for (const n of names) registerSecret(process.env[n]);
 		return new Set(names);
 	};
-	const hasSecret = (value: string): boolean => new RegExp(SECRET_REF.source).test(value);
+	const hasSecret = (value: string): boolean => new RegExp(SECRET_REF.source).test(value) || privateNames(value).length > 0;
 	const substitute = (value: string, allowed: Set<string>): string =>
 		value.replace(SECRET_REF, (_m, name: string) => {
 			if (!allowed.has(name)) throw new Error(`secret ${name} is not available to you: the owner can give it to you in Keys`);
@@ -146,7 +148,8 @@ export function webFeature(late: LateServices): Feature {
 		name: "http_request",
 		description:
 			"Make an HTTP request to an API (any method). Put credentials as {{secret:NAME}} in headers or body; the gateway fills " +
-			"them in from its own configuration and never shows them. Returns status, content type and body.",
+			"them in from its own configuration and never shows them. {{private:NAME}} is a value from request_secret, encoded for a JSON or form body as its content-type says. " +
+			"Returns status, content type and body.",
 		parameters: Type.Object({
 			method: Type.String({ description: "GET, POST, PUT, PATCH, DELETE, …" }),
 			url: Type.String(),
@@ -156,24 +159,31 @@ export function webFeature(late: LateServices): Feature {
 		}),
 		execute: async (args, api, ctx) => {
 			const allowed = allowedSecrets(api.conversationId as number);
+			if (privateNames(args.url).length > 0) throw new Error("a value from request_secret cannot go in the address, which sites and proxies log: put it in a header or the body");
+			const chat = late.sessions().byConversation(api.conversationId as number);
+			const site = siteOf(substitute(args.url, allowed));
+			// Keys first: a value the owner filled in is put in as it is, never read for references.
+			const fill = (value: string, encode: (v: string) => string = (v) => v): string =>
+				substitute(value, allowed).replace(PRIVATE_REF, (_m, name: string) => encode(late.privateValues().value(chat?.id ?? "", name, site)));
 			const headers: Record<string, string> = {};
 			const secretHeaders = new Set<string>();
 			for (const [k, v] of Object.entries(args.headers ?? {})) {
-				headers[k] = substitute(v, allowed);
+				headers[k] = fill(v);
 				if (hasSecret(v)) secretHeaders.add(k.toLowerCase());
 			}
 			const url = substitute(args.url, allowed);
 			// Checked on the address as it is sent, whatever was asked before: a key never goes to a site it is not allowed for.
-			const site = siteOf(url);
 			const astray = site ? requestKeys(args).filter((k) => !late.profileKeys().sites(k).includes(site)) : [];
 			if (site && astray.length > 0) throw new Error(`the owner has not allowed ${astray.join(", ")} to be sent to ${siteName(site)}`);
+			const type = Object.entries(headers).find(([k]) => k.toLowerCase() === "content-type")?.[1] ?? "";
+			const encode = /json/i.test(type) ? (v: string) => JSON.stringify(v).slice(1, -1) : /x-www-form-urlencoded/i.test(type) ? encodeURIComponent : undefined;
 			const timeout = Math.min(Math.max(args.timeout_s ?? 30, 1), 300) * 1000;
 			const signal = AbortSignal.any([AbortSignal.timeout(timeout), ...(ctx.abortSignal ? [ctx.abortSignal] : [])]);
 			const { res, note } = await fetchChecked({
 				url,
 				method: args.method.toUpperCase(),
 				headers,
-				body: args.body === undefined ? undefined : substitute(args.body, allowed),
+				body: args.body === undefined ? undefined : fill(args.body, encode),
 				secretHeaders,
 				secretInUrl: hasSecret(args.url),
 				secretInBody: args.body !== undefined && hasSecret(args.body),

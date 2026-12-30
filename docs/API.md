@@ -87,7 +87,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick", "mcp.oauth", "mcp.shared", "keys.profiles", "sessions.suggestReply", "sessions.stopTask"],
+  "features": ["events.replay", "cards", "questions", "secret.requests", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick", "mcp.oauth", "mcp.shared", "keys.profiles", "sessions.suggestReply", "sessions.stopTask"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -97,7 +97,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   anything it kept in memory about live state is stale.
 - `caller` is `{"kind": "owner"}` or, for a network member, `{"kind": "member", "node": {"id", "name"}}`.
 - `features` lists optional capabilities by name: `events.replay` (see Following a chat), `cards` (see
-  Cards), `questions` (see Questions), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
+  Cards), `questions` (see Questions), `secret.requests` (see Secret requests), `spaces.view`, `spaces.list` and `spaces.close` (see Watching a space), `logins` (see
   Provider sign-ins), `memory` (see Memory), `network` (see Network), `keys.send` (see Keys), `spaces.all` (see
   Every profile's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
   Sessions), `sessions.updateWaiting` (see Chat operations), `projects` (see Projects), `pi.updates` (see Pi updates), `push.apns` (see Push notifications),
@@ -267,7 +267,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `devices.test` | `POST /devices/:id/test` | | Sends a test notification. `{ok, error?}`; `not_available` without an APNs key |
 | `presence.set` | socket only | | `chats`: the ids of the chats in front of the owner on this device now, empty for none. `{chats}`. See Presence |
 | `approvals.list` | `GET /approvals` | yes | `sessionId?`. `{items: [Approval]}`, oldest first |
-| `approvals.answer` | `POST /approvals/:id` | yes | `choice`: one of the request's `choices`; for a question, `values` (with `choice` `answer`, which may be left out) or `choice: "dismiss"`. `{answered: true}`; `approval_not_found` when it is no longer waiting; `invalid_params` for values that don't fit the questions |
+| `approvals.answer` | `POST /approvals/:id` | yes | `choice`: one of the request's `choices`; for a question or a secret request, `values` (with `choice` `answer`, which may be left out) or `choice: "dismiss"`. `{answered: true}`; `approval_not_found` when it is no longer waiting; `invalid_params` for values that don't fit the questions |
 | `models.list` | `GET /models` | yes | `profileId?`. `{providers: [{id, name, models: [{id, name, reasoning, thinkingLevels, fast, input, contextWindow}]}], current: {provider, id}}` |
 
 ## Chats with a member's profile
@@ -711,6 +711,49 @@ carries on in the same turn.
   asked in the chat the work started in.
 - Where cards are not drawn (a notification, a transcript), a question reads as its caption and its questions.
 - Only gateways that list `questions` in `features` ask questions.
+
+## Secret requests
+
+When a profile needs a password, one-time code or other secret only the owner has, it asks with `request_secret` (to use on a
+site) or `run_with_secret` (for one shell command). The owner fills it in on a private card; the value goes to the gateway, and
+the profile never sees it. The request waits on the path questions take (`kind: "secret"`, see Approvals): the same events,
+listing, snapshot, notification, withdrawal on stop, timeout and forwarding between machines.
+
+```json
+{"id": "s1e2c3r4e5t6", "sessionId": "…", "profileId": "main", "kind": "secret", "toolName": "request_secret",
+ "description": "Sign in to Example", "caption": "Sign in to Example", "reason": "To download your December invoice.",
+ "fields": [
+   {"name": "username", "label": "Email or username", "hidden": false},
+   {"name": "password", "label": "Password", "hidden": true},
+   {"name": "code", "label": "One-time code", "hidden": true, "placeholder": "6 digits"}],
+ "use": {"type": "site", "site": "https://example.com", "minutes": 30},
+ "choices": ["answer", "dismiss"], "createdAt": 1761139200000, "toolCallId": "call_secret", "callSessionId": "…"}
+```
+
+- **`use`** is what the values are for. The gateway holds the profile to it, so it is what the owner decides on. `caption`,
+  `reason` and the labels are the profile's own words; a client shows them as such and never lets them stand in for `use`.
+  - `{type: "site", site, minutes}`: a site (scheme, host and port). The gateway fills the values in there and nowhere else, for
+    this chat, for `minutes` minutes. A site that is not `https` starts with `http://`: worth pointing out.
+  - `{type: "command", command, machine, warning?}`: a shell command, whole, and the machine it runs on. Filling the card in runs it once, at
+    once, with each value in the environment variable of its field's name; nothing is kept. **The card is also the command's
+    approval**, in every mode: no other card asks. `warning` says why it is on the always-ask list ("shut down or reboot the
+    machine"). The command can do anything with what it is given, so a client shows all of it (up to 4,000 characters, several lines).
+- **`fields`:** 1 to 5 `{name, label, hidden, placeholder?}`. `hidden: true` is typed out of sight. `hidden: false` (a username) shows
+  while it is typed, and the profile may see it on the page or in the command's output: say so on the field.
+- **Answering:** `approvals.answer {id, values}`, `values` by field name: a string for every field, one line, at most 4,096
+  characters, taken exactly as typed. A missing or extra one is refused with `invalid_params` and a message that never quotes a value,
+  and the request keeps waiting. `{id, choice: "dismiss"}` declines. The first answer wins; a second device gets `approval_not_found`.
+- **A typed reply is not an answer.** `sessions.submit` in that chat sets the request aside (`approval.resolved` with `dismiss`, `answered`)
+  and the message goes on as usual, so a client keeps the card's fields apart from the message field.
+- **A client keeps the values nowhere:** not in a draft, a log, the pasteboard or a restored state, and clears the fields when the
+  request is answered or withdrawn. No event, listing, snapshot, turn or notification ever carries one. The gateway's answer is `{answered: true}`.
+- `approval.resolved` has `choice` `answer` or `dismiss` and `reason` as for a question.
+- The call stays an ordinary tool item named `request_secret` or `run_with_secret`, running while it waits; `toolCallId` places the card
+  beside it. Its result says what the profile was told, or the command's output with the values removed.
+- After a restart the request is asked again under a new id. A command that had started is not run again.
+- The notification is a question's (`kind: "question"`, `NH_QUESTION`): no actions, and tapping it opens the chat.
+- From a member's profile, `description` says which machine it came from, and `use.machine` where a command runs.
+- Only gateways that list `secret.requests` in `features` send these.
 
 ## Following a chat
 
@@ -1421,7 +1464,7 @@ Each notification carries `aps` (alert, sound, `category`, `thread-id`: the chat
 actions Approve once and Deny, answered with `approvals.answer`; one with `allowLabel`, where allowing does more than run the
 call, comes as `NH_QUESTION`, without actions, so it is read and answered in the chat), `settled` (the same approval answered, timed
 out or withdrawn: it replaces the approval's notification quietly, `NH_INFO`), `turn` and `notice`
-(`NH_TURN`), `error` (`NH_ERROR`), `cron` (a scheduled task's result), `test`, `question` (a profile's question,
+(`NH_TURN`), `error` (`NH_ERROR`), `cron` (a scheduled task's result), `test`, `question` (a profile's question or secret request,
 `NH_QUESTION`, time-sensitive and without actions: tapping it opens the chat at the question; a `settled`
 replaces it the same way), `signin` (`NH_SIGNIN`: a provider's or an MCP server's sign-in can no longer be renewed, sent once
 until it works again). A `signin` notification has no chat: `provider` is the provider's id and `node` the name of the
@@ -1464,7 +1507,8 @@ task's run (a client labels that button with `chatLabel`, which says so), `deny`
 because allowing does more than run this call: a request for a key (see Keys for profiles and bots) gives it from then on. `choices` lists what the card offers, and another answer is refused (`invalid_params`; the request goes on waiting): the always-ask list (wiping disks,
 rebooting, SSH access, changes to nHermes) offers only `once` and `deny`. A request no one answers is denied when the gateway's approval timeout passes.
 `kind` is `approval`, or `question` for a profile's question (see Questions), which carries `caption` and
-`questions` instead of `command`, `keys` and `chatLabel`.
+`questions` instead of `command`, `keys` and `chatLabel`, or `secret` for something only the owner can fill in (see Secret
+requests), which carries `caption`, `reason`, `fields` and `use`.
 
 When an approval is asked depends on the work's mode (`docs/SECURITY.md`): reading never asks; a change asks
 in `ask` mode, goes to the permission review first in `smart` mode, and runs in `yolo`; the always-ask list,
