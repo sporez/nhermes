@@ -8,7 +8,7 @@ import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider
 import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-durable";
 import { cardableLine, cardHandle } from "../../src/core/cards.ts";
-import { createPeerSession, runOnPeer, stopOnPeer } from "../../src/remote/peer.ts";
+import { createPeerSession, type PeerApproval, runOnPeer, stopOnPeer } from "../../src/remote/peer.ts";
 import { startServer } from "../../src/server.ts";
 import { collect, TOKEN, tempDir, testConfig, testCore } from "../helpers.ts";
 
@@ -92,7 +92,7 @@ test("a card the other gateway's profile showed comes back with what it says", a
 });
 
 /** A gateway on which a task was already handed over, as its caller finds it after a restart: same chat, same key. */
-async function handedOver(tokensPerSecond: number, response: AssistantMessage) {
+async function handedOver(tokensPerSecond: number, ...responses: AssistantMessage[]) {
 	const { dir, cleanup } = await tempDir();
 	const pf = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }], tokensPerSecond });
 	const pm = createModels();
@@ -102,9 +102,9 @@ async function handedOver(tokensPerSecond: number, response: AssistantMessage) {
 	const target = { url: `http://127.0.0.1:${peer.port}`, token: TOKEN, profile: "nasbot" };
 	const sessionId = await createPeerSession(target);
 	const ev = collect(core.hub, sessionId);
-	pf.setResponses([response]);
+	pf.setResponses(responses);
 	await core.sessions.submit(sessionId, "Long job", { requestId: "delegate:again" });
-	const resume = () => runOnPeer(target, "Long job", { key: "delegate:again", sessionId, onApproval: async () => ({ choice: "deny" }), signal: AbortSignal.timeout(10_000) });
+	const resume = (onApproval: PeerApproval = async () => ({ choice: "deny" })) => runOnPeer(target, "Long job", { key: "delegate:again", sessionId, onApproval, signal: AbortSignal.timeout(10_000) });
 	return { core, sessionId, ev, resume, close: async () => (await peer.close(), await core.close(), await cleanup()) };
 }
 
@@ -143,6 +143,26 @@ test("a task stopped on its machine while its caller was away does not keep the 
 		assert.equal((await s.resume()).text, "");
 	} finally {
 		await s.close();
+	}
+});
+
+test("what the other profile was asking when its caller went away is asked again, and the task sent again never answers it", async () => {
+	const question = fauxToolCall("ask", { caption: "Which disk?", questions: [{ id: "disk", prompt: "Which disk?", kind: "text" }] }, { id: "call_ask" });
+	const command = fauxToolCall("bash", { command: "./missing/wipefs scratch" }, { id: "call_bash" });
+	for (const [asks, answer] of [[question, { choice: "answer", values: { disk: "The old one" } }], [command, { choice: "deny" }]] as const) {
+		const s = await handedOver(300, fauxAssistantMessage([asks], { stopReason: "toolUse" }), fauxAssistantMessage([fauxText("All right.")]));
+		try {
+			await s.ev.until((e) => e.type === "approval.requested");
+			const asked: string[] = [];
+			const r = await s.resume(async (q) => (asked.push(q.question?.caption ?? q.toolName), answer));
+			assert.match(r.text, /All right\.$/);
+			assert.deepEqual(asked, [asks === question ? "Which disk?" : "bash"]);
+			const shown = JSON.stringify((await s.core.sessions.turns(s.sessionId)).turns);
+			if (asks === question) assert.match(shown, /"answers":\{"disk":"The old one"\}/);
+			assert.equal((await s.core.sessions.rows(s.sessionId)).filter((x) => x.role === "user").length, 1, "the task is there once");
+		} finally {
+			await s.close();
+		}
 	}
 });
 

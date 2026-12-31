@@ -344,6 +344,9 @@ this, the waiting kind went on working there); a restart of the calling gateway 
 arrives. A stop is tried again when the other machine is unreachable at first (`test/remote/peer.test.ts`). A caller that
 comes back to a task it had handed over gets the whole answer, also when that ends while it reconnects (it could get the half
 written by then), and hears of one that failed or was stopped meanwhile (it waited on) (2026-12-31, same file).
+What the other profile was asking when its caller went away (a question or an approval) is asked again through the caller once it is
+back; before, the task the caller sends again was taken as the answer to a question, and a waiting approval was never shown there
+(2026-12-31, same file).
 `sessions.stopTask` ends one handed-over task, waited for or in the background, here (`test/core/delegate.test.ts`) or on
 a member (`test/federation/network.test.ts`), while the caller's run and its other tasks go on.
 

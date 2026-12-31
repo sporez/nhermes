@@ -74,12 +74,15 @@ async function submit(p: Params, cx: OpContext) {
 	const { text, ids } = message(p);
 	if (!text.trim() && ids.length === 0) throw new ApiError("invalid_params", "A message needs words or an attachment.");
 	cx.socket?.subscribe(row.id);
-	// While the profile waits on a question here, words typed in the chat are its answer, not a message queued behind it.
-	const answered = ids.length === 0 ? cx.core.approvals.answerWithReply(row.id, text) : undefined;
-	if (answered) return { status: "answered", approvalId: answered };
 	const requestId = p.optStr("requestId");
 	const steer = p.optBool("steer") ?? false;
-	cx.core.approvals.setAsideForReply(row.id);
+	// While the profile waits on a question here, words typed in the chat are its answer, not a message queued behind it. A
+	// message sent again is neither: it came before the question (a caller that restarted sends its task once more).
+	if (!(await cx.core.sessions.sentAgain(row.id, requestId))) {
+		const answered = ids.length === 0 ? cx.core.approvals.answerWithReply(row.id, text) : undefined;
+		if (answered) return { status: "answered", approvalId: answered };
+		cx.core.approvals.setAsideForReply(row.id);
+	}
 	const r = await cx.core.attachments.submitWith(row.id, text, ids, (content) => cx.core.sessions.submit(row.id, content, { requestId, whenBusy: steer ? "steer" : "followUp" }));
 	// `submission`: whether Durable placed it, queued it, or (a retry with the same requestId) already answered it.
 	return { status: r.status === "queued" ? "queued" : r.status === "steered" ? "steered" : "started", submission: r.submission };

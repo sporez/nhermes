@@ -580,6 +580,11 @@ export class Sessions {
 		return { status: opts.whenBusy === "steer" ? "steered" : r.status === "queued" ? "queued" : "streaming", submission: r.status };
 	}
 
+	/** Whether a message is one this chat has and is still working on or holds queued, sent again. */
+	async sentAgain(id: string, requestId: string | undefined): Promise<boolean> {
+		return requestId !== undefined && this.engine.isOpen(this.require(id).conversation_id, requestId);
+	}
+
 	/** The owner messages Durable still holds queued in this chat, in queue order (by the id their turn will carry). */
 	waiting(id: string) {
 		return this.engine.waiting(this.require(id).conversation_id);

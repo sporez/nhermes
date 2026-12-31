@@ -188,6 +188,11 @@ export class Engine {
 		return { result: "taken", status: now ? (await now.status(ctx)).status : open.status };
 	}
 
+	/** Whether the message with this request id is in the chat already and not answered yet: sending it again changes nothing. */
+	async isOpen(id: ConvId, requestId: string): Promise<boolean> {
+		return (await this.harness.inspect(ctx)).submissions.some((s) => s.conversationId === cid(id) && (s.requestId === requestId || s.requestId === `${requestId}:steer`));
+	}
+
 	/** Messages with a request id still queued in the inbox, in queue order; `requestId` is the one their turn names. */
 	async waiting(id: ConvId): Promise<WaitingMessage[]> {
 		const inbox = await this.harness.snapshot(InboxDoc, cid(id), ctx);

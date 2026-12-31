@@ -83,27 +83,36 @@ export function stopOnPeer(t: PeerTarget, sessionId: string): void {
 	})();
 }
 
-/** Answers the other machine's approval requests for one chat while a task runs there; returns how to stop. */
-function relayApprovals(c: ApiClient, sessionId: string, ask: PeerApproval): () => void {
+/**
+ * Answers the other machine's requests (approvals, its profile's questions) for one chat while a task runs there. `relay`
+ * takes one that was waiting there already: only new ones come as events.
+ */
+function relayApprovals(c: ApiClient, sessionId: string, ask: PeerApproval): { relay: (approval: Record<string, unknown>) => void; stop: () => void } {
 	const asking = new Map<string, AbortController>();
+	const relay = (approval: Record<string, unknown>) => {
+		const a = approval as { id: string; sessionId: string };
+		if (a.sessionId !== sessionId || asking.has(a.id)) return;
+		const controller = new AbortController();
+		asking.set(a.id, controller);
+		// The callback asks this gateway's owner; a withdrawal there (approval.resolved) cancels the question here.
+		void withAbort(ask(forwardedRequest(approval)), controller.signal)
+			.then((answer) => (answer === undefined ? undefined : c.call("approvals.answer", { id: a.id, ...answer })))
+			.catch((error: unknown) => log.warn("approval for the other machine not answered", { error: String(error) }))
+			.finally(() => asking.delete(a.id));
+	};
 	const off = c.onEvent((e: ApiEvent) => {
 		if (e.event === "approval.requested") {
-			const a = e.data.approval as { id: string; sessionId: string };
-			if (a.sessionId !== sessionId || asking.has(a.id)) return;
-			const controller = new AbortController();
-			asking.set(a.id, controller);
-			// The callback asks this gateway's owner; a withdrawal there (approval.resolved) cancels the question here.
-			void withAbort(ask(forwardedRequest(e.data.approval as Record<string, unknown>)), controller.signal)
-				.then((answer) => (answer === undefined ? undefined : c.call("approvals.answer", { id: a.id, ...answer })))
-				.catch((error: unknown) => log.warn("approval for the other machine not answered", { error: String(error) }))
-				.finally(() => asking.delete(a.id));
+			relay(e.data.approval as Record<string, unknown>);
 		} else if (e.event === "approval.resolved") {
 			asking.get(String(e.data.id))?.abort();
 		}
 	});
-	return () => {
-		off();
-		for (const a of asking.values()) a.abort();
+	return {
+		relay,
+		stop: () => {
+			off();
+			for (const a of asking.values()) a.abort();
+		},
 	};
 }
 
@@ -142,7 +151,7 @@ export async function runOnPeer(
 		if (opts.signal?.aborted) throw new Error("cancelled");
 		if (Date.now() > deadline) throw new Error("the peer did not answer in time");
 		let c: ApiClient | undefined;
-		let stopRelay: (() => void) | undefined;
+		let requests: ReturnType<typeof relayApprovals> | undefined;
 		try {
 			c = await ApiClient.open(t, machineOf(t));
 			if (!sessionId) {
@@ -151,11 +160,13 @@ export async function runOnPeer(
 				await opts.onSession?.(sessionId);
 			}
 			const id = sessionId;
-			stopRelay = relayApprovals(c, id, opts.onApproval);
+			requests = relayApprovals(c, id, opts.onApproval);
 			// Follow the chat before anything is sent, so its end cannot pass unseen.
 			const ended = c.waitEvent((e) => e.event === "turn.finished" && e.sessionId === id, opts.signal);
 			ended.catch(() => undefined);
-			const snap = await c.call<{ session: { running: boolean }; turns: { items: RemoteTurn[] } }>("sessions.subscribe", { id, limit: 1 });
+			const snap = await c.call<{ session: { running: boolean }; approvals?: Record<string, unknown>[] }>("sessions.subscribe", { id, limit: 1 });
+			// Asked while this gateway was away: its owner has not seen it, or lost the card with the connection.
+			for (const a of snap.approvals ?? []) requests.relay(a);
 			/** The task's turn as it stands now. */
 			const turnNow = async () => (await c!.call<{ items: RemoteTurn[] }>("sessions.turns", { id, limit: 1 })).items.at(-1);
 			const failed = (error: unknown) => new Error(`the peer's run failed: ${String(error ?? "")}`);
@@ -189,7 +200,7 @@ export async function runOnPeer(
 			// A Stop meanwhile ends the wait at once; the loop's first line then gives up.
 			await sleep(Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5)), undefined, { signal: opts.signal }).catch(() => undefined);
 		} finally {
-			stopRelay?.();
+			requests?.stop();
 			c?.close();
 		}
 	}
