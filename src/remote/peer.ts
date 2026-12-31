@@ -156,19 +156,27 @@ export async function runOnPeer(
 			const ended = c.waitEvent((e) => e.event === "turn.finished" && e.sessionId === id, opts.signal);
 			ended.catch(() => undefined);
 			const snap = await c.call<{ session: { running: boolean }; turns: { items: RemoteTurn[] } }>("sessions.subscribe", { id, limit: 1 });
-			const last = snap.turns.items.at(-1);
+			/** The task's turn as it stands now. */
+			const turnNow = async () => (await c!.call<{ items: RemoteTurn[] }>("sessions.turns", { id, limit: 1 })).items.at(-1);
+			const failed = (error: unknown) => new Error(`the peer's run failed: ${String(error ?? "")}`);
+			let settled = false;
 			if (!submitted || attempt === 0) {
 				// Idempotent there: the same key is the same submission.
 				const r = await c.call<{ status: string; submission: string }>("sessions.submit", { id, text: task, requestId: opts.key });
 				submitted = true;
 				log.debug("submitted to peer", { url: t.url, session: id, status: r.status });
-				if (r.submission === "done" && answerOf(last)) return { sessionId: id, text: answerOf(last)! };
+				settled = r.submission === "done" || r.submission === "unanswered";
 			}
-			if (!snap.session.running && attempt > 0 && answerOf(last)) return { sessionId: id, text: answerOf(last)! };
+			if (settled || (attempt > 0 && !snap.session.running)) {
+				// Read again: the run may have ended after the snapshot, which then holds only the part written by then. A turn
+				// that still counts as running is about to be announced as finished.
+				const turn = await turnNow();
+				if (turn?.status === "error") throw failed(turn.error);
+				if (turn && turn.status !== "running" && (settled || turn.status === "interrupted" || answerOf(turn))) return { sessionId: id, text: answerOf(turn) ?? "" };
+			}
 			const done = await ended;
-			if (done.data.status === "error") throw new Error(`the peer's run failed: ${String(done.data.error ?? "")}`);
-			const turns = await c.call<{ items: RemoteTurn[] }>("sessions.turns", { id, limit: 1 });
-			return { sessionId: id, text: answerOf(turns.items.at(-1)) ?? "" };
+			if (done.data.status === "error") throw failed(done.data.error);
+			return { sessionId: id, text: answerOf(await turnNow()) ?? "" };
 		} catch (error) {
 			const msg = error instanceof Error ? error.message : String(error);
 			const code = error instanceof RemoteError ? error.code : "";

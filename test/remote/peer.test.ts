@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-durable";
 import { cardableLine, cardHandle } from "../../src/core/cards.ts";
@@ -88,6 +88,61 @@ test("a card the other gateway's profile showed comes back with what it says", a
 		await peer.close();
 		await peerCore.close();
 		await cleanup();
+	}
+});
+
+/** A gateway on which a task was already handed over, as its caller finds it after a restart: same chat, same key. */
+async function handedOver(tokensPerSecond: number, response: AssistantMessage) {
+	const { dir, cleanup } = await tempDir();
+	const pf = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }], tokensPerSecond });
+	const pm = createModels();
+	pm.setProvider(pf.provider);
+	const core = await testCore(join(dir, "peer"), { models: pm, config: testConfig(join(dir, "peer"), [{ name: "nasbot", default: true, instructions: "You run on the NAS." }]) });
+	const peer = await startServer(core, { host: "127.0.0.1", port: 0 });
+	const target = { url: `http://127.0.0.1:${peer.port}`, token: TOKEN, profile: "nasbot" };
+	const sessionId = await createPeerSession(target);
+	const ev = collect(core.hub, sessionId);
+	pf.setResponses([response]);
+	await core.sessions.submit(sessionId, "Long job", { requestId: "delegate:again" });
+	const resume = () => runOnPeer(target, "Long job", { key: "delegate:again", sessionId, onApproval: async () => ({ choice: "deny" }), signal: AbortSignal.timeout(10_000) });
+	return { core, sessionId, ev, resume, close: async () => (await peer.close(), await core.close(), await cleanup()) };
+}
+
+test("an answer that finishes while its caller reconnects comes back whole", async () => {
+	const s = await handedOver(100, fauxAssistantMessage([fauxText(`${"word ".repeat(60)}The end.`)]));
+	try {
+		await s.ev.until((e) => e.type === "text.delta");
+		// The caller has read the chat with half an answer in it; the run ends before the other gateway looks at its message.
+		const submit = s.core.sessions.submit.bind(s.core.sessions);
+		s.core.sessions.submit = async (...args) => {
+			await s.ev.until((e) => e.type === "run.finished");
+			return submit(...args);
+		};
+		assert.match((await s.resume()).text, /^word .*The end\.$/);
+	} finally {
+		await s.close();
+	}
+});
+
+test("a task that failed while its caller was away is reported as failed", async () => {
+	const s = await handedOver(300, fauxAssistantMessage([], { stopReason: "error", errorMessage: "invalid request: no such model" }));
+	try {
+		await s.ev.until((e) => e.type === "run.finished");
+		await assert.rejects(s.resume(), /the peer's run failed: .*no such model/);
+	} finally {
+		await s.close();
+	}
+});
+
+test("a task stopped on its machine while its caller was away does not keep the caller waiting", async () => {
+	const s = await handedOver(300, fauxAssistantMessage([fauxToolCall("bash", { command: "./missing/wipefs scratch" })], { stopReason: "toolUse" }));
+	try {
+		await s.ev.until((e) => e.type === "approval.requested");
+		await s.core.sessions.interrupt(s.sessionId);
+		await s.ev.until((e) => e.type === "run.finished");
+		assert.equal((await s.resume()).text, "");
+	} finally {
+		await s.close();
 	}
 });
 

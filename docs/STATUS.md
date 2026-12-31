@@ -341,7 +341,9 @@ verified live since the fix.
 Stop and other machines (2026-12-24), automated with two linked gateways (`test/federation/network.test.ts`): Stop
 ends the member's work both when the caller handed it over in the background and when it waits for the answer (before
 this, the waiting kind went on working there); a restart of the calling gateway does not stop it, and its answer still
-arrives. A stop is tried again when the other machine is unreachable at first (`test/remote/peer.test.ts`).
+arrives. A stop is tried again when the other machine is unreachable at first (`test/remote/peer.test.ts`). A caller that
+comes back to a task it had handed over gets the whole answer, also when that ends while it reconnects (it could get the half
+written by then), and hears of one that failed or was stopped meanwhile (it waited on) (2026-12-31, same file).
 `sessions.stopTask` ends one handed-over task, waited for or in the background, here (`test/core/delegate.test.ts`) or on
 a member (`test/federation/network.test.ts`), while the caller's run and its other tasks go on.
 
