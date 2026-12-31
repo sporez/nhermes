@@ -65,8 +65,18 @@ since the gateways, their members and the app update together.
   and to the profile's only by naming it. Never letting it would leave the owner to repeat to the profile what a bot learned about
   their setup. That it chooses wrong now and then is cheap: it can change only what it saved, each item says which bot did, and
   the owner moves it with one tap. Notes stay what is in front of it; memory is for what is too long or too lasting for them.
-- **Restraint is a rule and a limit.** The prompt asks for it; the gateway caps it (4 messages a day, no repeats within a
-  day, the bot is told whether its last message was seen).
+- **Restraint is a rule and a limit.** The prompt asks for it; the gateway caps it (12 messages a day, no repeats within a
+  day, the bot is told how many are left and whether its last message was seen). It was 4 until 2026-12-30: a watch the owner had
+  asked for used them up in one evening, and its last alert was refused.
+- **Between a buzz and silence** (2026-12-30). A look could only write to the owner or say nothing, and leaned to nothing: over nine
+  days of one live bot, overdue reminders and loose ends were seen dozens of times and never brought up. Now it can keep something
+  for the next time the owner writes (`mention_later`). The chat is told only that something waits, and gets it with `bring_up`,
+  which hands it over and takes it off in one: a model that had it in view said it, and forgot to take it off.
+- **A look knows the ones before it** (2026-12-30). Each starts blank, and its notes held only what it had thought worth noting, so
+  the same bot searched for one thing in 18 looks and checked the weather in 32 of 41. Now a look is told how its last ones ended and
+  what they keep looking up, counted by the gateway, not by the bot.
+- **What it cannot see, it says** (2026-12-30). Asked to watch for something it had no tool for, a bot looked for the tool nine times
+  and told nobody. Now its prompt lists what the gateway has that is not turned on for it.
 - **Words, not meaning.** The index matches words and their forms. If real searches miss too much, a local embedding model
   can be added beside it.
 
@@ -79,7 +89,8 @@ discovered ──(more evidence, or owner says useful)──► active
 ```
 
 The bot adds, revises, confirms, merges, resolves and expires. Only the owner dismisses, by hand or by saying so in the
-chat, and only the owner reopens. An expiry date closes one without a model call; a review date brings it back to a look
+chat, and only the owner reopens. An expiry date closes one without a model call, and the item
+comes back to a look the day before; a review date brings it back to a look
 (7 days when none is set), even without news. When its next step is to ask the owner, the bot is told to ask then, once.
 Titles closed in the last 30 days are shown to the bot, so it does not add them again.
 

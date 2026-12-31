@@ -142,7 +142,7 @@ What stays exact, because the bot cannot know it otherwise:
   of them.
 
 The rule added on 2026-12-22 that a profile's work is left to that profile goes, and so do the instructions for due items and
-marks beyond what they are. The limits behind them stay in the gateway: 500 characters for an item, 4 messages a day, nothing
+marks beyond what they are. The limits behind them stay in the gateway: 500 characters for an item, 12 messages a day (4 until 2026-12-30), nothing
 raised twice within 20 hours.
 
 A looser prompt leans on the model. It will sometimes miss something a checklist would have caught, or write when it should
@@ -166,7 +166,7 @@ an address. A server's arguments are such a way out, and a text the bot reads co
 ## Limits
 
 Servers per bot: 20. A call: the server's own timeout. A look: 80 steps and the daily tokens, results included. `look_again`: 10
-set at once, none sooner than 15 minutes. Writing first: 4 messages a day.
+set at once, none sooner than 15 minutes. Writing first: 12 messages a day.
 
 ## Steps
 

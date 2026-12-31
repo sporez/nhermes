@@ -21,7 +21,7 @@ export const LIMITS = {
 	/** Looks running at once on this gateway. */
 	concurrent: 1,
 	/** Times a day a bot may write to the owner first, and how soon it may raise the same thing again. */
-	tellsPerDay: 4,
+	tellsPerDay: 12,
 	retellS: 20 * 3600,
 	/** Looks a bot can have set itself, and how soon and how far off. */
 	ahead: 10,

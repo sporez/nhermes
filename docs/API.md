@@ -905,7 +905,8 @@ unlisted, which a client has no reason to show. `chatId` is null only until the 
 itself, not something anyone said: show the turn without it, so the reply stands as the bot's message. The reply is
 notified like any finished turn, with the bot's name as the title and `botId` beside `sessionId` in the push payload.
 `unread` counts the times it wrote first since `bots.seen`; call that while the chat is on screen. `reachOut: false`
-stops it from writing first.
+stops it from writing first; what it finds can still come up in its answer the next time the owner writes. It writes first at most 12
+times in 24 hours.
 
 **Cards** a bot can show, besides text: `opportunity`, `data: {botId, opportunityId, title, description, nextAction,
 priority}` (as it was when shown; read the current one from `bots.opportunities`, and act with `bots.opportunity`), and

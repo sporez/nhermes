@@ -63,6 +63,12 @@ export class BotAccess {
 		return this.groups(bot).filter((g) => !builtin || g.server === null).map((g) => g.name);
 	}
 
+	/** The gateway's own tool groups the owner has not turned on for it, so it can say what it is missing. */
+	missing(bot: BotRow): { label: string; description: string }[] {
+		const had = new Set(parseBuiltin(bot).map((g) => g.name));
+		return this.choices().filter((c) => !had.has(c.name)).map(({ label, description }) => ({ label, description }));
+	}
+
 	private writes(bot: BotRow, group: Pick<Group, "write">, where: Where): boolean {
 		return bot.can_write === 1 && group.write && (where === "chat" || bot.background_write === 1);
 	}

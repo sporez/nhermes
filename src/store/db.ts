@@ -608,6 +608,19 @@ const MIGRATIONS: readonly string[] = [
 	UPDATE memories SET bot_id = (SELECT s.bot_id FROM sessions s WHERE s.id = substr(memories.source, 9))
 		WHERE source LIKE 'session:%' AND EXISTS (SELECT 1 FROM sessions s WHERE s.id = substr(memories.source, 9) AND s.bot_id IS NOT NULL);
 	`,
+	// 38: what a bot's look keeps for the next time the owner writes, and what each look looked up
+	`
+	CREATE TABLE bot_mentions (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+		at REAL NOT NULL,
+		note TEXT NOT NULL,
+		opportunities TEXT NOT NULL,
+		settled_at REAL
+	);
+	CREATE INDEX bot_mentions_waiting ON bot_mentions(bot_id, settled_at);
+	ALTER TABLE bot_cycles ADD COLUMN lookups TEXT NOT NULL DEFAULT '[]';
+	`,
 ];
 
 export type Row = Record<string, SQLInputValue>;

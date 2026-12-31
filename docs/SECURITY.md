@@ -224,7 +224,8 @@ A bot (`docs/PERSISTENT-BOTS.md`) reads, remembers and talks to you. It changes 
   profile then works in its usual mode, with your usual approvals.
 - **Words it reads never instruct it.** Only your own messages in its chat do. A hostile text could
   still mislead it: into noting or mentioning something wrong, or, where you let it make changes, into asking for a wrong one.
-- **It may write to you first**, at most 4 times a day. Each bot has a switch for that.
+- **It may write to you first**, at most 12 times a day. Each bot has a switch for that. With it off, a bot can still keep
+  something to bring up the next time you write to it.
 
 Changing a bot never changes its profile.
 

@@ -18,18 +18,18 @@ import { LIMITS } from "./settings.ts";
 import { chatRef, parseChatRef } from "./sources.ts";
 import { type BotRow, type Evidence, type LookAhead, OpportunityError, type OpportunityPatch, type OpportunityRow, PRIORITIES, type Priority } from "./store.ts";
 
-export const TOOL_LIMITS = { title: 120, description: 500, relevance: 600, nextAction: 400, reason: 300, quote: 300, note: 1500, handoff: 4000, page: 24_000, message: 6000, createsPerLook: 8 };
+export const TOOL_LIMITS = { title: 120, description: 500, relevance: 600, nextAction: 400, reason: 300, quote: 300, note: 1500, mention: 600, handoff: 4000, page: 24_000, message: 6000, createsPerLook: 8, mentions: 10 };
 
 const READ = ["list_chats", "find_messages", "read_chat", "find_memories", "list_opportunities"];
 const KEEP = ["add_opportunity", "update_opportunity", "close_opportunity", "edit_notes", "look_again", "cancel_look"];
 /** Every tool that is a bot's own. */
-export const BOT_TOOLS: ReadonlySet<string> = new Set([...READ, ...KEEP, "save_notes", "tell_owner", "show_opportunity", "suggest_handoff"]);
+export const BOT_TOOLS: ReadonlySet<string> = new Set([...READ, ...KEEP, "save_notes", "tell_owner", "mention_later", "mention_settled", "bring_up", "show_opportunity", "suggest_handoff"]);
 /** What updates a bot's notes: allowed also when a look must stop, so it keeps what it learned. */
 export const NOTE_TOOLS = ["edit_notes", "save_notes"];
 
 /** The tools of a bot's chat, and of its background looks. The chat never writes all the notes: the owner is waiting. */
 export function botToolNames(kind: "chat" | "work", bot: Pick<BotRow, "reach_out" | "notes">): string[] {
-	return kind === "chat" ? [...READ, ...KEEP, "show_opportunity", "suggest_handoff"] : [...READ, ...KEEP, ...(mayRewrite(bot.notes) ? ["save_notes"] : []), ...(bot.reach_out === 1 ? ["tell_owner"] : [])];
+	return kind === "chat" ? [...READ, ...KEEP, "bring_up", "show_opportunity", "suggest_handoff"] : [...READ, ...KEEP, "mention_later", "mention_settled", ...(mayRewrite(bot.notes) ? ["save_notes"] : []), ...(bot.reach_out === 1 ? ["tell_owner"] : [])];
 }
 
 const out = (text: string) => ({ output: [{ type: "text" as const, text }] });
@@ -390,6 +390,59 @@ export function botsFeature(late: LateServices): Feature {
 		},
 	});
 
+	/** The ids as they stand on the bot's list, each once. */
+	const onList = (bot: BotRow, ids: readonly string[] | undefined): string[] => {
+		const all = [...new Set(ids ?? [])];
+		for (const id of all) if (!late.bots().store.opportunity(bot.id, id)) throw new OpportunityError(`no opportunity ${id} on your list`);
+		return all;
+	};
+
+	const mention = defineTool({
+		name: "mention_later",
+		description: "Keep something to bring up the next time the owner writes to you, without a buzz: worth their knowing, but it can wait. Your chat brings it up then, in its own words. mention_settled takes one back.",
+		parameters: Type.Object({ note: Type.String({ description: `What to say, with the facts and dates that matter (at most ${TOOL_LIMITS.mention} characters). The chat gets nothing else` }), opportunities: Type.Optional(Type.Array(Type.String(), { description: "The ids on your list it is about" })) }),
+		execute: async (args, api) => {
+			const { bot, cycle } = caller(api.conversationId as number);
+			if (cycle === null) throw new Error("this look is over");
+			if (args.note.trim().length > TOOL_LIMITS.mention) throw new Error(`that is ${args.note.trim().length} characters; say it in under ${TOOL_LIMITS.mention}`);
+			const note = clean(args.note, TOOL_LIMITS.mention);
+			if (!note) throw new Error("say what to bring up");
+			const ids = onList(bot, args.opportunities);
+			const { store } = late.bots();
+			const waiting = store.mentions(bot.id);
+			const same = waiting.find((m) => squash(m.note) === squash(note));
+			if (same) throw new Error(`that is already waiting, as ${same.id}`);
+			if (waiting.length >= TOOL_LIMITS.mentions) throw new Error(`${TOOL_LIMITS.mentions} things are waiting already, which is the most; settle what no longer matters${bot.reach_out === 1 ? ", or write to them with what does" : ""}`);
+			const m = store.mention(bot.id, note, ids);
+			return out(`Kept as ${m.id}. It comes up when they next write to you.`);
+		},
+	});
+
+	const settled = defineTool({
+		name: "mention_settled",
+		description: "Take off something that waits until the owner writes: said, when it was in what you just wrote to them; or not, when it is no longer true or worth it.",
+		parameters: Type.Object({ id: Type.Number({ description: "Its number" }), said: Type.Boolean({ description: "Whether they have it from you now" }) }),
+		execute: async (args, api) => {
+			const { bot } = caller(api.conversationId as number);
+			const m = late.bots().store.settleMention(bot.id, args.id, args.said);
+			return out(`${args.said ? "Said" : "Dropped"}: ${m.note}`);
+		},
+	});
+
+	// Handed over and taken off in one: a model that has the notes in view says them and forgets to take them off.
+	const bringUp = defineTool({
+		name: "bring_up",
+		description: "What your looks kept for the next time the owner writes. You get it once, to bring up in the answer you are writing: a sentence or two each, after what they asked. Leave it for another time when this is not the moment.",
+		parameters: Type.Object({}),
+		execute: async (_args, api) => {
+			const { bot } = caller(api.conversationId as number);
+			const { store } = late.bots();
+			const waiting = store.mentions(bot.id);
+			for (const m of waiting) store.settleMention(bot.id, m.id, true);
+			return out(waiting.length ? `Write one answer now: first what they asked, in full, then these, unless one is no longer true:\n${waiting.map((m) => `- Kept ${when(m.at, tz)}: ${m.note}`).join("\n")}` : "Nothing is waiting.");
+		},
+	});
+
 	const card = (c: BotCard, text: string) => ({ output: [{ type: "text" as const, text }], details: { card: c } as never });
 
 	const show = defineTool({
@@ -421,7 +474,7 @@ export function botsFeature(late: LateServices): Feature {
 		},
 	});
 
-	const tools = [listChats, findMessages, readChat, findMemories, add, update, close, list, changeNotes, saveNotes, lookAgain, cancelLook, tell, show, handoff] as ToolRegistration[];
+	const tools = [listChats, findMessages, readChat, findMemories, add, update, close, list, changeNotes, saveNotes, lookAgain, cancelLook, tell, mention, settled, bringUp, show, handoff] as ToolRegistration[];
 	return {
 		bots: tools,
 		extensions: [

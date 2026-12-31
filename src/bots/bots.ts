@@ -28,6 +28,7 @@ import type { AppDb } from "../store/db.ts";
 import { BotError, type BotInput, BotSettings, distinctHue, LIMITS } from "./settings.ts";
 import { identityPrompt, lookPrompt, statePrompt, TELL_HEADER, TELLING, tellMessage } from "./prompts.ts";
 import type { BotAccess, Where } from "./access.ts";
+import { lookupOf, LOOKS, repeated } from "./looks.ts";
 import type { BotServers, ServerView } from "./servers.ts";
 import { type BotSource, ChatSource, chatRef, type News, parseChatRef } from "./sources.ts";
 import {
@@ -37,6 +38,7 @@ import {
 	BotStore,
 	type CycleRow,
 	EYES,
+	KEEP_CYCLES,
 	type OpportunityRow,
 	type OwnerChange,
 	type LookAhead,
@@ -590,7 +592,7 @@ export class Bots {
 		if (!bot || !profile) return undefined;
 		const where: Where = session.kind === "bot-work" ? "look" : "chat";
 		const writable = this.access.writable(bot, where);
-		return statePrompt({ kind: where === "look" ? "work" : "chat", bot, profile, open: this.store.opportunities(bot.id, "open", 60), closed: this.store.recentlyClosed(bot.id), told: this.store.told(bot.id), servers: this.servers.prompt(bot, (name) => writable.includes(`mcp:${name}`), where === "chat"), builtin: this.access.groupNames(bot, true).map((name) => ({ name, write: writable.includes(name), ...(name === "web" ? { keys: parseList(bot.keys) } : {}) })), ahead: parseAhead(bot), timezone: this.d.timezone });
+		return statePrompt({ kind: where === "look" ? "work" : "chat", bot, profile, open: this.store.opportunities(bot.id, "open", 60), closed: this.store.recentlyClosed(bot.id), told: this.store.told(bot.id), servers: this.servers.prompt(bot, (name) => writable.includes(`mcp:${name}`), where === "chat"), builtin: this.access.groupNames(bot, true).map((name) => ({ name, write: writable.includes(name), ...(name === "web" ? { keys: parseList(bot.keys) } : {}) })), ahead: parseAhead(bot), missing: [...this.access.missing(bot).map((g) => `${g.label}: ${g.description}`), ...this.servers.missing(bot)], mentions: this.store.mentions(bot.id), looks: where === "chat" ? this.store.finished(bot.id, LOOKS.inChat) : [], timezone: this.d.timezone });
 	}
 
 	// ── What a bot may do ───────────────────────────────────────────────────────────────────
@@ -613,6 +615,8 @@ export class Bots {
 		if (!cycle) return "this look is over; reply with one sentence";
 		if (given?.server) this.store.usedServer(cycle.id, given.server);
 		const steps = this.store.step(cycle.id, await this.used(cycle, session.id));
+		const looked = lookupOf(tool, (args ?? {}) as Record<string, unknown>, own);
+		if (looked) this.store.lookedUp(cycle.id, looked, LOOKS.perLook);
 		// Saving its notes is always allowed, so a look that must stop leaves itself what it learned.
 		if (NOTE_TOOLS.includes(tool)) return undefined;
 		if (steps > LIMITS.steps) return `you made ${LIMITS.steps} calls in this look, which is the most; update your notes if something changed, and finish`;
@@ -652,6 +656,13 @@ export class Bots {
 		return [...new Set([bot.profile, ...this.chatAccess(bot).profiles])].map((n) => this.d.profiles.get(n)).filter((p): p is Profile => p !== undefined && !p.remote && !p.isPeer);
 	}
 
+	/** How often it may still write to the owner first, and, when it may not, from when it can again. */
+	private tellsLeft(bot: BotRow, at = this.now()): { left: number; from: number | null } {
+		const told = this.store.told(bot.id, LIMITS.tellsPerDay).filter((m) => m.at > at - DAY);
+		const left = LIMITS.tellsPerDay - told.length;
+		return { left, from: left > 0 ? null : told.at(-1)!.at + DAY };
+	}
+
 	/**
 	 * A look wants to tell the owner something: the bot's chat gets it as a note, and the bot answers there in its own
 	 * words, with the chat's context. That reply is what the owner sees and is notified of (src/notify/push.ts).
@@ -659,7 +670,8 @@ export class Bots {
 	async tell(bot: BotRow, cycleId: number, note: string, ids: readonly string[]): Promise<void> {
 		const at = this.now();
 		if (!bot.reach_out) throw new OpportunityError("the owner does not want you to write first; keep it on your list");
-		if (this.store.toldSince(bot.id, at - DAY) >= LIMITS.tellsPerDay) throw new OpportunityError(`you wrote to the owner ${LIMITS.tellsPerDay} times in the last day, which is the most; keep it on your list`);
+		const { from } = this.tellsLeft(bot, at);
+		if (from !== null) throw new OpportunityError(`you wrote to the owner ${LIMITS.tellsPerDay} times in the last day, which is the most until ${this.hhmm(from)}; keep it for when they write, with mention_later`);
 		for (const id of ids) {
 			const o = this.store.opportunity(bot.id, id);
 			if (!o) throw new OpportunityError(`no opportunity ${id} on your list`);
@@ -798,7 +810,7 @@ export class Bots {
 			const thread = await this.thread(row, LIMITS.thread);
 			// Read again: what was turned on before this look began is counted as told when it finishes (`follow`).
 			const servers = this.servers.fresh(this.store.get(row.id) ?? row);
-			const prompt = lookPrompt({ news: news.items, more: news.more, due, marks: this.store.newMarks(row.id), set, servers, thread, now: start, timezone: this.d.timezone });
+			const prompt = lookPrompt({ news: news.items, more: news.more, due, marks: this.store.newMarks(row.id), set, servers, thread, looks: this.store.finished(row.id, LOOKS.inLook), repeated: repeated(this.store.finished(row.id, KEEP_CYCLES).filter((c) => c.started_at > start - LOOKS.countedS)), ...(row.reach_out ? { tells: this.tellsLeft(row, start) } : {}), now: start, timezone: this.d.timezone });
 			const sub = await engine.submit(work.conversation_id, redact(prompt), { requestId: `bot:${occurrence}`, whenBusy: "followUp", from: { from: { kind: "bot", bot: row.id }, header: "" } });
 			this.store.submitted(cycleId, sub.submissionId);
 			await this.follow(row, cycleId, work, sub.submissionId, run, news.more);

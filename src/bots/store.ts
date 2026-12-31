@@ -127,6 +127,8 @@ export type CycleRow = {
 	/** Tool calls so far, and the MCP servers they read (names). */
 	steps: number;
 	servers: string;
+	/** What it looked up, each once (src/bots/looks.ts). */
+	lookups: string;
 };
 
 export type ActivityKind = "created" | "cycle" | "nothing" | "opportunity.created" | "opportunity.updated" | "opportunity.closed" | "feedback" | "told" | "paused" | "resumed" | "settings" | "error";
@@ -136,6 +138,9 @@ export type CursorUpdate = { source: string; key: string; cursor: string };
 export type Usage = { input: number; output: number; cost: number };
 /** A time the bot wrote to the owner first, from a background look. */
 export type BotMessageRow = { id: number; bot_id: string; cycle_id: number; at: number; note: string; opportunities: string };
+
+/** Something a look kept to bring up the next time the owner writes. */
+export type MentionRow = { id: number; bot_id: string; at: number; note: string; opportunities: string; settled_at: number | null };
 
 export type NewOpportunity = { title: string; description: string; relevance: string; nextAction: string; priority: Priority; evidence: Evidence[]; reviewAt?: number; expiresAt?: number };
 export type OpportunityPatch = { title?: string; description?: string; relevance?: string; nextAction?: string; priority?: Priority; status?: "active"; evidence?: Evidence[]; reviewAt?: number; expiresAt?: number };
@@ -148,8 +153,17 @@ export const KEEP_ACTIVITY = 500;
 export const CLOSED_MEMORY_S = 30 * 86400;
 /** When an opportunity has no review time of its own, the bot looks at it again after this. */
 export const DEFAULT_REVIEW_S = 7 * 86400;
+/** One with an end comes back this long before it, so that it does not run out unseen. */
+export const LAST_CALL_S = 86400;
+/** How long something kept for the owner waits for them to write. */
+export const MENTION_S = 14 * 86400;
 
 const now = () => Date.now() / 1000;
+
+function reviewBefore(review: number | null, expires: number | null, at: number): number | null {
+	const lastCall = expires === null ? 0 : expires - LAST_CALL_S;
+	return review !== null && lastCall > at ? Math.min(review, lastCall) : review;
+}
 
 export function parseSources(row: Pick<BotRow, "sources">): SourceConfig[] {
 	try {
@@ -321,6 +335,17 @@ export class BotStore {
 		if (!had.includes(server)) this.db.run("UPDATE bot_cycles SET servers = ? WHERE id = ?", JSON.stringify([...had, server]), cycleId);
 	}
 
+	/** Notes what a look looked up; the same thing twice in a look counts once. */
+	lookedUp(cycleId: number, what: string, max: number): void {
+		const had = parseList(this.cycle(cycleId)?.lookups);
+		if (!had.includes(what) && had.length < max) this.db.run("UPDATE bot_cycles SET lookups = ? WHERE id = ?", JSON.stringify([...had, what]), cycleId);
+	}
+
+	/** Its finished looks, newest first. */
+	finished(botId: string, limit: number): CycleRow[] {
+		return this.db.all<CycleRow>("SELECT * FROM bot_cycles WHERE bot_id = ? AND status = 'ok' ORDER BY id DESC LIMIT ?", botId, limit);
+	}
+
 	/** Counts a tool call of a running cycle and records what it has used so far; answers the calls made. */
 	step(cycleId: number, usage: Usage): number {
 		this.db.run("UPDATE bot_cycles SET steps = steps + 1, input_tokens = ?, output_tokens = ?, cost_usd = ? WHERE id = ?", usage.input, usage.output, usage.cost, cycleId);
@@ -347,7 +372,7 @@ export class BotStore {
 			if (status === "ok") {
 				// Reviews that came due were looked at; without a new time they come back in a week.
 				const at = now();
-				this.db.run("UPDATE opportunities SET review_at = ? WHERE bot_id = ? AND status IN ('discovered','active') AND review_at IS NOT NULL AND review_at <= ?", at + DEFAULT_REVIEW_S, c.bot_id, c.started_at);
+				for (const o of this.dueReviews(c.bot_id, c.started_at)) this.db.run("UPDATE opportunities SET review_at = ? WHERE id = ?", reviewBefore(at + DEFAULT_REVIEW_S, o.expires_at, at), o.id);
 				this.moveCursors(c.bot_id, JSON.parse(c.cursors) as CursorUpdate[]);
 				const changed = c.created + c.updated + c.closed > 0;
 				this.activity(c.bot_id, changed ? "cycle" : "nothing", o.summary || (changed ? "Looked through what is new." : "Looked through what is new; nothing worth noting."), null, id);
@@ -447,7 +472,10 @@ export class BotStore {
 				this.db.run("UPDATE opportunities SET status = ?, closed_reason = ?, closed_at = ?, updated_at = ? WHERE id = ?", change.status, reason, at, at, id);
 				this.activity(botId, "opportunity.closed", `${change.status === "dismissed" ? "You dismissed" : "You resolved"} "${o.title}".`, id);
 			}
-			return this.opportunity(botId, id)!;
+			const after = this.opportunity(botId, id)!;
+			// The owner has dealt with it: nothing about it needs bringing up any more.
+			if (open && !OPEN.includes(after.status)) this.db.run("UPDATE bot_mentions SET settled_at = ? WHERE bot_id = ? AND settled_at IS NULL AND EXISTS (SELECT 1 FROM json_each(opportunities) WHERE value = ?)", at, botId, id);
+			return after;
 		});
 	}
 
@@ -464,7 +492,7 @@ export class BotStore {
 			this.db.run(
 				`INSERT INTO opportunities (id, bot_id, title, description, relevance, next_action, priority, status, evidence, review_at, expires_at, created_at, updated_at)
 				 VALUES (?, ?, ?, ?, ?, ?, ?, 'discovered', ?, ?, ?, ?, ?)`,
-				id, botId, o.title, o.description, o.relevance, o.nextAction, o.priority, JSON.stringify(o.evidence), o.reviewAt ?? at + DEFAULT_REVIEW_S, o.expiresAt ?? null, at, at,
+				id, botId, o.title, o.description, o.relevance, o.nextAction, o.priority, JSON.stringify(o.evidence), reviewBefore(o.reviewAt ?? at + DEFAULT_REVIEW_S, o.expiresAt ?? null, at), o.expiresAt ?? null, at, at,
 			);
 			this.counted(cycleId, "created");
 			this.activity(botId, "opportunity.created", `Found: ${o.title}`, id, cycleId);
@@ -489,7 +517,7 @@ export class BotStore {
 			this.db.run(
 				"UPDATE opportunities SET title = ?, description = ?, relevance = ?, next_action = ?, priority = ?, status = ?, evidence = ?, review_at = ?, expires_at = ?, updated_at = ? WHERE id = ?",
 				p.title ?? o.title, p.description ?? o.description, p.relevance ?? o.relevance, p.nextAction ?? o.next_action, p.priority ?? o.priority, p.status ?? o.status, JSON.stringify(evidence),
-				p.reviewAt ?? (o.review_at !== null && o.review_at <= at ? at + DEFAULT_REVIEW_S : o.review_at), p.expiresAt ?? o.expires_at, at, id,
+				reviewBefore(p.reviewAt ?? (o.review_at !== null && o.review_at <= at ? at + DEFAULT_REVIEW_S : o.review_at), p.expiresAt ?? o.expires_at, at), p.expiresAt ?? o.expires_at, at, id,
 			);
 			this.counted(cycleId, "updated");
 			this.activity(botId, "opportunity.updated", `${p.status === "active" && o.status === "discovered" ? "Confirmed" : "Updated"}: ${p.title ?? o.title}`, id, cycleId);
@@ -540,6 +568,30 @@ export class BotStore {
 		return this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM bot_messages WHERE bot_id = ? AND at > ?", botId, since)?.n ?? 0;
 	}
 
+	// ── Kept for the next time the owner writes ─────────────────────────────────────────────
+
+	mention(botId: string, note: string, opportunities: readonly string[]): MentionRow {
+		const r = this.db.run("INSERT INTO bot_mentions (bot_id, at, note, opportunities) VALUES (?, ?, ?, ?)", botId, now(), note, JSON.stringify(opportunities));
+		return this.db.get<MentionRow>("SELECT * FROM bot_mentions WHERE id = ?", r.lastInsertRowid)!;
+	}
+
+	/** What still waits, oldest first. */
+	mentions(botId: string, at = now()): MentionRow[] {
+		return this.db.all<MentionRow>("SELECT * FROM bot_mentions WHERE bot_id = ? AND settled_at IS NULL AND at > ? ORDER BY id", botId, at - MENTION_S);
+	}
+
+	/** Takes one off; `said`: the owner has heard it, and with it of what it was about. */
+	settleMention(botId: string, id: number, said: boolean): MentionRow {
+		return this.db.tx(() => {
+			const m = this.mentions(botId).find((x) => x.id === id);
+			if (!m) throw new OpportunityError(`nothing with the number ${id} is waiting`);
+			const at = now();
+			this.db.run("UPDATE bot_mentions SET settled_at = ? WHERE id = ?", at, id);
+			if (said) for (const o of parseList(m.opportunities)) this.db.run("UPDATE opportunities SET told_at = ? WHERE bot_id = ? AND id = ?", at, botId, o);
+			return m;
+		});
+	}
+
 	// ── Activity ────────────────────────────────────────────────────────────────────────────
 
 	activity(botId: string, kind: ActivityKind, text: string, opportunityId: string | null = null, cycleId: number | null = null): void {
@@ -555,6 +607,7 @@ export class BotStore {
 	}
 
 	private trim(botId: string): void {
+		this.db.run("DELETE FROM bot_mentions WHERE bot_id = ? AND (settled_at IS NOT NULL OR at <= ?)", botId, now() - MENTION_S);
 		this.db.run("DELETE FROM bot_cycles WHERE bot_id = ? AND id NOT IN (SELECT id FROM bot_cycles WHERE bot_id = ? ORDER BY id DESC LIMIT ?)", botId, botId, KEEP_CYCLES);
 		this.db.run("DELETE FROM bot_activity WHERE bot_id = ? AND id NOT IN (SELECT id FROM bot_activity WHERE bot_id = ? ORDER BY id DESC LIMIT ?)", botId, botId, KEEP_ACTIVITY);
 	}

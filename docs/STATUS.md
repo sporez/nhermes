@@ -773,12 +773,33 @@ memory saved before is marked with its bot on upgrade (`test/store/migrations.te
 Pinned memories: they share a limit in the prompt, and one that did not fit was left out, with all after it, without a word (found
 on a deployed gateway with two of about 1,400 characters and a limit of 2,500). It is 6,000 now, one too long no longer keeps out the
 next, and the prompt names what is left out.
+What its looks hand on, `test/bots/looks.test.ts` (2026-12-30): a look is told how the last ones ended and what three or more of
+them looked up, never with a secret in it; something can wait for the next time the owner writes, also for a bot that may not write
+first, is handed to the chat once, and goes away when the owner closes what it was about; at 12 messages in 24 hours a look is told
+until when; a bot is told which tools it does not have; an item with an end comes back the day before it.
 MCP servers for bots, `test/bots/servers.test.ts`: none by default; only read-only tools are offered, checked again at
 every call (a mark, a server or its address changed during a look); a known secret is never sent; an outside server needs the
 owner's word; what a server said is evidence only when it said it; an offline server fails no look; looks the bot sets itself and
 takes back, its usual looks going on beside them, a server just turned on told to one look, and no model call without a server and news. The search index, its access rules,
 redaction and deletion: `test/core/chat-index.test.ts`. The client API: `test/api/bots.test.ts`, recorded by
 `scripts/api-fixtures.ts`.
+
+Live (2026-12-30, throwaway gateways with invented chats and a fake server, `glm-5.2` at medium thinking), these instructions
+beside the ones before them, a few runs of each case
+while the wording was tuned (45 finished, 7 were cut off by the script's time limit). Asked to watch a page it had no tool for, a look let the owner know in 4 of 4 runs
+with the final wording, and in none of 4 before. What was kept for later came up after the owner's question and was taken off (3 of 3), and was
+left alone while they had a burst pipe (2 of 2). A look did not check again what the last nine had (3 of 3), but did when the owner had
+asked it to watch that, and wrote to them (3 of 3). A quiet day stayed quiet (4 of 4). Told that a profile handles fare alerts now, the bot kept the insurance deadline
+of the same trip every time, but in 1 of 3 runs also dropped the choice between two flights, and said so. Two faults found and fixed on
+the way: it said what waited and forgot to take it off, and it brought it up during the burst pipe.
+
+Live (2026-12-31, the same cases, `openai-codex/gpt-6.2-sol`, every run read and judged): 24 of 30 runs were good, and 4 of 16 with the
+instructions before them. Asked in the chat to watch something it had no tool for, the bot said it could not, but in 0 of 3 runs named
+what to turn on: one line told it to, another forbade tool names. With that and three smaller lines corrected (the owner's question is
+answered before what waited, a watch it could not keep is reported once, an overdue reminder waits instead of buzzing), 32 of 32 were
+good, two to four runs of each case. After two last corrections (a watch it could not keep stays in its
+notes until its time is over; no function names on the list) 15 of 16 were good; in the other a look searched the chats once more for
+something the looks before it had not found. Not yet run on a deployed gateway.
 
 Live (2026-12-21, the owner's main gateway, `xai/grok-4.7`), with the first version, one tool-free completion per look: three
 bots (from the profiles main, ops and ha) each found a real open follow-up, with evidence quoted from the chats. The version

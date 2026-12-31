@@ -113,6 +113,16 @@ export class BotServers {
 		return lines.length ? lines.join("\n") : undefined;
 	}
 
+	/** The servers it does not have, a line each, with why: not turned on for it, or not to be used now. */
+	missing(bot: BotRow): string[] {
+		const has = this.view(bot);
+		const off = this.all().filter((s) => s.enabled && !has.some((h) => h.name === s.name));
+		return [
+			...has.flatMap((s) => (s.problem ? [`${s.name} (server), turned on for you but not usable: ${s.problem}`] : s.state === "offline" ? [`${s.name} (server), turned on for you but offline now`] : [])),
+			...off.map((s) => `${s.name} (server)${s.description ? `: ${JSON.stringify(s.description)}` : ""}`),
+		];
+	}
+
 	async choices(): Promise<ServerChoice[]> {
 		return Promise.all(
 			this.all().map(async (s) => ({

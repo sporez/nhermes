@@ -468,7 +468,7 @@ which is what a bot may change (`src/memory/memory.ts`).
 - **Two Durable conversations per bot**, both sessions with `bot_id`: its one ongoing chat with the owner (kind `bot`) and
   its background looks (kind `bot-work`, reset before each). They share the bot's notes and list, never their transcripts.
   `Sessions` asks `Bots.agent` instead of `agentFor` for their model and tools; the persona section is `identityPrompt`,
-  and a second section, `bot-state`, carries what changes: focus, notes, the list, and what the owner was last told.
+  and a second section, `bot-state`, carries what changes: focus, notes, the list, what the owner was last told, and which tools the bot does not have.
 - **Heartbeat** (`bots.ts`): one timer in the gateway process (30 s) picks due, enabled bots, one look at a time. A due
   look waits while any chat runs (at most 15 minutes); a bot over its rolling-day budget sleeps until it frees.
 - **What is new** (`sources.ts`): a `BotSource` lists what changed since its cursors, a line per chat and never the
@@ -478,7 +478,7 @@ which is what a bot may change (`src/memory/memory.ts`).
   own read-only tools; the prompt stays the same size however much data there is.
 - **Tools.** Its own (`tools.ts`): list, search and read the chats it may read, its own always among them, search its profile's memories, keep its list and
   notes (`notes.ts`: by the line, since writing them all takes a model most of a minute; all of them only in a look, when there
-  are none or they grew too long); in a look `tell_owner`, in the chat `show_opportunity`, `suggest_handoff` and what every chat has
+  are none or they grew too long); in a look `tell_owner`, `mention_later` and `mention_settled`, in the chat `bring_up`, `show_opportunity`, `suggest_handoff` and what every chat has
   (`wake_me`, `ask`, `show`). They are in no tool group, so no profile gets them. Everything else is the owner's choice from the
   same tool groups and MCP servers profiles have. Evidence must name a message the bot may read (in its own chat, one the owner wrote); a quote not in it is
   replaced by the message.
@@ -491,7 +491,13 @@ which is what a bot may change (`src/memory/memory.ts`).
 - **Writing first**: `tell_owner` posts a note into the bot's chat as a submission (`user.from` kind `bot`), and the bot
   answers there with that chat's context, so what the owner reads is one voice. For that one turn the chat has neither notes,
   list nor tools: the look is still going and may have noted already that the owner was told. `bot_messages` records it: once per look,
-  at most 4 a day, not the same thing again within a day, and the bot is told whether its last message was seen.
+  at most 12 a day, not the same thing again within a day, and the bot is told how many are left and whether its last message was seen.
+- **What can wait** (`bot_mentions`): a look keeps it with `mention_later`, also when the bot may not write first. The chat's prompt says
+  only that something waits; `bring_up` hands it over and takes it off in one. It goes away after two weeks, or when the owner
+  closes the item it was about.
+- **What a look knows of the ones before** (`looks.ts`): how its last 12 ended, in their own closing words, and what it looked up in
+  three or more looks of the last two days, which the gateway records at the guard (`bot_cycles.lookups`: the words searched for, or
+  the site, never a result). The chat is told how the last 5 ended.
 - **Reliability**: an occurrence key per look (`bot_cycles.occurrence`, unique); Durable carries on a look a restart cut
   off and the gateway follows it again; its cursors, kept with the cycle, move only when it finishes; pausing or deleting
   aborts it (`cancelled`); failures back off from 5 minutes to 6 hours and show as an error after three; provider error text
