@@ -776,7 +776,8 @@ next, and the prompt names what is left out.
 What its looks hand on, `test/bots/looks.test.ts` (2026-12-30): a look is told how the last ones ended and what three or more of
 them looked up, never with a secret in it; something can wait for the next time the owner writes, also for a bot that may not write
 first, is handed to the chat once, and goes away when the owner closes what it was about; at 12 messages in 24 hours a look is told
-until when; a bot is told which tools it does not have; an item with an end comes back the day before it.
+until when; a bot is told which tools it does not have, and not that it lacks `wake_me`, which its chat always has
+(`test/bots/access.test.ts`); an item with an end comes back the day before it.
 MCP servers for bots, `test/bots/servers.test.ts`: none by default; only read-only tools are offered, checked again at
 every call (a mark, a server or its address changed during a look); a known secret is never sent; an outside server needs the
 owner's word; what a server said is evidence only when it said it; an offline server fails no look; looks the bot sets itself and

@@ -26,6 +26,11 @@ const FOR_BOTS: Record<string, { description: string; changes: string }> = {
 		description: "Go through its own memories, its profile's and shared spaces', and the chats it may read. With this off it can still search all of those.",
 		changes: "Save memories: to its own, or to its profile's or a shared space when that fits better. It can change and delete only what it saved.",
 	},
+	// Its chat always has wake_me and wake_cancel (Bots' chatTools): named here, a bot without this group believes it lacks them.
+	schedule: {
+		description: "See the scheduled tasks and how their runs went: schedule_list, schedule_history. With this off it can still be woken later in its own chat.",
+		changes: "Make, change, run and delete scheduled tasks.",
+	},
 };
 
 export type BuiltinChoice = { name: string; label: string; description: string; changes: string | null; outside: boolean; readable: string[]; writable: string[] };

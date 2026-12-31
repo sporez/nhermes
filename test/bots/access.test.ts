@@ -147,6 +147,21 @@ test("a wake-up for a server's event is the chat going on: it may change things 
 	}
 });
 
+test("a bot without Scheduled Tasks is not told that it cannot be woken in its chat", async () => {
+	const s = await setup();
+	try {
+		await s.say(reply("On it."));
+		const { tools } = await s.core.engine.agentModel(s.core.sessions.require(s.chat).conversation_id);
+		assert.ok(tools.includes("wake_me") && tools.includes("wake_cancel"));
+		const missing = /## What you do not have(.*?)## /.exec(s.prompts[0]!)?.[1] ?? "";
+		assert.match(missing, /- Scheduled Tasks: .*schedule_list/);
+		assert.match(missing, /A tool you were given works/);
+		assert.doesNotMatch(missing, /wake_/);
+	} finally {
+		await s.close();
+	}
+});
+
 test("a bot says it is replying from the start of an answer to its end, also when nobody has its chat open", async () => {
 	const s = await setup();
 	try {

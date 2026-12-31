@@ -77,6 +77,8 @@ since the gateways, their members and the app update together.
   what they keep looking up, counted by the gateway, not by the bot.
 - **What it cannot see, it says** (2026-12-30). Asked to watch for something it had no tool for, a bot looked for the tool nine times
   and told nobody. Now its prompt lists what the gateway has that is not turned on for it.
+  That list named `wake_me` under Scheduled Tasks, and a bot that has it in every chat stopped following its work and asked for
+  the group to be turned on; since 2026-12-31 it does not, and says that a tool the bot was given works.
 - **Words, not meaning.** The index matches words and their forms. If real searches miss too much, a local embedding model
   can be added beside it.
 

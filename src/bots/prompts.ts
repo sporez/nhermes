@@ -169,7 +169,7 @@ export function statePrompt(s: BotStatePrompt): string {
 		);
 	}
 	if (s.builtin?.length) out.push("", "## Your other tools", ...s.builtin.map((g) => `- ${g.name}: ${g.write ? "you may make changes with it" : "to read only"}${g.keys?.length ? `; the keys you have for http_request, by name: ${g.keys.map((k) => `{{secret:${k}}}`).join(", ")}` : ""}`));
-	if (s.missing?.length) out.push("", "## What you do not have", "Do not search for these: only the owner can turn them on, in your settings. When something they want needs one, tell them which, by name; otherwise leave it out.", ...s.missing.map((m) => `- ${m}`));
+	if (s.missing?.length) out.push("", "## What you do not have", "Do not search for these: only the owner can turn them on, in your settings. When something they want needs one, tell them which, by name; otherwise leave it out. A tool you were given works, also when one of these names it.", ...s.missing.map((m) => `- ${m}`));
 	out.push("", "## Your notes", s.bot.notes.trim() || "(none yet)");
 	if (looking && s.bot.notes.trim() && mayRewrite(s.bot.notes)) out.push("", `Your notes are ${s.bot.notes.length} characters, which is too long. Clean them up in this look: write them again with save_notes, once, in at most ${NOTES.aim} characters. First move what belongs to something on your list into its entry.`);
 	out.push("", "## Your list: open opportunities", s.open.length ? s.open.map((o) => opportunityLine(o, tz, looking)).join("\n") : "(none)");
