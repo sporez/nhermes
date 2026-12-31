@@ -511,11 +511,11 @@ is an absolute http(s) address). Its card is "Page". A failed fetch keeps the da
 
 The profile picks the most specific card there is: the tool's own card (`show {from}` on a result whose line names it),
 then the generic List or Facts card of a result's shape (also `from`), then a card it builds (`show {card}`: `weather`
-for the conditions or forecast somewhere, `chart` for numbers, then `list`, `facts` or `links`), then `html` for a diagram or layout nothing else fits, else words
+for the conditions or forecast somewhere, `email` for a draft of one, `chart` for numbers, then `list`, `facts` or `links`), then `html` for a diagram or layout nothing else fits, else words
 only. The gateway enforces one part: a built `list` or `links` card whose item titles repeat a result that offered
 a handle (at least 2 titles, and at least half) is refused with the handle to use. `show` takes exactly one of
 `from` and `card`. Fixtures: `turns-card.json` from `scripts/api-fixtures.ts` holds a result card, a `list`, a
-`schedule_list` result card, a `chart`, an `html` card, an `image` card, a `space` card and a `weather` card; `space-view.json` is
+`schedule_list` result card, a `chart`, an `html` card, an `image` card, a `space` card, a `weather` card and an `email` card; `space-view.json` is
 that space's `sessions.viewSpace` answer.
 
 ```json
@@ -530,7 +530,7 @@ that space's `sessions.viewSpace` answer.
   profile to some of the items; then `filtered` is `true`, and counts or "more" flags in `data` describe the whole
   result, not the card (absent when the result is whole). `caption` is one line written by the profile: show it where the client cannot draw the
   card (an unknown `source.name`, a notification, an accessibility label).
-- `kind: "weather"`, `"list"`, `"facts"`, `"links"`, `"chart"` and `"html"` are cards the profile built itself with `show {card}` from what it found (a
+- `kind: "weather"`, `"email"`, `"list"`, `"facts"`, `"links"`, `"chart"` and `"html"` are cards the profile built itself with `show {card}` from what it found (a
   search, a command, several sources). They have no `source`; `data` is the card, without its kind. Strings are
   trimmed and cut (titles at 200 characters, everything else at 500); addresses are http(s) only. Text fallback:
   the caption, as for every card.
@@ -547,6 +547,11 @@ that space's `sessions.viewSpace` answer.
     `condition` is a few words ("Partly Cloudy", "Heavy Rain"). Times are RFC 3339 with an offset (the gateway turns
     a local time the profile gave into one, with `timeZone`), dates `YYYY-MM-DD`, percentages whole numbers from 0 to
     100, and a day's `high` is never below its `low`.
+  - `email`: `{"to"?, "cc"?, "subject", "body", "reply"?}`: an email the profile wrote for the owner, who copies it and sends it
+    from their own mail app: the gateway has no way to send one. `to` and `cc` are up to 20 strings each, a name with its address
+    (`Dana Whitcomb <dana@example.com>`) or whichever the profile knows. `body` is plain text with its line breaks, at most 20,000
+    characters. `reply` is `true` when it answers an email the owner received. Nothing of it is cut: what is too long is
+    refused. A change the owner asks for in the chat comes back as a new card with the whole email.
   - `list`: `{"title", "subtitle"?, "items": [{"title", "detail"?, "url"?, "done"?}]}`, 1 to 50 items. `done`
     (a boolean) shows a check state; absent for a plain list.
   - `facts`: `{"title", "subtitle"?, "rows": [{"label", "value"}]}`, 1 to 30 rows.

@@ -3,11 +3,11 @@
 // kept. Usage: node scripts/api-fixtures.ts <output folder>. One JSON file per answer, and `events.jsonl` with
 // the socket frames of a turn that streams, reasons, calls a tool, asks for an approval and finishes;
 // `events-card.jsonl` is a turn that reads a list and shows it as a card; `turns-card.json` holds that turn and
-// seven more in the same chat: a card the profile built (`list`), a scheduler result shown (`schedule_list`), a `chart`,
+// eight more in the same chat: a card the profile built (`list`), a scheduler result shown (`schedule_list`), a `chart`,
 // an `html` card, an `image` card (a screenshot, kept as an attachment), a `space` card (a space to watch,
 // whose view `space-view.json` is; the space is a stand-in, its viewer never opened; `spaces.json` lists the
-// profile's open spaces and `event-spaces-changed.json` is the event the chat got when it opened) and a `weather`
-// card the profile built;
+// profile's open spaces and `event-spaces-changed.json` is the event the chat got when it opened), a `weather`
+// card and an `email` card the profile built;
 // `events-question.jsonl` and `turns-question.json` a turn that asks the owner a question and carries on with
 // the answer (`approvals-question.json`, `subscribe-question.json` while it waits), and `submit-answered.json` a
 // typed reply taken as a question's answer. Secret requests: `approvals-secret-site.json` (a login for a site) and
@@ -305,7 +305,7 @@ try {
 	writeFileSync(join(out, "events-card.jsonl"), `${app.events.slice(before).filter((e) => e.sessionId === cardChat.id).map((e) => JSON.stringify(e)).join("\n")}\n`);
 
 	// More turns in the same chat: a card the profile builds, a scheduler result shown, a chart, an html card, a picture,
-	// a space and a weather card.
+	// a space, a weather card and an email.
 	const finishedTurns = () => app.events.filter((e) => e.event === "turn.finished" && e.sessionId === cardChat.id).length;
 	const turn = async (text: string, requestId: string, responses: ReturnType<typeof fauxAssistantMessage>[]) => {
 		a.faux.setResponses([...responses, nothing]);
@@ -361,6 +361,20 @@ try {
 				source: { name: "Open-Meteo", url: "https://example.com/weather" },
 			},
 			"Partly cloudy and 19° in Lisbon",
+		),
+	]);
+	await turn("Find Dana's email and draft a reply", "fixture-2h", [
+		shows(
+			"Dana asks whether Thursday still works.",
+			{
+				kind: "email",
+				to: ["Dana Whitcomb <dana@example.com>"],
+				cc: ["marcus@example.net"],
+				subject: "Re: Site visit on Thursday",
+				body: "Hi Dana,\n\nThursday still works. Could we make it 2:30?\n\nSam",
+				reply: true,
+			},
+			"Reply to Dana about Thursday",
 		),
 	]);
 	save("turns-card.json", await a.api(`GET /sessions/${cardChat.id}/turns`));

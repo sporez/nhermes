@@ -14,6 +14,7 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 const str = (v: unknown): string => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : "");
 const objs = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : []);
 const lines = (...parts: string[]): string => parts.filter(Boolean).join("\n");
+const people = (v: unknown): string => (Array.isArray(v) ? v.map(str).filter(Boolean).join(", ") : "");
 
 const listLine = (i: Obj): string => {
 	const done = typeof i.done === "boolean" ? (i.done ? "[x] " : "[ ] ") : "";
@@ -39,6 +40,10 @@ function contents(kind: string, data: unknown): string {
 			return lines(head, ...objs(d.rows).map((r) => `- ${str(r.label)}: ${str(r.value)}`));
 		case "chart":
 			return lines(head, chartLines(d));
+		case "email": {
+			const [to, cc, subject] = [people(d.to), people(d.cc), str(d.subject)];
+			return [lines(to && `To: ${to}`, cc && `Cc: ${cc}`, subject && `Subject: ${subject}`), str(d.body)].filter(Boolean).join("\n\n");
+		}
 		case "html":
 			// A drawing's labels are its words; htmlToText leaves drawings out, as it should for a web page.
 			return lines(head, htmlToText(str(d.html).replace(/<\/?svg\b[^>]*>/gi, "").replace(/<\/(text|title|desc)>/gi, "\n")));

@@ -381,6 +381,34 @@ test("show {card} builds a list, facts, links or weather card with no source, an
 	}
 });
 
+test("show {card} keeps an email whole, with its line breaks, and refuses one it would have to cut", async () => {
+	const s = await setup();
+	try {
+		const email = { kind: "email", to: ["  Dana   Whitcomb <dana@example.com> ", ""], cc: [], subject: " Re:  Site visit ", body: "\r\nHi Dana,  \r\n\r\n\r\n\r\nThursday works.\n\nSam\n", reply: true };
+		const r = await shown(s, [showMsg(email)]);
+		const card = r.items.find((i) => i.type === "card") as { kind: string; data: unknown };
+		assert.deepEqual([card.kind, card.data], ["email", { to: ["Dana Whitcomb <dana@example.com>"], subject: "Re: Site visit", body: "Hi Dana,\n\nThursday works.\n\nSam", reply: true }]);
+
+		const long = "word ".repeat(1000).trim();
+		const whole = await shown(s, [showMsg({ kind: "email", subject: "Long", body: long, reply: false })]);
+		assert.deepEqual((whole.items.find((i) => i.type === "card") as { data: unknown }).data, { subject: "Long", body: long }, "5,000 characters stay as they are");
+
+		const refused = async (card: Record<string, unknown>) => {
+			const r = await shown(s, [showMsg({ kind: "email", subject: "Hi", body: "Hello", ...card }), fauxAssistantMessage([fauxText("ok")])]);
+			assert.ok(!r.items.some((i) => i.type === "card"), "no card");
+			return resultText(r.events, "call_show");
+		};
+		assert.match(await refused({ subject: "  " }), /subject needs some text/);
+		assert.match(await refused({ subject: "s".repeat(201) }), /over 200 characters/);
+		assert.match(await refused({ body: "\n \n" }), /body needs some text/);
+		assert.match(await refused({ body: "b".repeat(20_001) }), /over 20000 characters/);
+		assert.match(await refused({ to: Array.from({ length: 21 }, (_, i) => `p${i}@example.com`) }), /at most 20 people in to/);
+		assert.match(await refused({ cc: [`${"a@example.com, ".repeat(20)}`] }), /one name or address in each/);
+	} finally {
+		await s.cleanup();
+	}
+});
+
 test("show {card} cuts over-long text and refuses wrong shapes, non-http addresses, too many items and a card that is also a handle", async () => {
 	const s = await setup();
 	try {

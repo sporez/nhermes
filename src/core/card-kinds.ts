@@ -20,9 +20,11 @@ export const MAX_HOURS = 48;
 export const MAX_DAYS = 15;
 export const MAX_ALERTS = 5;
 export const MAX_CONDITION = 60;
+export const MAX_RECIPIENTS = 20;
+export const MAX_EMAIL_TEXT = 20_000;
 
 /** The kinds a profile can build. */
-export const BUILT_KINDS = ["weather", "list", "facts", "links", "chart", "html", "image"] as const;
+export const BUILT_KINDS = ["weather", "email", "list", "facts", "links", "chart", "html", "image"] as const;
 export type BuiltKind = (typeof BUILT_KINDS)[number];
 
 const str = (description: string) => Type.String({ description });
@@ -64,6 +66,17 @@ export const CARD_SCHEMA = Type.Union([
 			source: Type.Optional(Type.Object({ name: str("Who the forecast is from"), url: Type.Optional(Type.String()) })),
 		},
 		{ description: "The conditions and forecast for a place: current, hourly or daily, or several. Always this for weather" },
+	),
+	Type.Object(
+		{
+			kind: Type.Literal("email"),
+			to: Type.Optional(Type.Array(Type.String(), { description: `Who it is for, each a name with the address (Dana Whitcomb <dana@example.com>), or whichever you know; never a guessed address. Up to ${MAX_RECIPIENTS}` })),
+			cc: Type.Optional(Type.Array(Type.String(), { description: "Who gets a copy, written the same way" })),
+			subject: str("The subject line; for a reply, the original's with Re:"),
+			body: str("The whole email as it would be sent, from greeting to sign-off: plain text with a blank line between paragraphs, no Markdown. Written as the owner. Nothing to you or about you in it"),
+			reply: Type.Optional(Type.Boolean({ description: "true when it answers an email the owner received" })),
+		},
+		{ description: "An email you wrote for the owner, who changes it, copies it and sends it themselves. Always this for a draft of an email, one card for each email. After a change they ask for, show the whole email again" },
 	),
 	Type.Object(
 		{
@@ -169,6 +182,7 @@ export function buildCard(raw: unknown): { kind: BuiltKind; data: Obj } {
 	if (!isObj(raw)) throw new Error(`card must be an object with a kind: ${BUILT_KINDS.join(", ")}.`);
 	if (raw.kind === "html") return buildHtml(raw);
 	if (raw.kind === "weather") return { kind: "weather", data: buildWeather(raw) };
+	if (raw.kind === "email") return { kind: "email", data: buildEmail(raw) };
 	// The picture itself is read by the show tool (it needs the profile's machine); here only the path is checked.
 	if (raw.kind === "image") return { kind: "image", data: { path: required(raw.path, MAX_URL, "The picture's path") } };
 	const title = required(raw.title, MAX_TITLE, "The card's title");
@@ -388,6 +402,29 @@ function buildWeather(raw: Obj): Obj {
 		alerts: alerts.length ? alerts : undefined,
 		source,
 	});
+}
+
+function recipients(v: unknown, field: string): string[] {
+	if (v === undefined || v === null) return [];
+	if (!Array.isArray(v) || !v.every((e) => typeof e === "string")) throw new Error(`The email's ${field} must be a list of names or addresses.`);
+	const people = (v as string[]).map((e) => e.replace(/\s+/g, " ").trim()).filter(Boolean);
+	if (people.length > MAX_RECIPIENTS) throw new Error(`An email card holds at most ${MAX_RECIPIENTS} people in ${field}; you gave ${people.length}.`);
+	const long = people.find((p) => p.length > MAX_TITLE);
+	if (long) throw new Error(`"${long.slice(0, 40)}…" in the email's ${field} is too long. Give one name or address in each.`);
+	return people;
+}
+
+/** An email the owner will send as their own, so nothing of it is ever cut: what is too long is refused. */
+function buildEmail(raw: Obj): Obj {
+	const subject = typeof raw.subject === "string" ? raw.subject.replace(/\s+/g, " ").trim() : "";
+	if (!subject) throw new Error("The email's subject needs some text.");
+	if (subject.length > MAX_TITLE) throw new Error(`The email's subject is over ${MAX_TITLE} characters. Make it shorter.`);
+	const body = typeof raw.body === "string" ? raw.body.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim() : "";
+	if (!body) throw new Error("The email's body needs some text: the whole email, from greeting to sign-off.");
+	if (body.length > MAX_EMAIL_TEXT) throw new Error(`The email's body is over ${MAX_EMAIL_TEXT} characters. Make it shorter.`);
+	const to = recipients(raw.to, "to");
+	const cc = recipients(raw.cc, "cc");
+	return defined({ to: to.length ? to : undefined, cc: cc.length ? cc : undefined, subject, body, reply: raw.reply === true ? true : undefined });
 }
 
 function buildHtml(raw: Obj): { kind: "html"; data: Obj } {
