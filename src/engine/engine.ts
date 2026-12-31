@@ -30,7 +30,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { type MessageFrom, REQUESTED_USER, userContent, userEntry } from "../core/turns.ts";
+import { type MessageFrom, opensTurn, REQUESTED_USER, userContent, userEntry } from "../core/turns.ts";
 import { logger } from "../log.ts";
 import { withFastFallback } from "../models/fast.ts";
 import { withReplyLimit } from "../models/reply-limit.ts";
@@ -265,22 +265,35 @@ export class Engine {
 		return page.items[0];
 	}
 
+	/** Visible entries newest first, in batches. Both bounds are inclusive. */
+	entriesBackwards(id: ConvId, size: number, bounds: { min?: number; max?: number } = {}) {
+		return this.scan(id, size, { ...bounds, order: "descending" });
+	}
+
+	/** Walk the visible history, including inherited entries and gaps between ids. */
+	async *scan(id: ConvId, size: number, bounds: { min?: number; max?: number; order?: "ascending" | "descending" } = {}) {
+		const conv = await this.conv(id);
+		const query = { order: bounds.order ?? "ascending", minEntryId: bounds.min as EntryRecord["id"] | undefined, maxEntryId: bounds.max as EntryRecord["id"] | undefined };
+		let cursor: Parameters<typeof conv.entries>[2];
+		for (;;) {
+			const page = await conv.entries(query, size, cursor, ctx);
+			yield page.items;
+			if (page.next === undefined) return;
+			cursor = page.next;
+		}
+	}
+
 	/** The entries of the turn an answer (the `answer` of a settled input) ended, oldest first, from its message to the
 	 * answer: a long chat is not read whole for its last turn. */
 	async turnEntries(id: ConvId, answer: number): Promise<EntryRecord[]> {
-		const conv = await this.conv(id);
 		const out: EntryRecord[] = [];
-		let cursor: Parameters<typeof conv.entries>[2];
-		for (;;) {
-			const page = await conv.entries({ maxEntryId: answer as EntryRecord["id"], order: "descending" }, 100, cursor, ctx);
-			for (const e of page.items) {
+		for await (const batch of this.entriesBackwards(id, 100, { max: answer })) {
+			for (const e of batch) {
 				out.push(e);
-				// A compaction's summary is a user message too, but not one that opens a turn.
-				if (e.kind !== "pi.compaction" && (e.model?.[0] as { role?: string } | undefined)?.role === "user") return out.reverse();
+				if (opensTurn(e)) return out.reverse();
 			}
-			if (page.next === undefined) return out.reverse();
-			cursor = page.next;
 		}
+		return out.reverse();
 	}
 
 	/** Stops the run. `background`: also the work it left running in the background (tasks it handed to other profiles,
@@ -304,15 +317,8 @@ export class Engine {
 
 	/** Every entry of the conversation, oldest first. */
 	async entries(id: ConvId): Promise<EntryRecord[]> {
-		const conv = await this.conv(id);
 		const out: EntryRecord[] = [];
-		let cursor: Parameters<typeof conv.entries>[2];
-		for (;;) {
-			const page = await conv.entries({ order: "ascending" }, 500, cursor, ctx);
-			out.push(...page.items);
-			if (page.next === undefined) break;
-			cursor = page.next;
-		}
+		for await (const batch of this.scan(id, 500)) out.push(...batch);
 		return out;
 	}
 
@@ -419,16 +425,11 @@ export class Engine {
 
 	/** The view's entries, with older ones in front when the window starts after the newest user message. */
 	private async backToUser(id: ConvId, view: ConversationView): Promise<readonly EntryRecord[]> {
-		const isUser = (e: EntryRecord) => e.kind !== "pi.compaction" && (e.model?.[0] as { role?: string } | undefined)?.role === "user";
-		if (view.before === undefined || view.entries.some(isUser)) return view.entries;
-		const conv = await this.conv(id);
+		if (view.before === undefined || view.entries.some(opensTurn)) return view.entries;
 		const older: EntryRecord[] = [];
-		let cursor: Parameters<typeof conv.entries>[2];
-		while (older.length < 5000) {
-			const page = await conv.entries({ order: "descending", maxEntryId: view.before }, 200, cursor, ctx);
-			older.push(...page.items);
-			if (page.items.some(isUser) || page.next === undefined) break;
-			cursor = page.next;
+		for await (const batch of this.entriesBackwards(id, 200, { max: view.before })) {
+			older.push(...batch);
+			if (batch.some(opensTurn) || older.length >= 5000) break;
 		}
 		return [...older.reverse(), ...view.entries];
 	}

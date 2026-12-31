@@ -313,15 +313,21 @@ test("following a chat mid-answer: the snapshot holds the partial reply, and lat
 	const c1 = await socket();
 	const sid = await newChat(c1);
 	const long = "word ".repeat(400).trim();
-	faux.setResponses([fauxAssistantMessage([fauxText(long)])]);
+	faux.setResponses([fauxAssistantMessage("Earlier."), fauxAssistantMessage([fauxText(long)])]);
+	await c1.call("sessions.submit", { id: sid, text: "start here" });
+	await c1.waitEvent(finished(sid));
+	const earlier = (await api()<{ items: Turn[] }>(`GET /sessions/${sid}/turns`)).items;
 	await c1.call("sessions.submit", { id: sid, text: "tell me a long story" });
-	await c1.waitEvent((e) => e.event === "item.delta" && e.sessionId === sid);
+	await c1.waitEvent((e) => e.event === "item.delta" && e.sessionId === sid && e.data.turnId !== earlier[0]!.id);
 	await c1.close();
 
 	const c2 = await socket();
-	const snap = await c2.call<{ session: Session; seq: number; turns: { items: Turn[] } }>("sessions.subscribe", { id: sid });
+	const snap = await c2.call<{ session: Session; seq: number; turns: { items: Turn[]; nextCursor: string } }>("sessions.subscribe", { id: sid, limit: 1 });
 	assert.equal(snap.session.running, true);
+	assert.equal(snap.turns.items.length, 1);
 	const turn = snap.turns.items.at(-1)!;
+	assert.equal(snap.turns.nextCursor, turn.id);
+	assert.deepEqual(await c2.call("sessions.turns", { id: sid, cursor: turn.id, limit: 1 }), { items: earlier, nextCursor: null });
 	assert.equal(turn.status, "running");
 	assert.equal(turn.endedAt, null);
 	const partial = turn.items.find((i) => i.type === "text")!;

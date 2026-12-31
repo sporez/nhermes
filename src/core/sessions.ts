@@ -6,6 +6,10 @@ import type { AgentChange, ConvId, Engine, EntryRecord, SubmitOptions, UserInput
 import type { ApprovalMode } from "../config.ts";
 import { logger, redact } from "../log.ts";
 import { AnswerText } from "./answer.ts";
+import { catalogFilter } from "./session-list.ts";
+import { HistoryIndex } from "./history-index.ts";
+import { TurnPages } from "./turn-pages.ts";
+import { cardHandle } from "./cards.ts";
 import { cardText } from "./card-text.ts";
 import type { ChatTitles } from "./chat-titles.ts";
 import type { AppDb } from "../store/db.ts";
@@ -14,7 +18,7 @@ import type { Profile, Profiles } from "./profiles.ts";
 import type { Hub, UsageSummary } from "./events.ts";
 import { type LiveHooks, LiveSession, type OwnerPrompt } from "./live.ts";
 import { projectTranscript, recentToolCalls, textOf, type ToolCallRecord, type TranscriptRow, userPlain } from "./transcript.ts";
-import { projectTurns, type Turn, type TurnItem } from "./turns.ts";
+import { opensTurn, projectTurns, type Turn, type TurnItem } from "./turns.ts";
 
 const log = logger("sessions");
 
@@ -131,6 +135,8 @@ export function autoTitle(prompt: string): string {
 }
 
 export class Sessions {
+	readonly history: HistoryIndex;
+	private readonly pages: TurnPages;
 	private readonly lives = new Map<string, LiveSession>();
 	private readonly byConvCache = new Map<number, string>();
 	private readonly engine: Engine;
@@ -148,6 +154,8 @@ export class Sessions {
 
 	constructor(engine: Engine, db: AppDb, profiles: Profiles, hub: Hub, approvals: Approvals, agentFor: (profile: Profile, scope?: ChatScope) => AgentChange, titles: ChatTitles, modelOutcome?: LiveHooks["onModelOutcome"]) {
 		this.agentFor = agentFor;
+		this.history = new HistoryIndex(db, engine);
+		this.pages = new TurnPages(engine, this.history);
 		this.modelOutcome = modelOutcome;
 		this.titles = titles;
 		this.engine = engine;
@@ -287,40 +295,10 @@ export class Sessions {
 
 	/** One profile's sessions, or (no profile) every profile's. */
 	list(profileName: string | undefined, o: ListOptions): { rows: SessionRow[]; total: number } {
-		const where = ["deleted = 0", "ephemeral = 0"];
-		const params: (string | number)[] = [];
-		if (o.source !== undefined) {
-			where.push("source = ?");
-			params.push(o.source);
-		}
-		if (profileName !== undefined) {
-			where.push("profile = ?");
-			params.push(profileName);
-		}
-		if (o.projectId !== undefined) {
-			where.push("project_id = ?");
-			params.push(o.projectId);
-		}
-		if (o.archived === "exclude") where.push("archived = 0");
-		if (o.archived === "only") where.push("archived = 1");
-		if (o.kinds && o.kinds.length > 0) {
-			where.push(`kind IN (${o.kinds.map(() => "?").join(",")})`);
-			params.push(...o.kinds);
-		}
-		// exceptUnless: sessions listed even though their kind is left out (one waiting for an approval).
-		if (o.exceptKinds && o.exceptKinds.length > 0) {
-			const ids = o.exceptUnless ?? [];
-			where.push(`(kind NOT IN (${o.exceptKinds.map(() => "?").join(",")})${ids.length ? ` OR id IN (${ids.map(() => "?").join(",")})` : ""})`);
-			params.push(...o.exceptKinds, ...ids);
-		}
-		if (o.search) {
-			where.push("(title LIKE ? OR preview LIKE ?)");
-			params.push(`%${o.search}%`, `%${o.search}%`);
-		}
-		const clause = where.join(" AND ");
-		const order = o.order === "recent" ? "pinned DESC, last_active DESC" : "created_at DESC";
+		const { clause, params, scan } = catalogFilter(this.db, profileName, o);
+		const order = o.order === "recent" ? "pinned DESC, last_active DESC, rowid ASC" : "created_at DESC, rowid ASC";
 		const rows = this.db.all<SessionRow>(`SELECT * FROM sessions WHERE ${clause} ORDER BY ${order} LIMIT ? OFFSET ?`, ...params, o.limit, o.offset);
-		const total = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM sessions WHERE ${clause}`, ...params)?.n ?? 0;
+		const total = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM sessions ${scan ? "NOT INDEXED" : ""} WHERE ${clause}`, ...params)?.n ?? 0;
 		return { rows, total };
 	}
 
@@ -427,7 +405,11 @@ export class Sessions {
 
 	/** A kept chat is named from its first owner message, as it would have been then. */
 	private async nameKept(row: SessionRow): Promise<void> {
-		const first = projectTurns(await this.engine.entries(row.conversation_id)).find((t) => t.user && !t.user.from);
+		let first: Turn | undefined;
+		for await (const batch of this.engine.scan(row.conversation_id, 32)) {
+			first = projectTurns(batch).find((t) => t.user && !t.user.from);
+			if (first) break;
+		}
 		const words = first?.user ? userPlain(textOf(first.user.content)) : "";
 		if (!first || !words.trim()) return;
 		const title = autoTitle(redact(words));
@@ -613,6 +595,28 @@ export class Sessions {
 		return { turns: projectTurns(entries, { running: live.running, partial: live.partial() }), running: live.running };
 	}
 
+	/** Re-project only turns containing a matching call, including pending calls and card substitutions. */
+	async toolResult(id: string, itemId: string) {
+		const live = await this.live(id);
+		for await (const call of this.history.calls(live.convId, cardHandle(itemId))) {
+			const entries = await this.engine.turnEntries(live.convId, call);
+			for await (const batch of this.engine.scan(live.convId, 32, { min: call + 1 })) {
+				const next = batch.findIndex(opensTurn);
+				entries.push(...(next < 0 ? batch : batch.slice(0, next + 1)));
+				if (next >= 0) break;
+			}
+			for (const t of projectTurns(entries, { running: live.running })) {
+				for (const item of t.items) if (item.type === "tool" && item.id === itemId) return item;
+			}
+		}
+	}
+
+	/** The newest turns, or those before a visible turn of this chat. */
+	async turnsPage(id: string, cursor: string | undefined, limit: number) {
+		const live = await this.live(id);
+		return this.pages.read(live, limit, cursor);
+	}
+
 	/**
 	 * What a run answered (`answer`: an entry id), for another profile to read: all it wrote around its last cards, and
 	 * what every card it showed says.
@@ -638,9 +642,17 @@ export class Sessions {
 		return projectTurns(entries.filter((e) => e.kind !== "nh.notice")).findLast((t) => t.user)?.items ?? [];
 	}
 
-	/** Every transcript entry of a conversation, oldest first (for tools that look back in their own chat). */
-	entriesOf(convId: ConvId): Promise<EntryRecord[]> {
-		return this.engine.entries(convId);
+	/** Stop the scan when the caller has enough context. */
+	async *newestEntries(convId: ConvId) {
+		for await (const batch of this.engine.entriesBackwards(convId, 64)) yield* batch;
+	}
+
+	/** For the reviewer and recent-chat prompts. User and assistant text are entry-local, including redaction. */
+	async *words(id: string, oldestFirst = false) {
+		const convId = this.require(id).conversation_id;
+		for await (const batch of this.engine.scan(convId, 64, { order: oldestFirst ? "ascending" : "descending" })) {
+			for (const r of projectTranscript(batch)) if (r.role === "user" || r.role === "assistant") yield r;
+		}
 	}
 
 	async rows(id: string): Promise<TranscriptRow[]> {
@@ -649,7 +661,7 @@ export class Sessions {
 
 	/** A chat's last `limit` tool calls, oldest first (src/core/transcript.ts recentToolCalls). */
 	async toolCalls(id: string, limit: number): Promise<ToolCallRecord[]> {
-		return recentToolCalls(await this.engine.entries(this.require(id).conversation_id), limit);
+		return recentToolCalls(await this.history.recentTools(this.require(id).conversation_id, limit), limit);
 	}
 
 	/** Each model call's usage in a chat, with when it happened and on which model (for usage analytics). */
@@ -747,6 +759,7 @@ export class Sessions {
 	private onRunFinished(id: string, text: string, completedOwnerEntry?: number): void {
 		const row = this.get(id);
 		if (!row) return;
+		void this.history.catchUp(row.conversation_id);
 		const preview = text.trim() ? text.replace(/\s+/g, " ").slice(0, 200) : row.preview;
 		// message_count: user prompts and answers in the transcript (two per finished run).
 		this.db.run("UPDATE sessions SET last_active = ?, preview = ?, message_count = message_count + 2 WHERE id = ?", Date.now() / 1000, preview, id);

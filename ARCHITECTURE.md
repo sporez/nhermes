@@ -84,7 +84,8 @@ Durable's extension API, `defineTool`/`hook`/`section`, since that is how tools 
 - `createConversation(profileId, agentConfig)`, `configure(id, change)`, `submit(id, content, requestId, mode)`
   (text, or text and image blocks; pictures are shrunk by Pi Durable's Photon processor, `engine/images.ts`),
   `updateWaiting(id, requestId, change)` (edits the Durable inbox in a single commit, preserving submission identity),
-  `abort(id)`, `entries(id)`, `watch(id, listener)` (events derived per commit from Durable's conversation view, `engine/events.ts`), `usage(id)`.
+  `abort(id)`, `entries(id)`, `entriesBackwards(id, size, bounds)` (batches in a visible entry range),
+  `watch(id, listener)` (events derived per commit from Durable's conversation view, `engine/events.ts`), `usage(id)`.
 - Extensions installed in the registry: core tools (`read/write/edit/bash`), our tool groups, the
   `persona` section (profile instructions + pinned memory + recent chats + skill index), and the `guard` extension whose
   `beforeTool` hook is the approval gate.
@@ -135,8 +136,27 @@ events the client API streams (`turn.started`, `item.started/updated/finished`, 
 history as turns is a pure projection of its entries (`core/turns.ts`) that names turns and items as the
 live projection (`core/live.ts`) does; each run's end is written to the transcript as an `nh.run` entry the
 model never sees, so history knows when and how a turn ended.
-The hub fans them out to subscribers: client sockets following the chat, the scheduler waiting on a job
-run, a delegation waiting for its answer. A client that reconnects to the same process soon gets the chat
+
+For a page of history, `core/turn-pages.ts` reads backwards from the newest entry or the cursor's entry id
+using Durable's conversation index. It collects up to a page of user messages and the entries between them.
+The same projector decides which notices open turns. Only returned turns have their uploads looked up.
+An `nh.run` can land past the next user message. `core/history-index.ts` keeps sparse pointers in
+`app.sqlite` for these records, tool calls and results, and the latest usable summary. The pointers belong to
+one visible conversation, including any inherited entries. Only the engine reads their contents. It walks
+Pi's immutable raw history through the public conversation API, independent of the model's current context.
+A fresh snapshot always reads the current streaming reply.
+
+On upgrade, missing pointers are backfilled in the background, with a checkpoint each batch. Runs advance the
+checkpoint even when no device is following. A lookup finishes any outstanding catch-up for that conversation.
+A first jump during backfill can therefore wait for it. The newest page needs no index. A shorter store that no
+longer has the checkpoint entry invalidates the derived index. Deleting a chat removes its pointers.
+
+The app's catalogue search (`sessions.list`) uses a separate contentless trigram index of titles and previews.
+It narrows selective lookups before applying the existing SQL `LIKE` filters and exact count. Short and broad
+queries can still scan the catalogue. Equal timestamps use row order to keep offset pages stable.
+
+The hub sends chat events to client sockets following the chat, the scheduler waiting on a job
+run and a delegation waiting for its answer. A client that reconnects to the same process soon gets the chat
 events it missed (each carries the chat's `seq`; `src/api/events.ts` keeps the latest 2,000 for 5 minutes
 after the last follower leaves); otherwise `sessions.subscribe` answers with a snapshot (the turns, the
 reply streaming now, open approvals).
@@ -317,10 +337,20 @@ saved list under Sessions.
 **Search index.** `core/chat-index.ts` keeps every message the owner, a profile or a bot wrote in `app.chat_messages` with an
 FTS5 index, by chat and position. It is derived: Durable stays the source of truth, a chat is indexed from where it
 stopped whenever it is newer than its index (at start, when a run ends, and before a search), and it can be rebuilt by
-emptying the two tables. Tool output and reasoning are left out, known secrets are redacted before storing, chats that
-are not kept are never indexed, and a trigger removes a deleted chat's messages. Who may see a chat is decided at each
+emptying the two tables. Checkpoints store both the Durable entry id and the transcript row number, since
+entries can be hidden and ids have gaps. Search indexes the first 50,000 trimmed characters of a message.
+Full reads retrieve the original entry when trimming or clipping changed it. Tool output and reasoning are
+left out, known secrets are redacted before storing, chats that are not kept are never indexed, and a
+trigger removes a deleted chat's messages. Who may see a chat is decided at each
 query with the Recent chats rules; a bot's leave out chats with memory off and take in the shared chats of projects the owner
 opened to bots (`projects.bots_can_read`). A bot's own chat is indexed too, and only that bot may read it. It matches words (and their forms), not meaning.
+
+Exact BM25 ranking visits all matching messages. The first file-backed search starts one worker
+(`core/chat-search.ts`) with a read-only connection to `app.sqlite`. It ranks one query at a time in a read
+transaction and computes snippets only for the winners. At most 32 searches can be outstanding. The gateway
+checks the returned message ids and access again on its writer before handing out any text. Shutdown lets
+the current query finish and closes the reader. An in-memory database uses the same ranking on its only
+connection. Neither search path opens the Durable database.
 
 **Quick chats.** Two per-chat options on `app.sessions`, set when the chat is created. An ephemeral chat
 (`ephemeral`) is left out of every list and every other chat's recap and search, its profile gets no
@@ -431,9 +461,12 @@ has one (`federation/notify.ts`), one hop at most.
 
 ## Group chats (`src/core/rooms.ts`)
 
-A room of 2-6 profiles and its log (`rooms.*` on the client API). The room log is the state: after every change the
-room's driver replays it with `planNextTurn` (`src/core/room-plan.ts`, a port of Hermes'
-`plan_next_task`) and runs at most one member turn at a time. Round 0 is the profiles the owner's message
+A room of 2-6 profiles and its log (`rooms.*` on the client API). The log is authoritative. Its insert
+transaction also updates thread counts, the newest pending user event per thread, open turns and per-member
+watermarks (`src/store/room-history.ts`). The same transitions run over the old log once on upgrade.
+The driver plans the earliest pending discussion using its terminals and the latest 24 committed thread
+messages. This covers both the prompt window and every mention in the bounded discussion. The full replay
+in `src/core/room-plan.ts` shares that decision and serves as a test oracle. Only one member runs at a time. Round 0 is the profiles the owner's message
 @mentions (everyone when it mentions none); rounds 1-2 are profiles another profile @mentioned and that have not
 answered since; a `(pass)` reply files nothing; a silent round settles the discussion, and 3 rounds or 10
 profile messages bound it.
@@ -455,7 +488,8 @@ profile messages bound it.
   `runOnPeer` keyed by the turn. Its prompt is kept in `room_turns`, so a restart sends it again under the
   same key and the member drops the repeat. An offline member's turn fails at once.
 - The room lives on the gateway it was created on. Every new log event is pushed to owner sockets
-  (`room.event`), and `rooms.events` reads the log from any point.
+  (`room.event`), and `rooms.events` reads the log from any point. Its optional thread mode uses the display
+  index and reads counts, open turns and the log watermark synchronously on the single writer.
 
 ## Persistent bots (`src/bots/`, `docs/PERSISTENT-BOTS.md`)
 

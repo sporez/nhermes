@@ -179,8 +179,8 @@ export const sessionOps: Op[] = [
 		handle: async (p, cx) => {
 			const row = localSession(cx, p.str("id"));
 			const itemId = p.str("itemId");
-			const { turns } = await cx.core.sessions.turns(row.id);
-			for (const t of turns) for (const item of t.items) if (item.type === "tool" && item.id === itemId) return { text: item.result, ...(item.json !== undefined ? { json: item.json } : {}) };
+			const item = await cx.core.sessions.toolResult(row.id, itemId);
+			if (item) return { text: item.result, ...(item.json !== undefined ? { json: item.json } : {}) };
 			throw new ApiError("not_found", "That chat has no tool call with that id.");
 		},
 	},

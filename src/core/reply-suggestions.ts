@@ -3,7 +3,7 @@
 // The suggestion is kept in memory for the chat's last turn, and every device gets the same one. It is only ever
 // words for the owner to take or leave: nothing here sends a message or adds to the conversation.
 import type { Config } from "../config.ts";
-import type { Engine } from "../engine/engine.ts";
+import type { Engine, EntryRecord } from "../engine/engine.ts";
 import { logger, redact } from "../log.ts";
 import type { AppDb } from "../store/db.ts";
 import type { Approvals } from "./approvals.ts";
@@ -11,7 +11,7 @@ import { cardNote } from "./cards.ts";
 import type { Hub } from "./events.ts";
 import type { SessionRow, Sessions } from "./sessions.ts";
 import { askBeside, SIDE_REQUEST_MS } from "./side-request.ts";
-import type { Turn } from "./turns.ts";
+import { compactionItem, opensTurn, projectTurns, type Turn } from "./turns.ts";
 
 const log = logger("reply-suggestions");
 
@@ -59,6 +59,8 @@ function said(turn: Turn): Message[] {
 	return out;
 }
 
+const line = (m: Message) => `<message from="${m.who}">\n${m.text}\n</message>`;
+
 /**
  * The conversation as the suggestion model reads it, in at most `room` characters: its latest messages. When some are
  * left out, the chat's own summary of them (from the last compaction) takes their place. `keepOpening`: the message
@@ -66,8 +68,11 @@ function said(turn: Turn): Message[] {
  * it is only the first thing the owner ever said to the bot.
  */
 export function conversationText(turns: readonly Turn[], room: number, keepOpening = true): string {
-	const line = (m: Message) => `<message from="${m.who}">\n${m.text}\n</message>`;
-	const lines = turns.flatMap(said).map(line);
+	const summary = turns.flatMap((t) => t.items).findLast((i) => i.type === "notice" && i.kind === "compaction" && i.summary);
+	return format(turns.flatMap(said).map(line), room, keepOpening, summary?.type === "notice" ? summary.summary : undefined);
+}
+
+function format(lines: string[], room: number, keepOpening: boolean, words?: string): string {
 	const opening = keepOpening ? lines.slice(0, 1) : [];
 	const rest = lines.slice(opening.length);
 	const latest: string[] = [];
@@ -79,11 +84,62 @@ export function conversationText(turns: readonly Turn[], room: number, keepOpeni
 	}
 	const out = [...opening];
 	if (rest.length > 0) {
-		const summary = turns.flatMap((t) => t.items).findLast((i) => i.type === "notice" && i.kind === "compaction" && i.summary);
-		const words = summary?.type === "notice" ? summary.summary : undefined;
 		out.push(words ? `<earlier-messages-summary>\n${clip(words)}\n</earlier-messages-summary>` : "[Some earlier messages are left out here.]");
 	}
 	return [...out, ...latest].join("\n\n");
+}
+
+type Page = { turns: Turn[]; nextCursor: string | null };
+
+/** If the first user has no words, their first reply may be the opening message. Complete
+ * that turn before using its reply, even if a tool call crossed the batch boundary. */
+async function openingLine(engine: Engine, id: number) {
+	let entries: EntryRecord[] = [];
+	for await (const batch of engine.scan(id, 32)) {
+		for (const entry of batch) {
+			if (opensTurn(entry)) {
+				const first = projectTurns(entries).flatMap(said)[0] ?? projectTurns([entry]).flatMap(said)[0];
+				if (first) return line(first);
+				entries = [];
+			}
+			entries.push(entry);
+		}
+	}
+	const first = projectTurns(entries).flatMap(said)[0];
+	return first && line(first);
+}
+
+/** Read back only to the first message that cannot fit even in the largest model window.
+ * Extra room for one clipped opening guarantees the omission marker is decided correctly. */
+export async function suggestionContext(sessions: Sessions, engine: Engine, row: SessionRow, page: Page, signal: AbortSignal) {
+	const keep = row.kind !== "bot";
+	const lines: string[] = [];
+	let size = 0;
+	let summary: string | undefined;
+	for (;;) {
+		const earlier = page.turns.flatMap(said).map(line);
+		for (const text of earlier) size += text.length;
+		lines.unshift(...earlier);
+		const item = page.turns.flatMap((t) => t.items).findLast((i) => i.type === "notice" && i.kind === "compaction" && i.summary);
+		if (item?.type === "notice") summary ??= item.summary;
+		if (!page.nextCursor) break;
+		if (size > ROOM + ONE_MESSAGE + 100) {
+			if (keep) {
+				const first = await openingLine(engine, row.conversation_id);
+				if (first) lines.unshift(first);
+			}
+			if (!summary) {
+				const entry = await sessions.history.summary(row.conversation_id);
+				if (entry) summary = compactionItem(entry).summary;
+			}
+			break;
+		}
+		signal.throwIfAborted();
+		const next = await sessions.turnsPage(row.id, page.nextCursor, 160);
+		if (!next) throw new Error("chat changed");
+		page = next;
+	}
+	return (room: number) => format(lines, room, keep, summary);
 }
 
 /** The suggestion in a model's answer; undefined when it has none, or it is not something to put in a message box. */
@@ -129,17 +185,21 @@ export class ReplySuggestions {
 	async forChat(id: string): Promise<Suggestion | null> {
 		const { config, sessions, approvals } = this.d;
 		if (!config.replySuggestions.enabled || !this.open(id)) return null;
-		const { turns, running } = await sessions.turns(id);
+		const latest = await sessions.turnsPage(id, undefined, 1);
+		if (!latest) return null;
+		let page: Page | undefined = latest;
+		while (page?.nextCursor && !page.turns.some((t) => t.user)) page = await sessions.turnsPage(id, page.nextCursor, 64);
+		if (!page) return null;
 		// Read again: any of it may have changed meanwhile.
 		const row = this.open(id);
-		if (this.closed || !config.replySuggestions.enabled || !row || running || sessions.isRunning(id) || approvals.pendingFor(id).length > 0) return null;
-		const last = turns.findLast((t) => t.user !== null || t.items.some((i) => i.type !== "notice"));
+		if (this.closed || !config.replySuggestions.enabled || !row || sessions.isRunning(id) || approvals.pendingFor(id).length > 0) return null;
+		const last = page.turns.findLast((t) => t.user !== null || t.items.some((i) => i.type !== "notice"));
 		if (last?.status !== "complete" || !last.items.some((i) => i.type === "text" || i.type === "card")) return null;
 		let asked = this.asked.get(id);
 		if (asked?.turnId !== last.id) {
 			this.forget(id);
 			const controller = new AbortController();
-			asked = { turnId: last.id, controller, answer: this.ask(row, last.id, turns, controller.signal) };
+			asked = { turnId: last.id, controller, answer: this.ask(row, last.id, latest, controller.signal) };
 			this.asked.set(id, asked);
 			if (this.asked.size > KEPT) this.forget(this.asked.keys().next().value!);
 		}
@@ -150,14 +210,16 @@ export class ReplySuggestions {
 	}
 
 	/** Null: the model has nothing to suggest. Rejects when it could not be asked. */
-	private async ask(row: SessionRow, turnId: string, turns: readonly Turn[], cancelled: AbortSignal): Promise<Suggestion | null> {
+	private async ask(row: SessionRow, turnId: string, page: Page, cancelled: AbortSignal): Promise<Suggestion | null> {
+		const prompt = await suggestionContext(this.d.sessions, this.d.engine, row, page, cancelled);
+		if (cancelled.aborted || !this.open(row.id) || this.d.sessions.isRunning(row.id) || this.d.approvals.pendingFor(row.id).length) throw new Error("chat changed");
 		const signal = AbortSignal.any([cancelled, AbortSignal.timeout(SIDE_REQUEST_MS)]);
 		const answer = await askBeside(this.d, row, {
 			job: "replySuggestions",
 			model: this.d.config.replySuggestions.model,
 			system: instructions,
 			// Half the window of a small model at most (about 4 characters a token).
-			text: (window) => `<conversation>\n${conversationText(turns, window > 0 ? Math.min(ROOM, window * 2) : ROOM, row.kind !== "bot")}\n</conversation>\n\nWrite the owner's next message.`,
+			text: (window) => `<conversation>\n${prompt(window > 0 ? Math.min(ROOM, window * 2) : ROOM)}\n</conversation>\n\nWrite the owner's next message.`,
 			signal,
 		}).catch(() => ({ reason: "model request failed" }));
 		if (cancelled.aborted) throw new Error("cancelled");

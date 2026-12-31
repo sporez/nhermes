@@ -87,7 +87,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   "api": 1,
   "gateway": {"id": "4f0c…", "name": "studio", "version": "0.1.0", "commit": "c67d427"},
   "bootId": "9b2e…",
-  "features": ["events.replay", "cards", "questions", "secret.requests", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick", "mcp.oauth", "mcp.shared", "keys.profiles", "sessions.suggestReply", "sessions.stopTask"],
+  "features": ["events.replay", "cards", "questions", "secret.requests", "spaces.view", "spaces.list", "spaces.close", "logins", "memory", "network", "keys.send", "spaces.all", "reviews", "gateway.upkeep", "wakeups", "sessions.updateWaiting", "projects", "pi.updates", "sessions.quick", "mcp.oauth", "mcp.shared", "keys.profiles", "sessions.suggestReply", "sessions.stopTask", "rooms.history"],
   "limits": {"toolResultChars": 65536, "imageBytes": 26214400, "fileBytes": 41943040},
   "caller": {"kind": "owner"}
 }
@@ -101,7 +101,7 @@ person can read; `details` is optional. Codes, with their HTTP status:
   Provider sign-ins), `memory` (see Memory), `network` (see Network), `network.softwareUpdate` (see Updating every machine), `keys.send` (see Keys), `spaces.all` (see
   Every profile's spaces), `reviews` (see Permission reviews), `gateway.upkeep` (see Gateway upkeep), `wakeups` (see
   Sessions), `sessions.updateWaiting` (see Chat operations), `projects` (see Projects), `pi.updates` (see Pi updates), `push.apns` (see Push notifications),
-  `sessions.quick` (see Quick chats), `mcp.oauth` (see MCP server sign-ins), `mcp.shared` (see Shared MCP servers), `keys.profiles` (see Keys for profiles and bots), `sessions.suggestReply` and `sessions.stopTask` (see Chat operations).
+  `sessions.quick` (see Quick chats), `mcp.oauth` (see MCP server sign-ins), `mcp.shared` (see Shared MCP servers), `keys.profiles` (see Keys for profiles and bots), `sessions.suggestReply` and `sessions.stopTask` (see Chat operations), and `rooms.history` (see Group chats).
 
 `GET /api/v1/ping` (operation `ping`) answers `{pong: true, at}`.
 
@@ -165,7 +165,7 @@ parameters and a JSON body are merged into one parameter object; over the socket
 | `rooms.create` | `POST /rooms` | | `name`, `members: [{profileId, handle?, displayName?, id?}]` (2-6 profiles, this gateway's or members'), `id?` (the same id again is the same room). `{room}` |
 | `rooms.get` | `GET /rooms/:id` | | `{room}` |
 | `rooms.send` | `POST /rooms/:id/messages` | | `text`, `threadId?` (`main`), `eventId?` (the same id again is the same message). `{event}` |
-| `rooms.events` | `GET /rooms/:id/events` | | `afterSeq?` (0), `limit?` (100, at most 500). `{items: [RoomEvent], latestSeq, hasMore}` |
+| `rooms.events` | `GET /rooms/:id/events` | | `afterSeq?` (0) or, with `rooms.history`, `threadId` and `beforeSeq?`. `limit?` (100, at most 500). `{items: [RoomEvent], latestSeq, hasMore}` plus `threads` and `active` on the initial thread page. See Group chats. |
 | `rooms.disband` | `DELETE /rooms/:id` | | Stops the turn going and closes the room for good; its log and sessions stay. `{room}` |
 | `bots.list` | `GET /bots` | | `{items: [Bot]}`, oldest first. See Bots (feature `bots`) |
 | `bots.get` | `GET /bots/:id` | | `{bot}` |
@@ -873,10 +873,31 @@ profile answers on its own machine.
 A log event: `{roomId, seq, id, kind, actor: {kind, id}, data, at}`. Kinds: `message.user` (`{text,
 threadId}`), `turn.started` (`{memberId, turnId, threadId, discussionEventId, roundIndex, …}`),
 `message.member` (`{text, memberId, turnId, threadId, discussionEventId}`), `turn.settled` (`{turnId,
-messageEventId, passed}`), `turn.failed` (`{turnId, error}`), `room.activity` (`{status: "settled" |
+messageEventId, passed}`), `turn.failed` (`{turnId, threadId, memberId, error, …}`), `room.activity` (`{status: "settled" |
 "bounded" | …, threadId, discussionEventId, memberId?}`, for example a profile waiting for an approval in its own
 room session), `room.disbanded`. Each new event is pushed to owner sockets as `room.event`; `rooms.events`
-reads the log from any `seq`.
+reads the log from any `seq`. Only the owner can read it.
+
+Without `threadId`, `afterSeq` returns the next events across all threads, including starts and settlements, in
+ascending sequence order. Use this mode to replay a gap in live events. `hasMore` means newer log events remain.
+
+Gateways advertising `rooms.history` also accept `threadId` (for example `main`). This selects display history.
+Omit `afterSeq`. The newest `limit` display events are returned oldest first. For an earlier page, pass the oldest
+displayed `seq` as `beforeSeq` (exclusive). `hasMore` means older display events remain in that thread. Every item
+is a normal room event. Display events are `message.user`, `message.member`, `turn.failed`, and `room.activity`
+with a nonempty status other than `settled`. A `room.disbanded` event belongs to every thread.
+
+With `threadId` and no `beforeSeq`, the response also contains two arrays, even when empty. Both describe the
+whole room at `latestSeq`, the highest sequence in the room log, including events outside the page.
+
+- `threads` contains `{id, messages, lastActive}` for each thread with messages. The count includes user and
+  member messages. `lastActive` is their maximum timestamp in milliseconds.
+- `active` contains currently open `turn.started` events and the latest outstanding approval, question or
+  secret request notice (`room.activity`) for each, in sequence order. It is empty after disbanding.
+
+Seed counts and live state from these arrays. Use `items` only for display, including when paging back.
+Apply live events strictly after the initial snapshot's `latestSeq`. An older page's watermark records when
+it was read and must not advance the client's live cursor.
 
 ## Bots
 

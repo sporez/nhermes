@@ -147,6 +147,8 @@ test("a member's profile takes its turns in a group chat on its own machine", as
 		const waiting = await until(() => a.core.rooms.log({ room_id: "net-1" }).events.find((e) => e.kind === "room.activity" && String(e.payload.status).includes("waiting")));
 		assert.equal(waiting.payload.status, 'Nasbot (beta) is waiting for your approval: open "Group: Main, Nasbot" in Chats');
 		assert.deepEqual(await listed(), [sid], "listed while its approval waits");
+		const snapshot = () => http(a.port)<{ items: { kind: string; seq: number }[]; active: { kind: string; seq: number }[] }>("GET /rooms/net-1/events", { threadId: "main", limit: 1 });
+		assert.deepEqual((await snapshot()).active.map((e) => [e.kind, e.seq]), [["turn.started", waiting.seq - 1], ["room.activity", waiting.seq]]);
 		// The app opens it from Chats (through alpha's member link) and finds one card, alpha's.
 		const app = await ApiSocketClient.connect(a.port);
 		try {
@@ -162,6 +164,7 @@ test("a member's profile takes its turns in a group chat on its own machine", as
 		const tail = a.core.rooms.log({ room_id: "net-1", since_seq: 8 }).events;
 		assert.deepEqual(kinds(tail), ["message.user", "turn.started:nasbot-beta", "room.activity:nasbot-beta", "message.member:nasbot-beta", "turn.settled:nasbot-beta", "room.activity"]);
 		assert.equal(tail[3]!.payload.text, "/srv is 3 TB.");
+		assert.deepEqual((await snapshot()).active, []);
 		assert.ok(existsSync(join(b.core.profiles.require("nasbot").workspace, "reports")), "the approved command ran on beta, in its workspace");
 		assert.equal(a.core.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM room_turns")!.n, 0);
 
@@ -172,6 +175,7 @@ test("a member's profile takes its turns in a group chat on its own machine", as
 		const last = a.core.rooms.log({ room_id: "net-1", since_seq: 14 }).events;
 		assert.deepEqual(kinds(last), ["message.user", "turn.started:nasbot-beta", "turn.failed:nasbot-beta", "room.activity"]);
 		assert.match(String(last[2]!.payload.error), /beta is offline/);
+		assert.equal((await snapshot()).items[0]?.seq, last[2]!.seq);
 	} finally {
 		await a.server.close();
 		await b.server.close().catch(() => undefined);

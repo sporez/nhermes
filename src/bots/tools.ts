@@ -179,7 +179,7 @@ export function botsFeature(late: LateServices): Feature {
 	const fromServer = async (conversationId: number, server: string, quote: string): Promise<Evidence> => {
 		const wanted = squash(quote);
 		if (!wanted) throw new Error(`quote what ${server} told you, word for word`);
-		for (const e of (await late.sessions().entriesOf(conversationId as never)).toReversed()) {
+		for await (const e of late.sessions().newestEntries(conversationId)) {
 			const m = e.model?.[0] as { role?: string; toolName?: string; isError?: boolean; timestamp?: number; content?: string | { type: string; text?: string }[] } | undefined;
 			if (m?.role !== "toolResult" || m.isError || !m.toolName || late.mcpTool(m.toolName)?.server !== server) continue;
 			const text = typeof m.content === "string" ? m.content : (m.content ?? []).map((b) => b.text ?? "").join("\n");

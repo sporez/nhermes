@@ -183,7 +183,13 @@ export function wakeFeature(late: LateServices, deps: WakeDeps): Feature {
 			if (at - setAt > WAKE_LIMITS.MAX_S * 1000) throw new Error("that is more than 24 hours away; use schedule_create for a later time");
 			const pending = deps.wakeUps().list(row.id);
 			if (pending.length >= WAKE_LIMITS.MAX_PENDING) throw new Error(`this chat already has ${pending.length} wake-ups set (${pending.map((w) => w.id).join(", ")}); cancel one with wake_cancel first`);
-			const woken = wokenInARow(await sessions.entriesOf(row.conversation_id));
+			const chain: EntryRecord[] = [];
+			for await (const entry of sessions.newestEntries(row.conversation_id)) {
+				if (entry.kind === "pi.compaction" || entry.model?.[0]?.role !== "user") continue;
+				if (entry.kind !== REQUESTED_USER || !(entry.data as UserEntryData | undefined)?.from) break;
+				chain.push(entry);
+			}
+			const woken = wokenInARow(chain.reverse());
 			if (woken >= (late.bots().wakeLimit(row) ?? WAKE_LIMITS.MAX_CHAIN)) throw new Error(`you were woken ${woken} times in a row without the owner writing; stop and tell the owner where things stand instead`);
 			const on = args.on ? await startWatch(row.id, args.on, ctx.abortSignal) : undefined;
 			const input: WakeInput = { sessionId: row.id, at, note: note.slice(0, 2000), setAt, timezone, ...(on ? { on } : {}) };

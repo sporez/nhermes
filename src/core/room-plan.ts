@@ -171,10 +171,7 @@ function buildPrompt(room: RoomInfo, member: RoomMember, messages: RoomEvent[], 
 }
 
 function pendingDiscussion(events: RoomEvent[]): RoomEvent | undefined {
-	const stoppedThrough = Math.max(
-		0,
-		...events.filter((e) => e.kind === "room.stop_requested" || e.kind === "room.disbanded").map((e) => e.seq),
-	);
+	const stoppedThrough = events.findLast((e) => e.kind === "room.stop_requested" || e.kind === "room.disbanded")?.seq ?? 0;
 	const completed = new Set(
 		events
 			.filter((e) => e.kind === "room.activity" && (e.payload.status === "settled" || e.payload.status === "bounded"))
@@ -192,7 +189,6 @@ export function planNextTurn(room: RoomInfo, input: RoomEvent[]): Decision {
 	const discussion = pendingDiscussion(events);
 	if (!discussion) return { status: "idle", reason: "no_pending_user_event" };
 	const threadId = str(discussion.payload.thread_id);
-	const base = { discussionEventId: discussion.event_id, threadId };
 
 	const committed = new Set(
 		events
@@ -204,6 +200,14 @@ export function planNextTurn(room: RoomInfo, input: RoomEvent[]): Decision {
 			e.payload.thread_id === threadId &&
 			(e.kind === "message.user" || (e.kind === "message.member" && committed.has(e.event_id))),
 	);
+	return planDiscussion(room, discussion, threadMessages, events, deriveWatermarks(events));
+}
+
+/** The driver supplies the last prompt's worth of committed messages and this discussion's terminals.
+ * A discussion has at most MAX_MESSAGES replies, so its mentions also fit in this window. */
+export function planDiscussion(room: RoomInfo, discussion: RoomEvent, threadMessages: RoomEvent[], events: RoomEvent[], watermarks: Map<string, number>): Decision {
+	const threadId = str(discussion.payload.thread_id);
+	const base = { discussionEventId: discussion.event_id, threadId };
 	const discussionMessages = threadMessages.filter((e) => e.seq >= discussion.seq);
 	const memberMessages = threadMessages.filter(
 		(e) => e.kind === "message.member" && e.payload.discussion_event_id === discussion.event_id,
@@ -217,8 +221,7 @@ export function planNextTurn(room: RoomInfo, input: RoomEvent[]): Decision {
 			)
 			.map((e) => `${Number(e.payload.round_index)}\0${str(e.payload.member_id)}`),
 	);
-	const watermarks = deriveWatermarks(events);
-	const seenThrough = Math.max(...threadMessages.map((e) => e.seq));
+	const seenThrough = threadMessages.at(-1)!.seq;
 
 	for (let roundIndex = 0; roundIndex < MAX_ROUNDS; roundIndex++) {
 		const responders =

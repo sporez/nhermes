@@ -387,9 +387,9 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	});
 	toolGroups.set("delegate", delegation.tools);
 	const memory = new MemoryStore(db);
-	const chatIndex = new ChatIndex(db, () => sessions!);
+	const chatIndex = new ChatIndex(db, () => sessions!, () => engine);
 	const projects = new Projects(db, hub, late.sessions);
-	const projectContext = new ProjectContext(projects, late.sessions, () => memberChats);
+	const projectContext = new ProjectContext(projects, late.sessions, () => memberChats, chatIndex);
 	const contextTools = projectTools(late, projectContext);
 	const skills = new Skills(config.skillsDir, db);
 	const browsers = new Browsers(config.dataDir, { headless: options.browserHeadless ?? true, executablePath: options.browserExecutable ?? config.browserExecutable });
@@ -592,6 +592,7 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 	if (reattached > 0) log.info("re-attached interrupted runs", { count: reattached });
 	// Ephemeral chats left idle (their app quit or crashed with them open) are deleted.
 	sessions.startSweep();
+	void sessions.history.prepare();
 	chatIndex.start(hub);
 	rooms = new Rooms({ db, engine, sessions, profiles, hub, notifier, approvals, members, memberChats });
 	rooms.start();
@@ -669,7 +670,8 @@ export async function createCore(config: Config, options: CoreOptions = {}): Pro
 			catalogs.stop();
 			titles.close();
 			suggestions.close();
-			chatIndex.stop();
+			await chatIndex.stop();
+			sessions!.history.stop();
 			push.stop();
 			apns.close();
 			memberChats.close();

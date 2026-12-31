@@ -128,6 +128,11 @@ export type LivePartial = { turnId: string; ordinal: number; text: string; reaso
 export const turnId = (entryId: number): string => `t${entryId}`;
 export const replyItemId = (turn: string, n: number, kind: "r" | "t" | "e"): string => `${turn}.${n}${kind}`;
 
+/** A compaction's summary is also a user message to the model, but never opens a user turn. */
+export function opensTurn(entry: EntryRecord): boolean {
+	return entry.kind !== "pi.compaction" && entry.kind !== "nh.notice" && entry.kind !== "nh.run" && entry.model?.[0]?.role === "user";
+}
+
 /** A finished reply part, with the model's phase for it when it gave one. */
 export function textItem(id: string, text: string, at: number, phase: TextPhase | undefined): Extract<TurnItem, { type: "text" }> {
 	return phase ? { type: "text", id, text, at, phase } : { type: "text", id, text, at };

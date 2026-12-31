@@ -1,6 +1,7 @@
 // The gateway where the owner grouped a chat decides what it may recall. The member running a
 // profile can ask in that chat's name, never choose the project or fetch another project's history.
 import { redact } from "../log.ts";
+import type { ChatIndex } from "./chat-index.ts";
 import type { MemberChats } from "../federation/chats.ts";
 import { type Project, ProjectError, type Projects } from "./projects.ts";
 import type { SessionRow, Sessions } from "./sessions.ts";
@@ -55,9 +56,11 @@ function excerpt(body: string, request: ProjectRequest, newestFirst: boolean): s
 export class ProjectContext {
 	private readonly projects: Projects;
 	private readonly sessions: () => Sessions;
+	private readonly index: ChatIndex;
 	private readonly links: () => MemberChats;
 
-	constructor(projects: Projects, sessions: () => Sessions, links: () => MemberChats) {
+	constructor(projects: Projects, sessions: () => Sessions, links: () => MemberChats, index: ChatIndex) {
+		this.index = index;
 		this.projects = projects;
 		this.sessions = sessions;
 		this.links = links;
@@ -65,9 +68,8 @@ export class ProjectContext {
 
 	/** Runs on the machine with the transcript. Return just the matching text, never tool calls or reasoning. */
 	async transcript(chat: SessionRow, request: ProjectRequest): Promise<string> {
-		const rows = await this.sessions().rows(chat.id);
-		const body = rows.filter((r) => (r.role === "user" || r.role === "assistant") && r.text.trim())
-			.map((r) => `${r.role === "user" ? "Owner" : "Assistant"}: ${r.text}`).join("\n\n");
+		const rows = await this.index.words(chat.id);
+		const body = rows.map((r) => `${r.role === "user" ? "Owner" : "Assistant"}: ${r.text}`).join("\n\n");
 		return excerpt(body, request, true);
 	}
 

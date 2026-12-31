@@ -1,4 +1,6 @@
 // The application database (ours; Pi Durable owns durable.sqlite). Forward-only migrations.
+import { CATALOG } from "./catalog.ts";
+import { ROOM_HISTORY } from "./room-history.ts";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -621,6 +623,33 @@ const MIGRATIONS: readonly string[] = [
 	CREATE INDEX bot_mentions_waiting ON bot_mentions(bot_id, settled_at);
 	ALTER TABLE bot_cycles ADD COLUMN lookups TEXT NOT NULL DEFAULT '[]';
 	`,
+	// 39: derived positions in the immutable, visible Durable history. No tool arguments or results.
+	`
+	ALTER TABLE chat_index ADD COLUMN entry_id INTEGER;
+	ALTER TABLE chat_messages ADD COLUMN original_entry INTEGER;
+	CREATE TABLE history_position (
+		conversation INTEGER PRIMARY KEY REFERENCES sessions(conversation_id) ON DELETE CASCADE,
+		entry INTEGER NOT NULL, boundary INTEGER NOT NULL, summary INTEGER, ready INTEGER NOT NULL
+	);
+	CREATE TABLE late_runs (
+		conversation INTEGER NOT NULL REFERENCES history_position(conversation) ON DELETE CASCADE,
+		user INTEGER NOT NULL, entry INTEGER NOT NULL, PRIMARY KEY (conversation, user)
+	) WITHOUT ROWID;
+	CREATE TABLE tool_entries (
+		conversation INTEGER NOT NULL REFERENCES history_position(conversation) ON DELETE CASCADE,
+		handle TEXT NOT NULL, entry INTEGER NOT NULL, result INTEGER NOT NULL,
+		PRIMARY KEY (conversation, handle, entry)
+	) WITHOUT ROWID;
+	CREATE INDEX tool_order ON tool_entries(conversation, entry, result);
+	CREATE INDEX recent_calls ON tool_entries(conversation, entry) WHERE result = 0;
+	CREATE TRIGGER sessions_drop_history AFTER UPDATE OF deleted ON sessions WHEN new.deleted = 1 BEGIN
+		DELETE FROM history_position WHERE conversation = new.conversation_id;
+	END;
+	`,
+	// 40: room planning, live state and thread history
+	ROOM_HISTORY,
+	// 41: session catalogue lookup
+	CATALOG,
 ];
 
 export type Row = Record<string, SQLInputValue>;

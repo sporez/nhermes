@@ -13,15 +13,10 @@ const PAGE = 50;
 
 /** A page of turns, newest last, ending before the turn `cursor` names. */
 async function turnsPage(cx: OpContext, id: string, cursor: string | undefined, limit: number) {
-	const { turns } = await cx.core.sessions.turns(id);
-	identifyAttachments(cx.core, id, turns);
-	let end = turns.length;
-	if (cursor) {
-		end = turns.findIndex((t) => t.id === cursor);
-		if (end < 0) throw new ApiError("invalid_params", "cursor is not a turn of this chat.");
-	}
-	const start = Math.max(0, end - limit);
-	return { items: turns.slice(start, end).map(turnJson), nextCursor: start > 0 ? turns[start]!.id : null };
+	const page = await cx.core.sessions.turnsPage(id, cursor, limit);
+	if (!page) throw new ApiError("invalid_params", "cursor is not a turn of this chat.");
+	identifyAttachments(cx.core, id, page.turns);
+	return { items: page.turns.map(turnJson), nextCursor: page.nextCursor };
 }
 
 /**

@@ -180,10 +180,10 @@ test("a pending search drops chats made private and documents removed during a t
 		const first = await start(g, "alphamain", id, "Flowers");
 		await run(g, first.id, "Which plants?", "Plant roses.");
 		const second = await start(g, "alphamain", id);
-		const read = sessions.rows.bind(sessions);
+		const read = g.core.chatIndex.words.bind(g.core.chatIndex);
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
-		sessions.rows = async (sid) => {
+		g.core.chatIndex.words = async (sid) => {
 			entered.resolve();
 			await release.promise;
 			return read(sid);

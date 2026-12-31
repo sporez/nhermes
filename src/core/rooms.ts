@@ -1,5 +1,5 @@
 // Group chats: a room of 2-6 profiles and one shared log of typed events, kept on the gateway it was created
-// on. The log is the state. After each change a room's driver replays it (planNextTurn,
+// on. The log is the state. After each change a room's driver reads the pending discussion (planDiscussion,
 // src/core/room-plan.ts) and runs at most one member turn at a time: `turn.started`, the turn's prompt in
 // that member's own room session (kind "room", one per room thread), then its reply as `message.member`
 // with `turn.settled`, or `turn.failed`. A discussion ends with `room.activity` settled or bounded.
@@ -25,7 +25,7 @@ import type { AppDb } from "../store/db.ts";
 import { type Approvals, fromMachine } from "./approvals.ts";
 import type { Profile, Profiles } from "./profiles.ts";
 import type { Hub } from "./events.ts";
-import { planNextTurn, type RoomEvent, type RoomInfo, type RoomMember, isPass, turnCoordinates } from "./room-plan.ts";
+import { type Decision, MAX_DELTA_LINES, planDiscussion, type RoomEvent, type RoomInfo, type RoomMember, isPass, turnCoordinates } from "./room-plan.ts";
 import type { SessionRow, Sessions } from "./sessions.ts";
 
 const log = logger("rooms");
@@ -179,10 +179,9 @@ export class Rooms {
 	ownerMessages(sessionId: string, limit = 8): string[] | undefined {
 		const at = this.d.db.get<{ room_id: string; thread_id: string }>("SELECT room_id, thread_id FROM room_sessions WHERE session_id = ?", sessionId);
 		if (!at) return undefined;
-		return this.events(at.room_id)
-			.filter((e) => e.kind === "message.user" && e.payload.thread_id === at.thread_id)
-			.map((e) => String(e.payload.text))
-			.slice(-limit);
+		return this.d.db.all<EventRow>(`SELECT * FROM room_events WHERE room_id = ? AND payload ->> 'thread_id' = ?
+			AND kind IN ('message.user','message.member') AND kind = 'message.user' ORDER BY seq DESC LIMIT ?`,
+			at.room_id, at.thread_id, limit).reverse().map((r) => String(event(r).payload.text));
 	}
 
 	// ── Driving ─────────────────────────────────────────────────────────────────────────────
@@ -226,12 +225,12 @@ export class Rooms {
 			const room = this.row(roomId);
 			if (!room) return;
 			const info: RoomInfo = { room_id: room.id, name: room.name, members: JSON.parse(room.members) as RoomMember[] };
-			const events = this.events(roomId);
-			const decision = planNextTurn(info, events);
+			const starts = this.openTurns(roomId);
+			const decision = this.plan(info);
 			const current = decision.status === "task" ? decision.task.turnId : undefined;
 			// Turns a restart left open that are no longer the next one (a newer message took over): finish
 			// them from what was kept of them, or close them if nothing was.
-			const open = openTurns(events).filter((t) => t.payload.turn_id !== current);
+			const open = starts.filter((t) => t.payload.turn_id !== current);
 			if (open.length > 0) {
 				for (const t of open) {
 					const coords = t.payload as Coords;
@@ -244,7 +243,7 @@ export class Rooms {
 			if (decision.status === "idle") return;
 			if (decision.status === "task") {
 				const coords = turnCoordinates(decision.task);
-				if (!events.some((e) => e.kind === "turn.started" && e.payload.turn_id === coords.turn_id)) {
+				if (!starts.some((e) => e.payload.turn_id === coords.turn_id)) {
 					this.append(roomId, [{ kind: "turn.started", actor: GATEWAY, payload: coords }]);
 				}
 				await this.turn(info, decision.task.member, coords, decision.task.seenThroughSeq, decision.task.prompt);
@@ -368,7 +367,10 @@ export class Rooms {
 	 */
 	private watchApprovals(room: RoomInfo, member: RoomMember, session: SessionRow, coords: Coords): () => void {
 		return this.d.hub.subscribe(session.id, (_sid, e) => {
-			if (e.type === "approval.resolved") return this.d.hub.publishGlobal({ type: "sessions.changed", profile: session.profile, sessionId: session.id });
+			if (e.type === "approval.resolved") {
+				if (!this.d.approvals.pendingFor(session.id).length) this.d.db.run("UPDATE room_open SET waiting = NULL WHERE room = ? AND turn = ?", room.room_id, coords.turn_id);
+				return this.d.hub.publishGlobal({ type: "sessions.changed", profile: session.profile, sessionId: session.id });
+			}
 			if (e.type !== "approval.requested" || this.row(room.room_id)?.disbanded_at !== null) return;
 			this.d.db.run("UPDATE sessions SET last_active = ? WHERE id = ?", Date.now() / 1000, session.id);
 			this.d.hub.publishGlobal({ type: "sessions.changed", profile: session.profile, sessionId: session.id });
@@ -413,7 +415,7 @@ export class Rooms {
 	}
 
 	private async notifySettled(room: RoomInfo, discussionEventId: string): Promise<void> {
-		const replies = this.events(room.room_id).filter((e) => e.kind === "message.member" && e.payload.discussion_event_id === discussionEventId);
+		const replies = this.discussion(room.room_id, discussionEventId).filter((e) => e.kind === "message.member");
 		const last = replies[replies.length - 1];
 		if (!last) return;
 		const who = room.members.find((m) => m.member_id === last.payload.member_id);
@@ -434,8 +436,47 @@ export class Rooms {
 		return room;
 	}
 
-	private events(roomId: string): RoomEvent[] {
-		return this.d.db.all<EventRow>("SELECT * FROM room_events WHERE room_id = ? ORDER BY seq", roomId).map(event);
+	private discussion(room: string, id: string): RoomEvent[] {
+		return this.d.db.all<EventRow>(`SELECT * FROM room_events WHERE room_id = ? AND payload ->> 'discussion_event_id' = ?
+			AND kind IN ('message.member','turn.settled','turn.failed') ORDER BY seq`, room, id).map(event);
+	}
+
+	private openTurns(room: string, includeWaiting = false): RoomEvent[] {
+		const rows = this.d.db.all<{ start: number; waiting: number | null }>("SELECT start, waiting FROM room_open WHERE room = ?", room);
+		const ids = rows.flatMap((r) => includeWaiting && r.waiting ? [r.start, r.waiting] : [r.start]);
+		return ids.sort((a, b) => a - b).map((seq) => event(this.d.db.get<EventRow>("SELECT * FROM room_events WHERE room_id = ? AND seq = ?", room, seq)!));
+	}
+
+	private plan(info: RoomInfo): Decision {
+		const { db } = this.d;
+		const room = info.room_id;
+		const next = db.get<{ thread: string; pending: number }>("SELECT thread, pending FROM room_threads WHERE room = ? AND pending IS NOT NULL ORDER BY pending LIMIT 1", room);
+		if (!next) return { status: "idle", reason: "no_pending_user_event" };
+		const pending = event(db.get<EventRow>("SELECT * FROM room_events WHERE room_id = ? AND seq = ?", room, next.pending)!);
+		// Unary + drops the column's TEXT affinity so SQLite can seek both parts of room_committed.
+		const lines = db.all<EventRow>(`SELECT * FROM room_events m WHERE room_id = ? AND payload ->> 'thread_id' = ?
+			AND kind IN ('message.user','message.member') AND (kind = 'message.user' OR EXISTS (
+				SELECT 1 FROM room_events t WHERE t.room_id = m.room_id AND t.kind = 'turn.settled' AND t.payload ->> 'message_event_id' = +m.event_id
+			)) ORDER BY seq DESC LIMIT ?`, room, next.thread, MAX_DELTA_LINES).reverse().map(event);
+		const seen = db.all<{ member: string; through: number }>("SELECT member, through FROM room_seen WHERE room = ? AND thread = ?", room, next.thread);
+		return planDiscussion(info, pending, lines, this.discussion(room, pending.event_id), new Map(seen.map((r) => [next.thread + "\0" + r.member, r.through])));
+	}
+
+	/** Synchronous on the single writer, through the same high-water mark as the thread counts and active turns. */
+	history(room: RoomJson, thread: string, limit: number, before?: number) {
+		const { db } = this.d;
+		identifier(thread, "thread_id", -32602);
+		const rows = db.all<EventRow>(`SELECT * FROM room_events WHERE room_id = ? AND payload ->> 'thread_id' = ? AND seq < ?
+			AND (kind IN ('message.user','message.member','turn.failed') OR (kind='room.activity' AND payload ->> 'status' NOT IN ('', 'settled')))
+			ORDER BY seq DESC LIMIT ?`, room.room_id, thread, before ?? Number.MAX_SAFE_INTEGER, limit + 1);
+		if (room.disbanded_at !== null) {
+			const end = db.get<EventRow>("SELECT * FROM room_events WHERE room_id = ? AND kind='room.disbanded' AND seq < ?", room.room_id, before ?? Number.MAX_SAFE_INTEGER);
+			if (end) rows.unshift(end);
+		}
+		const page = { events: rows.slice(0, limit).reverse().map(event), latestSeq: room.latest_seq, hasMore: rows.length > limit };
+		if (before !== undefined) return page;
+		const threads = db.all<{ id: string; messages: number; last_active: number }>("SELECT thread AS id, messages, last_active FROM room_threads WHERE room = ? ORDER BY thread", room.room_id);
+		return { ...page, threads, active: room.disbanded_at === null ? this.openTurns(room.room_id, true) : [] };
 	}
 
 	private latestSeq(roomId: string): number {
@@ -497,12 +538,6 @@ export class Rooms {
 		}
 		return out;
 	}
-}
-
-/** Turns started with no terminal event yet. */
-function openTurns(events: RoomEvent[]): RoomEvent[] {
-	const closed = new Set(events.filter((e) => e.kind === "turn.settled" || e.kind === "turn.failed").map((e) => String(e.payload.turn_id)));
-	return events.filter((e) => e.kind === "turn.started" && !closed.has(String(e.payload.turn_id)));
 }
 
 function event(r: EventRow): RoomEvent {

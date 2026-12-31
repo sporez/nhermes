@@ -11,7 +11,6 @@ import type { ChatAccess } from "../core/chat-index.ts";
 import type { ProjectContext } from "../core/project-context.ts";
 import type { Profile } from "../core/profiles.ts";
 import { autoTitle, type ChatScope, type SessionRow } from "../core/sessions.ts";
-import type { TranscriptRow } from "../core/transcript.ts";
 import { formatItem, type MemoryItem, type MemoryScope, type MemoryStore, PROFILE_SPACE } from "../memory/memory.ts";
 
 /** Characters of pinned memories in a prompt. What does not fit is named, so that it can be looked up. */
@@ -27,8 +26,6 @@ function clip(s: string, n: number): string {
 	const one = s.replace(/\s+/g, " ").trim();
 	return one.length <= n ? one : `${one.slice(0, n)}…`;
 }
-
-const ownerWords = (rows: TranscriptRow[]) => rows.filter((r) => r.role === "user" && r.text.trim() && !NOT_THE_OWNER.test(r.text));
 
 function text(t: string) {
 	return { output: [{ type: "text" as const, text: t }] };
@@ -186,7 +183,12 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 		if (chats.length === 0) return "";
 		const lines: string[] = [];
 		for (const c of chats) {
-			const asked = ownerWords(await sessions.rows(c.id)).at(-1)?.text ?? "";
+			let asked = "";
+			for await (const r of sessions.words(c.id)) {
+				if (r.role !== "user" || !r.text.trim() || NOT_THE_OWNER.test(r.text)) continue;
+				asked = r.text;
+				break;
+			}
 			// A chat of one question already has it as its title.
 			const question = asked && autoTitle(asked) !== c.title ? `last asked ${JSON.stringify(clip(asked, RECAP_SNIPPET))}; ` : "";
 			lines.push(`- ${heading(c)}: ${question}last answer ${JSON.stringify(clip(c.preview, RECAP_SNIPPET))}`);
@@ -238,13 +240,12 @@ export function memoryFeature(late: LateServices, store: MemoryStore, projects: 
 		replay: "safe",
 		execute: async (args, api) => {
 			const profile = profileOf(api.conversationId as number);
-			const sessions = late.sessions();
 			const project = projectChat(api.conversationId as number);
 			if (project) return text((await projects.ask(project, { action: "read", ref: args.id, page: Math.max(1, Math.floor(args.page ?? 1)) })).text);
 			const access = () => reach(api.conversationId as number, profile);
 			const chat = late.chatIndex().chat(access(), args.id);
 			if (!chat) return text(`No chat ${args.id} of yours to read.`);
-			const rows = (await sessions.rows(chat.id)).filter((r) => (r.role === "user" || r.role === "assistant") && r.text.trim());
+			const rows = await late.chatIndex().words(chat.id);
 			if (!late.chatIndex().chat(access(), chat.id)) return text("That chat is no longer available.");
 			// A bot reads what a profile said, unless the chat is its own.
 			const self = access().bot && chat.kind !== "bot" ? (late.profiles().get(chat.profile)?.displayName ?? chat.profile) : "You";

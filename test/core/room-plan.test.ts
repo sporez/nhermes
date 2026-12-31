@@ -236,3 +236,62 @@ test("prompt holds only messages after the watermark, plus the rules", () => {
 	assert.match(task.prompt, /Rules for this Discussion:/);
 	assert.match(task.prompt, /reply with exactly "\(pass\)"/);
 });
+
+test("long threads and many stop markers never spread the log into function arguments", () => {
+	const l = new Log();
+	for (let i = 0; i < 150_000; i++) l.user(String(i));
+	const task = l.task();
+	assert.equal(task.seenThroughSeq, 150_000);
+	assert.match(task.prompt, /149999/);
+	assert.doesNotMatch(task.prompt, /149975/);
+	l.events = l.events.map((e) => ({ ...e, kind: "room.stop_requested" }));
+	assert.equal(l.plan().status, "idle");
+	l.user("new");
+	assert.equal(l.task().sourceSeq, 150_001);
+});
+
+test("the actual driver catches up a long room and agrees with full replay after restart, failures and supersession", async (t) => {
+	const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+	const { fauxModels, tempDir, testCore } = await import("../helpers.ts");
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const core = await testCore(dir, { models });
+	t.after(async () => { await core.close(); await cleanup(); });
+	const info = core.rooms.create({ name: "Catch up", members: [{ profile: "main" }, { profile: "ops" }] });
+	const id = info.room_id;
+	const insert = core.db.db.prepare("INSERT INTO room_events VALUES (?, ?, ?, ?, '{}', ?, 1)");
+	core.db.tx(() => {
+		for (let i = 1; i <= 150_000; i++) insert.run(id, i, "evt" + i, "message.user", '{"text":"@ops hello","thread_id":"main"}');
+	});
+	const expected = core.rooms["plan"](info);
+	assert.equal(expected.status, "task");
+	if (expected.status === "task") assert.equal(expected.task.turnId, "d150000.r0.p0.s150000.mops");
+	faux.setResponses([fauxAssistantMessage("Hello back")]);
+	core.rooms.start();
+	await core.rooms.idle(id);
+	const last = core.rooms.log({ room_id: id, since_seq: 150_000 }).events;
+	assert.deepEqual(last.map((e) => e.kind), ["turn.started", "message.member", "turn.settled", "room.activity"]);
+	assert.equal(core.rooms["plan"](info).status, "idle");
+	const small = core.rooms.create({ name: "Compare", members: [{ profile: "main" }, { profile: "ops" }] });
+	const log = new Log();
+	const check = () => {
+		for (const e of log.events.slice(core.rooms.get(small.room_id)!.latest_seq)) insert.run(small.room_id, e.seq, e.event_id, e.kind, JSON.stringify(e.payload));
+		const plan = core.rooms["plan"](small);
+		assert.deepEqual(plan, planNextTurn(small, log.events));
+		return plan;
+	};
+	log.user("hello");
+	log.user("other", "second");
+	log.user("@main newer");
+	for (let i = 0; i < 12; i++) {
+		const decision = check();
+		if (decision.status === "idle") break;
+		if (decision.status === "task") {
+			if (i === 1) log.fail(decision.task);
+			else log.reply(decision.task, i === 0 ? "@main check this" : "pass");
+		} else log.add("room.activity", { kind: "gateway", id: "gw" }, { status: decision.status, discussion_event_id: decision.discussionEventId, thread_id: decision.threadId });
+	}
+	log.user("cancel");
+	log.add("room.stop_requested", { kind: "gateway", id: "gw" }, {});
+	assert.equal(check().status, "idle");
+});

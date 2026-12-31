@@ -106,3 +106,128 @@ test("chats from before the index are indexed at start, and words are never quer
 		await cleanup();
 	}
 });
+
+test("ranked snippets belong to the scoped message, even when several chats have the same words", async (t) => {
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const core = await testCore(dir, { models });
+	t.after(async () => { await core.close(); await cleanup(); });
+	await chat(core, faux, "ops", "Long journey private", "ops only");
+	const id = await chat(core, faux, "main", "Long journey allowed", "A long journey home");
+	await core.chatIndex.refresh();
+	const access = { profiles: ["main"] };
+	const hits = await core.chatIndex.search(access, "long journey");
+	assert.equal(hits.length, 2);
+	for (const hit of hits) {
+		assert.equal(hit.session_id, id);
+		assert.equal(hit.snippet, hit.text);
+		assert.doesNotMatch(hit.snippet, /private/);
+	}
+	const latest = hits.find((h) => h.role === "profile")!;
+	assert.deepEqual((await core.chatIndex.search(access, "long journey", { after: latest.at })).map((h) => h.text), hits.filter((h) => h.at >= latest.at).map((h) => h.text));
+	assert.deepEqual(await core.chatIndex.search(access, "long journey", { except: id }), []);
+});
+
+test("new messages resume from an entry checkpoint, a truncated store rebuilds, and deleted chats stay gone", async (t) => {
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const core = await testCore(dir, { models });
+	t.after(async () => { await core.close(); await cleanup(); });
+	const id = await chat(core, faux, "main", "Initial saffron", "Old reply");
+	await core.chatIndex.update(id);
+	const row = core.sessions.require(id);
+	const checkpoint = () => core.db.get<{ row: number; entry_id: number }>("SELECT row, entry_id FROM chat_index WHERE session_id = ?", id)!;
+	const start = checkpoint();
+	assert.ok(start.entry_id > 0);
+	for (let i = 0; i < 3; i++) await core.engine.writeNotice(row.conversation_id, "hidden");
+	const scan = core.engine.scan.bind(core.engine);
+	const starts: (number | undefined)[] = [];
+	core.engine.scan = function (conv, size, opts) {
+		if (size === 500 && opts?.order !== "descending") starts.push(opts?.min);
+		return scan(conv, size, opts);
+	};
+	await core.chatIndex.update(id);
+	assert.equal(starts.at(-1), start.entry_id);
+	assert.equal(checkpoint().row, start.row + 3);
+	await say(core, faux, id, "New cinnamon", "Another reply");
+	await core.chatIndex.update(id);
+	const access = { profiles: ["main"] };
+	const hit = (await core.chatIndex.search(access, "cinnamon"))[0]!;
+	const full = await core.sessions.rows(id);
+	assert.equal(hit.row, full.find((r) => r.text === hit.text)?.row_id);
+	assert.ok((await core.chatIndex.search(access, "saffron")).length);
+	core.db.run("UPDATE chat_index SET entry_id = entry_id + 1000 WHERE session_id = ?", id);
+	await core.chatIndex.update(id);
+	assert.deepEqual(core.chatIndex.messages(id, { limit: 100 }).map((m) => m.text), ["Initial saffron", "Old reply", "New cinnamon", "Another reply"]);
+	assert.ok(core.db.get("SELECT 1 FROM history_position WHERE conversation = ?", row.conversation_id));
+	await core.sessions.delete(id);
+	assert.equal(core.db.get("SELECT 1 FROM history_position WHERE conversation = ?", row.conversation_id), undefined);
+	assert.deepEqual(await core.chatIndex.search(access, "cinnamon"), []);
+});
+
+test("file-backed ranking yields to the event loop and rechecks archive, deletion and project access on return", async (t) => {
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const core = await testCore(dir, { models });
+	t.after(async () => { await core.close(); await cleanup(); });
+	const archived = await chat(core, faux, "main", "Sundial archive", "ok");
+	const gone = await chat(core, faux, "main", "Sundial delete", "ok");
+	const privateId = await chat(core, faux, "main", "Sundial project", "ok");
+	const kept = await chat(core, faux, "main", "Sundial allowed", "ok");
+	const project = core.projects.create({ name: "Shared" });
+	core.db.run("UPDATE projects SET bots_can_read = 1 WHERE id = ?", project.id);
+	core.sessions.assign(privateId, { projectId: project.id, projectPrivate: false });
+	await core.chatIndex.refresh();
+	const reader = core.chatIndex["reader"];
+	const current = () => reader["worker"];
+	assert.equal(current(), undefined);
+	const rank = reader.read.bind(reader);
+	const ready = Promise.withResolvers<string[]>();
+	const release = Promise.withResolvers<void>();
+	const order: string[] = [];
+	t.mock.method(reader, "read", async (q: Parameters<typeof rank>[0]) => {
+		setImmediate(() => order.push("event"));
+		const rows = await rank(q);
+		order.push("rank");
+		ready.resolve(rows.map((r) => r.session_id));
+		await release.promise;
+		return rows;
+	});
+	const access = { profiles: ["main"], bots: true };
+	const pending = core.chatIndex.search(access, "sundial");
+	try {
+		assert.deepEqual((await ready.promise).sort(), [archived, gone, privateId, kept].sort());
+		assert.deepEqual(order, ["event", "rank"]);
+		core.db.run("UPDATE sessions SET archived=1 WHERE id=?", archived);
+		core.sessions.assign(privateId, { projectPrivate: true });
+		await core.sessions.delete(gone);
+	} finally {
+		release.resolve();
+	}
+	assert.deepEqual((await pending).map((h) => h.snippet), ["Sundial allowed"]);
+	const worker = current();
+	assert.ok(worker);
+	const searches = await Promise.all(["sundial", "missing", "sundial"].map((q) => core.chatIndex.search(access, q)));
+	assert.deepEqual(searches.map((r) => r.length), [1, 0, 1]);
+	assert.equal(reader["worker"], worker);
+	await core.chatIndex.stop();
+	assert.equal(worker.threadId, -1);
+	assert.deepEqual(await core.chatIndex.search(access, "sundial"), []);
+});
+
+test("a busy chat cannot push every older match in another chat out of a ranked page", async (t) => {
+	const { dir, cleanup } = await tempDir();
+	const { models, faux } = fauxModels();
+	const core = await testCore(dir, { models });
+	t.after(async () => { await core.close(); await cleanup(); });
+	const old = await chat(core, faux, "main", "telescope old", "ok");
+	const busy = await chat(core, faux, "main", "telescope new", "ok");
+	await core.chatIndex.refresh();
+	core.db.tx(() => {
+		const add = core.db.db.prepare("INSERT INTO chat_messages(session_id,row,role,at,text) VALUES (?,?,'profile',?,'telescope new')");
+		for (let n = 1; n <= 500; n++) add.run(busy, n + 10, 2_000_000_000 + n);
+	});
+	const hits = await core.chatIndex.search({ profiles: ["main"] }, "telescope", { perChat: 2 });
+	assert.deepEqual(hits.map((h) => h.session_id), [busy, busy, old]);
+	assert.deepEqual(hits.slice(0, 2).map((h) => h.row), [510, 509]);
+});

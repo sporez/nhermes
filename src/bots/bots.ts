@@ -555,14 +555,21 @@ export class Bots {
 	async thread(bot: BotRow, limit: number): Promise<{ from: string; at: number; text: string }[]> {
 		const chat = this.liveSession(bot.chat_session);
 		if (!chat) return [];
-		const { turns } = await this.d.sessions().turns(chat.id);
 		const out: { from: string; at: number; text: string }[] = [];
-		for (const t of turns) {
-			const said = t.user && !t.user.from ? t.user.content.map((b) => (b.type === "text" ? b.text : `(sent ${b.attachment.name})`)).join("\n").trim() : "";
-			if (said) out.push({ from: "owner", at: t.user!.at / 1000, text: said });
-			const answer = t.items.flatMap((i) => (i.type === "text" ? [i.text] : i.type === "card" ? [`(card: ${i.caption})`] : [])).join("\n").trim();
-			if (answer) out.push({ from: "you", at: t.startedAt / 1000, text: answer });
-		}
+		let cursor: string | undefined;
+		do {
+			const page = await this.d.sessions().turnsPage(chat.id, cursor, Math.max(16, limit));
+			if (!page) break;
+			const older: typeof out = [];
+			for (const t of page.turns) {
+				const said = t.user && !t.user.from ? t.user.content.map((b) => (b.type === "text" ? b.text : `(sent ${b.attachment.name})`)).join("\n").trim() : "";
+				if (said) older.push({ from: "owner", at: t.user!.at / 1000, text: said });
+				const answer = t.items.flatMap((i) => (i.type === "text" ? [i.text] : i.type === "card" ? [`(card: ${i.caption})`] : [])).join("\n").trim();
+				if (answer) older.push({ from: "you", at: t.startedAt / 1000, text: answer });
+			}
+			out.unshift(...older);
+			cursor = page.nextCursor ?? undefined;
+		} while (cursor && out.length < limit);
 		return out.slice(-limit);
 	}
 
@@ -577,7 +584,7 @@ export class Bots {
 	/** Whether the bot's chat is on the turn that writes to the owner first: its latest message is the look's. */
 	private async telling(session: SessionRow): Promise<boolean> {
 		if (session.kind !== "bot") return false;
-		for (const e of (await this.d.sessions().entriesOf(session.conversation_id as never)).toReversed()) {
+		for await (const e of this.d.sessions().newestEntries(session.conversation_id)) {
 			const m = e.model?.[0] as { role?: string; content?: string | { type: string; text?: string }[] } | undefined;
 			if (m?.role !== "user") continue;
 			return (typeof m.content === "string" ? m.content : (m.content?.[0]?.text ?? "")).startsWith(TELL_HEADER);

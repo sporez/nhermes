@@ -13,7 +13,6 @@ import { type Choice, decide, describeCall, NOT_APPROVED, strictest } from "../c
 import type { JevReviewer, ReviewLog, ReviewRequest } from "../core/review.ts";
 import { RUN_WITH_SECRET } from "../core/secret-requests.ts";
 import type { SessionRow, Sessions } from "../core/sessions.ts";
-import type { TranscriptRow } from "../core/transcript.ts";
 import { logger, redact } from "../log.ts";
 import { fastPayload } from "../models/fast.ts";
 
@@ -83,20 +82,32 @@ const RECENT_CALLS = 5;
  * the owner has seen it and a profile cannot write itself context for the call it is about to make.
  */
 async function reviewContext(sessions: Sessions, sessionId: string, attention: string, callId: string, roomOwner?: (sessionId: string) => string[] | undefined): Promise<Pick<ReviewRequest, "humanMessages" | "delegated" | "previousProfileReply" | "recentCalls">> {
-	const chat = await sessions.rows(attention);
-	const isOwner = (r: TranscriptRow) => r.role === "user" && Boolean(r.text.trim()) && !NOT_THE_OWNER.test(r.text);
-	// In a group chat a turn's prompt carries other profiles' words too: the owner's come from the room's log.
+	// A room prompt includes other profiles' words. Only its log identifies the owner's messages.
 	const room = roomOwner?.(attention);
-	// A scheduled run's prompt is the task the owner wrote: after its "[Scheduled task …]" line, it is theirs.
-	const scheduled = (r: TranscriptRow) => r.role === "user" && SCHEDULED.test(r.text);
-	const owned = chat.filter(isOwner).map((r) => r.text);
-	const humanMessages = room ?? (owned.length > 0 ? owned : chat.filter(scheduled).map((r) => r.text.slice(r.text.indexOf("\n\n") + 2))).slice(-8);
-	const reply = room ? undefined : chat.slice(0, chat.findLastIndex(isOwner) + 1).findLast((r) => r.role === "assistant" && r.text.trim())?.text.slice(-REPLY_FOR_REVIEW_CHARS);
+	const owned: string[] = [];
+	const scheduled: string[] = [];
+	let reply: string | undefined;
+	if (!room) {
+		for await (const r of sessions.words(attention)) {
+			if (r.role === "user") {
+				if (r.text.trim() && !NOT_THE_OWNER.test(r.text) && owned.length < 8) owned.unshift(r.text);
+				if (SCHEDULED.test(r.text) && scheduled.length < 8) scheduled.unshift(r.text.slice(r.text.indexOf("\n\n") + 2));
+			} else if (owned.length && reply === undefined && r.text.trim()) {
+				// Only a reply from before the latest owner prompt can be shown to the reviewer.
+				reply = r.text.slice(-REPLY_FOR_REVIEW_CHARS);
+			}
+			if (owned.length === 8 && reply !== undefined) break;
+		}
+	}
+	const humanMessages = room ?? (owned.length ? owned : scheduled);
 	const delegated: string[] = [];
 	let row = sessions.get(sessionId);
 	for (let i = 0; row && row.id !== attention && i < 20; i++) {
-		const first = (await sessions.rows(row.id)).find((r) => r.role === "user");
-		if (first) delegated.unshift(first.text);
+		for await (const first of sessions.words(row.id, true)) {
+			if (first.role !== "user") continue;
+			delegated.unshift(first.text);
+			break;
+		}
 		row = row.parent_id ? sessions.get(row.parent_id) : undefined;
 	}
 	// The profile's last few calls in this work, so a step that continues them reads as part of the task.

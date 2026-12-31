@@ -44,7 +44,7 @@ export function cardsFeature(late: LateServices): Feature {
 			const clip = caption.length > MAX_CAPTION ? `${caption.slice(0, MAX_CAPTION - 1)}…` : caption;
 			const from = args.from?.trim();
 			if ((from ? 1 : 0) + (args.card === undefined ? 0 : 1) !== 1) throw new Error("Give exactly one of from (a handle from a result's \"can be shown as a card\" line) or card (a card you build).");
-			const entries = await late.sessions().entriesOf(api.conversationId as number);
+			const id = api.conversationId as number;
 			let card: ResultCard | BuiltCard;
 			const keep = (bytes: Buffer, name: string) => {
 				const row = late.sessions().byConversation(api.conversationId as number);
@@ -53,7 +53,7 @@ export function cardsFeature(late: LateServices): Feature {
 				return { attachment: { id, kind, name: kept, mime, size } };
 			};
 			if (from) {
-				const found = findCardSource(entries, from);
+				const found = findCardSource(await late.sessions().history.tools(id, from), from);
 				if (found.picture) {
 					if (args.only?.length) throw new Error("only picks items from a result with a list; a picture is shown whole. Leave it out.");
 					const data = keep(Buffer.from(found.picture.data, "base64"), found.source.name);
@@ -78,8 +78,15 @@ export function cardsFeature(late: LateServices): Feature {
 					card = redactJson<BuiltCard>({ kind: "image", caption: clip, data: keep(Buffer.from(read.value), basename(path)) });
 					return { output: [{ type: "text" as const, text: shownPictureText(card.caption) }], details: { card } as never };
 				}
-				const repeated = built.kind === "list" || built.kind === "links" ? repeatedResult(entries, built.data) : undefined;
-				if (repeated) throw new Error(`This card repeats the items of a result you can show as it is. Show it with from: "${repeated}" instead.`);
+				if (built.kind === "list" || built.kind === "links") {
+					const entries = [];
+					for await (const entry of late.sessions().newestEntries(id)) {
+						if (entry.model?.[0]?.role === "user") break;
+						entries.push(entry);
+					}
+					const repeated = repeatedResult(entries.reverse(), built.data);
+					if (repeated) throw new Error(`This card repeats the items of a result you can show as it is. Show it with from: "${repeated}" instead.`);
+				}
 				card = redactJson<BuiltCard>({ kind: built.kind, caption: clip, data: built.data });
 			}
 			return { output: [{ type: "text" as const, text: shownText(card.caption, card.data) }], details: { card } as never };

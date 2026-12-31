@@ -65,7 +65,15 @@ export const roomOps: Op[] = [
 		http: "GET /rooms/:id/events",
 		handle: (p, cx) => {
 			const room = roomOf(cx, p);
-			const r = cx.core.rooms.log({ room_id: room.room_id, since_seq: p.optInt("afterSeq", { min: 0 }) ?? 0, limit: p.optInt("limit", { min: 1, max: 500 }) ?? 100, include_disbanded: true });
+			const limit = p.optInt("limit", { min: 1, max: 500 }) ?? 100;
+			const thread = p.optStr("threadId");
+			if (thread !== undefined) {
+				const page = cx.core.rooms.history(room, thread, limit, p.optInt("beforeSeq", { min: 0, max: Number.MAX_SAFE_INTEGER }));
+				const result = { items: page.events.map(roomEventJson), latestSeq: page.latestSeq, hasMore: page.hasMore };
+				if (!("threads" in page)) return result;
+				return { ...result, threads: page.threads.map((t) => ({ id: t.id, messages: t.messages, lastActive: Math.round(t.last_active * 1000) })), active: page.active.map(roomEventJson) };
+			}
+			const r = cx.core.rooms.log({ room_id: room.room_id, since_seq: p.optInt("afterSeq", { min: 0 }) ?? 0, limit, include_disbanded: true });
 			return { items: r.events.map(roomEventJson), latestSeq: r.latest_seq, hasMore: r.has_more };
 		},
 	},

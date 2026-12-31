@@ -162,3 +162,31 @@ test("a chat from before uploads had ids: its pictures get one when the history 
 	assert.deepEqual(Buffer.from(await down.arrayBuffer()), png);
 	await c.close();
 });
+
+test("only the requested page resolves uploads, and a different chat cannot use its cursor", async (t) => {
+	const { c, sid } = await chat();
+	try {
+		const { attachment } = await c.call<{ attachment: Attachment }>("sessions.attach", { id: sid, name: "first.txt", data: Buffer.from("notes").toString("base64") });
+		faux.setResponses([fauxAssistantMessage("Read."), fauxAssistantMessage("Done.")]);
+		await c.call("sessions.submit", { id: sid, content: [{ type: "attachment", id: attachment.id }] });
+		await c.waitEvent(finished(sid));
+		await c.call("sessions.submit", { id: sid, text: "continue" });
+		await c.waitEvent((e) => finished(sid)(e) && c.eventsOf("turn.finished", sid).length === 2);
+
+		const identify = t.mock.method(core.attachments, "identify");
+		const { turns } = await c.call<{ turns: { items: Turn[]; nextCursor: string } }>("sessions.subscribe", { id: sid, limit: 1 });
+		assert.equal(turns.nextCursor, turns.items[0]!.id);
+		const { session } = await c.call<{ session: { id: string } }>("sessions.create");
+		await assert.rejects(c.call("sessions.turns", { id: session.id, cursor: turns.nextCursor }), { code: "invalid_params" });
+		const route = `GET /sessions/${sid}/turns`;
+		await assert.rejects(http(server.port)(route, { cursor: "bad" }), { code: "invalid_params" });
+		assert.equal(identify.mock.callCount(), 0);
+
+		const older = await http(server.port)<{ items: Turn[]; nextCursor: null }>(route, { cursor: turns.nextCursor, limit: 1 });
+		assert.equal(identify.mock.callCount(), 1);
+		assert.equal(older.nextCursor, null);
+		assert.equal(older.items[0]!.user.content.find((b) => b.type === "attachment")?.attachment?.id, attachment.id);
+	} finally {
+		await c.close();
+	}
+});

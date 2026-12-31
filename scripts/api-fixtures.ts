@@ -44,6 +44,7 @@
 // `bot-activity.json`, `bot-resumed.json` and `bots.json`; `bot-servers.json` (the MCP servers a bot can be given: an own
 // one and one another machine shares) and `bot-with-server.json` (one that has one, and set itself a look); its chat: `bot-chat.json` (the session), `bot-unread.json` (it wrote
 // first and that is not seen yet), `turns-bot.json` (that, then an answer with an `opportunity` and a `handoff` card), `bot-seen.json`.
+// Room thread snapshot and older display page: `room-history.json`, `room-older.json`.
 // Projects: `projects.json` (instructions and a shared note), `session-project.json` (assigned chat).
 // Quick chats: `session-quick.json` (not kept, memory off), `session-kept.json` (that chat kept) and
 // `sessions-quick.json` (the list filtered by `source: "quick"`).
@@ -511,8 +512,16 @@ try {
 	const job = await a.api<{ job: { id: string } }>("POST /jobs", { name: "Morning check", prompt: "Check the disks", schedule: "every 1d", profileId: "ops" });
 	save("job.json", job);
 	save("jobs.json", await a.api("GET /jobs"));
-	save("rooms-create.json", await a.api("POST /rooms", { name: "Main, Ops", members: [{ profileId: "main" }, { profileId: "ops" }] }));
+	const group = await a.api<{ room: { id: string } }>("POST /rooms", { name: "Main, Ops", members: [{ profileId: "main" }, { profileId: "ops" }] });
+	save("rooms-create.json", group);
 	save("rooms.json", await a.api("GET /rooms"));
+	a.faux.setResponses([fauxAssistantMessage("Looks good.")]);
+	await a.api(`POST /rooms/${group.room.id}/messages`, { text: "@main How does this look?" });
+	await a.core.rooms.idle(group.room.id);
+	const log = `GET /rooms/${group.room.id}/events`;
+	const history = await a.api<{ items: { seq: number }[] }>(log, { threadId: "main", limit: 1 });
+	save("room-history.json", history);
+	save("room-older.json", await a.api(log, { threadId: "main", beforeSeq: history.items[0]!.seq }));
 	save("gateway-settings.json", await a.api("GET /gateway/settings"));
 	// A key set here and on beta, which refuses keys until its owner lets other machines manage it.
 	save("key-send-refused.json", await a.api("PUT /keys/WEATHER_API_KEY", { value: "sk-fixture-weather-000000001234", alsoOn: ["beta"] }));

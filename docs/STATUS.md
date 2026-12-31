@@ -35,6 +35,25 @@ The original Hermes was removed from the hermes VM and the Mac on 2026-10-16. On
 Only Ops has the Manage nHermes tool group. Both local `scripts/panel-dev.ts` gateways served the
 panel and profile list, and the primary gateway reported that group for Ops.
 
+Chat history paging (2026-12-31, automated with temporary SQLite databases in `test/core/turn-pages.test.ts`).
+Pages match the full projection across user and notice cursors, tool calls, cards, compactions and delayed
+run records. Across 1,200 user/answer pairs, each sequential page of 100 reads at most 210 entries in
+backward batches, including a new notice and a late run record between pages. `test/api/chat.test.ts`
+checks paging back during a streaming reply and resuming from the snapshot sequence. `test/api/attachments.test.ts`
+checks upload lookup on the requested page only and rejects another chat's cursor.
+
+The first old cursor after a restart finds a delayed correction in a fork, without reading the intervening
+history. A missing conversation does not prevent startup. Tests compare suggestion prompts and individual
+tool calls with full history, and verify that search stops at 50,000 trimmed characters while a full read
+keeps the original words. `test/core/session-list.test.ts` compares catalogue totals, offsets and order with
+SQLite `LIKE` across edits, archives, waiting chats and equal timestamps.
+
+Automated room tests exercise 150,000 messages through both the planner and the driver and 150,000 stop
+markers through the planner. The indexed driver agrees with replay across threads, failures, mentions and
+supersession. The API and federation tests cover `rooms.history`, older pages, disbanding, waiting approvals,
+failed turns and unchanged sequence replay. See [history performance](HISTORY-PERFORMANCE.md) for the
+file-backed benchmarks, startup and write costs, and remaining scans.
+
 Automated in `test/api/chat.test.ts` with a paused fake reply. Waiting messages switch both ways in place,
 edits keep the named upload, and deleting one message leaves the reply and other messages alone. A change
 after placement is refused.
@@ -131,6 +150,12 @@ answers on the Mac and the iPhone simulator, "Allow all touch commands in this c
 chat's own Ask mode making a YOLO profile ask, the profile and task editors, and the one Network switch.
 
 ## Security findings fixed during live testing
+
+- Automated, before release (2026-12-31). In the new two-step search, FTS5 could return a snippet from
+  another chat when the scoped message id was bound as a floating-point number. Bind it as an integer,
+  require the actual FTS row id to match, and check visibility again after ranking. Covered by
+  `test/core/chat-index.test.ts` for shared search terms and permission changes and `test/bots/bots.test.ts`
+  for separate bots' histories.
 
 - Found while the browser tools were added to Spaces (2026-12-30): a tool in two groups followed whichever let a bot do more, so a
   bot that could only look at the desktop but make changes in spaces could click on this machine's own desktop → the desktop tools no
